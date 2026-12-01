@@ -1,8 +1,8 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
-const siteUrl = process.env.STILL_DOCS_SITE_URL || 'https://still-app.github.io';
-const basePath = process.env.STILL_DOCS_BASE || '/';
+const siteUrl = process.env.STILL_DOCS_SITE_URL || 'https://still.numolen.com';
+const basePath = process.env.STILL_DOCS_BASE || '/docs';
 
 export default defineConfig({
   site: siteUrl,
@@ -51,7 +51,7 @@ export default defineConfig({
           tag: 'meta',
           attrs: {
             name: 'theme-color',
-            content: '#11171c',
+            content: '#1e2328',
           },
         },
       ],

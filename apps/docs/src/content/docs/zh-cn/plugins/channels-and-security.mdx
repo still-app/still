@@ -10,7 +10,7 @@ description: Wasm 无 WASI 沙箱隔离边界、静态 HTTPS catalog.json 频道
 - **无系统权限**：不能读写文件、打开网络套接字、访问系统时钟、随机源、环境变量或启动子进程；时间与随机种子由宿主经 `SourceExecutionContext` 传入。
 - **受控网络**：插件仅返回 `HostHttpRequest`，由 `wallpaper-source-host` 校验域名作用域（`DeclaredHost` / `SubdomainOf` / `ConfiguredUrl`）、拒绝私网与非公网 DNS 解析、禁用下载重定向、限制响应体（图片下载上限 `50 MiB`）并验证可解码为 JPEG/PNG/WebP。
 - **凭据隔离**：凭据由宿主保存在 SQLite `source_credentials` 表，通过 `CredentialInjection` 仅注入至插件声明的端点，插件不可见明文。
-- **独立于平台驱动**：原生平台驱动运行在 Wasm 沙箱之外，采用整包 SHA-256 指纹与用户显式授权机制，详见 [平台驱动协议](/zh-cn/developers/platform-drivers/)。
+- **独立于平台驱动**：原生平台驱动运行在 Wasm 沙箱之外，采用整包 SHA-256 指纹与用户显式授权机制，详见 [平台驱动协议](/docs/zh-cn/developers/platform-drivers/)。
 
 ## 静态 HTTPS 更新频道
 

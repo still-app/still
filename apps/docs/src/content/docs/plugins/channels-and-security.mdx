@@ -10,7 +10,7 @@ Every plugin (`source`, `image_processor`, `text_processor`, `content_policy`, `
 - **No ambient OS access:** Cannot read files, open sockets, read the system clock, RNG, environment variables, or spawn processes. Time and random seeds are supplied by the host via `SourceExecutionContext`.
 - **Host-enforced networking:** Plugins return `HostHttpRequest` values. `wallpaper-source-host` enforces declared `NetworkScope` (`DeclaredHost`, `SubdomainOf`, `ConfiguredUrl`), blocks private/loopback IPs and non-public DNS resolution, disables download redirects, caps image downloads at `50 MiB`, and verifies JPEG/PNG/WebP decoding.
 - **Credential isolation:** Secrets stay in SQLite `source_credentials` and are injected by the host via `CredentialInjection` only to declared endpoints. Plugins never receive plaintext secrets.
-- **Separate from platform drivers:** Native platform drivers execute outside Wasm under a full-package SHA-256 fingerprint authorization model; see [Platform Drivers (API 2)](/developers/platform-drivers/).
+- **Separate from platform drivers:** Native platform drivers execute outside Wasm under a full-package SHA-256 fingerprint authorization model; see [Platform Drivers (API 2)](/docs/developers/platform-drivers/).
 
 ## Static HTTPS Update Channels
 

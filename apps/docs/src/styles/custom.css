@@ -1,59 +1,59 @@
-/* Still brand visual system for Astro Starlight
- * Aligned with assets/brand/DESIGN.md and website/src/styles/site.css:
- * - Warm ochre accents; opal glass, flower and stars identity
- * - Calm gallery slate surfaces (#11171C dark / #FAFAF8 light)
- * - Crisp hairline borders and comfortable EN + CJK typography
+/* Still v5 visual system for Astro Starlight
+ * Aligned with Still v5 editorial italic wordmark and website/src/styles/site.css:
+ * - Deep graphite dark canvas (#14181C / #1E2328) & warm alabaster light paper (#F6F4EF)
+ * - Architectural 1px hairline grids and crisp 2px button geometry
+ * - Clean EN + CJK typography
  */
 
 :root {
   --sl-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --sl-font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* Dark mode (default) */
-  --sl-color-accent-low: #332a1e;
-  --sl-color-accent: #c6a06b;
-  --sl-color-accent-high: #e8cc9b;
+  /* Dark mode (default) — matches Still v5 Dock icon & website dark bands */
+  --sl-color-accent-low: #252c33;
+  --sl-color-accent: #d8d4ca;
+  --sl-color-accent-high: #f6f3ec;
 
-  --sl-color-white: #f4f3ef;
-  --sl-color-gray-1: #e4e6e8;
-  --sl-color-gray-2: #bec6cb;
-  --sl-color-gray-3: #8c969e;
-  --sl-color-gray-4: #4d5863;
-  --sl-color-gray-5: #232d37;
-  --sl-color-gray-6: #182129;
-  --sl-color-black: #11171c;
+  --sl-color-white: #f6f3ec;
+  --sl-color-gray-1: #e4e2dc;
+  --sl-color-gray-2: #b4bcc4;
+  --sl-color-gray-3: #87919b;
+  --sl-color-gray-4: #4d5660;
+  --sl-color-gray-5: #283038;
+  --sl-color-gray-6: #1b2127;
+  --sl-color-black: #14181c;
 
-  --sl-color-bg-nav: #11171c;
-  --sl-color-bg-sidebar: #141c23;
-  --sl-color-hairline-light: rgba(255, 255, 255, 0.1);
-  --sl-color-hairline: rgba(255, 255, 255, 0.13);
-  --sl-color-hairline-shade: rgba(255, 255, 255, 0.08);
+  --sl-color-bg-nav: #14181c;
+  --sl-color-bg-sidebar: #181d22;
+  --sl-color-hairline-light: rgba(246, 243, 236, 0.12);
+  --sl-color-hairline: rgba(246, 243, 236, 0.16);
+  --sl-color-hairline-shade: rgba(246, 243, 236, 0.08);
   --sl-content-width: 48rem;
 }
 
 :root[data-theme='light'] {
-  --sl-color-accent-low: #f1e5cf;
-  --sl-color-accent: #785c31;
-  --sl-color-accent-high: #624823;
+  --sl-color-accent-low: #e8e5de;
+  --sl-color-accent: #1e2328;
+  --sl-color-accent-high: #14181c;
 
-  --sl-color-white: #141a20;
-  --sl-color-gray-1: #232c35;
-  --sl-color-gray-2: #3b4651;
-  --sl-color-gray-3: #5d6975;
-  --sl-color-gray-4: #8d98a3;
-  --sl-color-gray-5: #d6dce0;
-  --sl-color-gray-6: #f1f2ee;
-  --sl-color-gray-7: #f7f7f4;
-  --sl-color-black: #fafaf8;
+  --sl-color-white: #14181c;
+  --sl-color-gray-1: #1e2328;
+  --sl-color-gray-2: #3a424a;
+  --sl-color-gray-3: #5c646c;
+  --sl-color-gray-4: #8a929a;
+  --sl-color-gray-5: #d6d3cb;
+  --sl-color-gray-6: #eceae4;
+  --sl-color-gray-7: #f2f0ea;
+  --sl-color-black: #f6f4ef;
 
-  --sl-color-bg-nav: #fafaf8;
-  --sl-color-bg-sidebar: #f3f3ef;
-  --sl-color-hairline-light: rgba(20, 26, 32, 0.1);
-  --sl-color-hairline: rgba(20, 26, 32, 0.13);
-  --sl-color-hairline-shade: rgba(20, 26, 32, 0.08);
+  --sl-color-bg-nav: #f6f4ef;
+  --sl-color-bg-sidebar: #efede7;
+  --sl-color-hairline-light: rgba(30, 35, 40, 0.10);
+  --sl-color-hairline: rgba(30, 35, 40, 0.15);
+  --sl-color-hairline-shade: rgba(30, 35, 40, 0.08);
 }
 
-/* Calm architectural typography */
+/* Architectural editorial typography */
 .sl-markdown-content {
   line-height: 1.75;
 }
@@ -62,26 +62,33 @@
 .sl-markdown-content h2,
 .sl-markdown-content h3,
 .hero h1 {
-  letter-spacing: -0.025em;
-  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-weight: 500;
+}
+
+.hero h1 {
+  font-family: Georgia, "Times New Roman", "Noto Serif SC", "Songti SC", serif;
+  font-weight: 400;
 }
 
 .hero .tagline {
   color: var(--sl-color-gray-2);
-  font-size: clamp(1.05rem, 1.4vw, 1.25rem);
-  line-height: 1.65;
+  font-size: clamp(1rem, 1.35vw, 1.18rem);
+  line-height: 1.68;
 }
 
 .hero img {
-  max-width: 14rem;
+  max-width: 11rem;
+  object-fit: contain;
+  border-radius: 22px;
 }
 
-/* Sharp, refined gallery cards without flashy gradients */
+/* Crisp architectural cards */
 .card {
-  border-radius: 4px;
+  border-radius: 2px;
   border: 1px solid var(--sl-color-hairline);
   background-color: var(--sl-color-gray-6);
-  transition: border-color 140ms ease, transform 140ms ease;
+  transition: border-color 140ms ease;
 }
 
 .card:hover {
@@ -89,26 +96,46 @@
 }
 
 .sl-link-card {
-  border-radius: 4px;
+  border-radius: 2px;
+  border-color: var(--sl-color-hairline);
 }
 
+.sl-link-card:hover {
+  border-color: var(--sl-color-accent);
+}
+
+/* High-contrast monochrome graphite/alabaster buttons */
 .sl-link-button.primary {
-  border-radius: 3px;
-  background-color: #987544;
-  border-color: #987544;
-  color: #ffffff;
+  border-radius: 2px;
+  background-color: #f6f3ec;
+  border-color: #f6f3ec;
+  color: #14181c;
+  font-weight: 500;
 }
 
 .sl-link-button.primary:hover {
-  background-color: #3347d6;
-  border-color: #3347d6;
+  background-color: #ffffff;
+  border-color: #ffffff;
+  color: #14181c;
+}
+
+:root[data-theme='light'] .sl-link-button.primary {
+  background-color: #1e2328;
+  border-color: #1e2328;
+  color: #f6f3ec;
+}
+
+:root[data-theme='light'] .sl-link-button.primary:hover {
+  background-color: #30373f;
+  border-color: #30373f;
+  color: #f6f3ec;
 }
 
 .sl-link-button.secondary {
-  border-radius: 3px;
+  border-radius: 2px;
 }
 
-/* Clean tables with legible padding */
+/* Clean tables */
 .sl-markdown-content table {
   display: table;
   width: 100%;
@@ -128,24 +155,45 @@
   border-bottom: 1px solid var(--sl-color-hairline);
 }
 
-/* Header brand logo sizing */
-.site-title img {
-  height: 1.75rem;
-  width: auto;
+/* Header v5 wordmark sizing */
+:root {
+  --sl-nav-height: 5rem;
 }
 
-/* Refined sidebar active state */
+.site-title img {
+  width: 112px;
+  height: 60px;
+  max-height: 60px;
+  object-fit: contain;
+}
+
+@media (max-width: 600px) {
+  .site-title img {
+    width: 96px;
+    height: 52px;
+    max-height: 52px;
+  }
+}
+
+/* Sidebar active link */
 nav.sidebar a[aria-current='page'] {
-  border-radius: 3px;
+  border-radius: 2px;
   font-weight: 600;
+  background-color: var(--sl-color-accent-low);
+  color: var(--sl-color-white);
+}
+
+:root[data-theme='light'] nav.sidebar a[aria-current='page'] {
+  background-color: #1e2328;
+  color: #f6f3ec;
 }
 
 /* Aside callouts */
 .starlight-aside {
-  border-radius: 4px;
+  border-radius: 2px;
 }
 
-/* Keep CJK locale labels ("简体中文") on a single crisp line */
+/* Keep CJK locale label ("简体中文") on one line */
 starlight-lang-select label {
   --sl-select-width: 8.75em !important;
 }
@@ -153,8 +201,3 @@ starlight-lang-select label {
 starlight-lang-select select {
   white-space: nowrap;
 }
-
-/* The signature includes its flower and stars; preserve both theme variants. */
-.site-title img{width:120px;height:68px;object-fit:contain;max-height:none}.hero img{object-fit:contain}
-
-:root{--sl-nav-height:5.5rem}.site-title img{width:120px;height:64px;max-height:64px}.hero img{object-fit:contain}@media(max-width:600px){.site-title img{width:102px;height:58px;max-height:58px}}
