@@ -1,0 +1,152 @@
+use std::collections::BTreeMap;
+
+use url::Url;
+use wallpaper_plugin_sdk::{
+    CardConfigItem, CardFieldWidth, ConfigField, ConfigFieldKind, ConfigSchema, ConfigUiSchema,
+    CredentialInjection, CredentialTarget, HostHttpRequest, HostHttpResponse, HttpMethod,
+    NetworkScope, PluginError, PluginManifest, SourceCapabilities, SourcePlugin, SourceRequest,
+    WallpaperPage, config_string, ensure_success,
+};
+
+#[derive(Debug, Default)]
+pub struct {{type_name}}Plugin;
+
+#[cfg(target_arch = "wasm32")]
+wallpaper_plugin_sdk::export_source_plugin!({{type_name}}Plugin);
+
+impl SourcePlugin for {{type_name}}Plugin {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new(
+            "org.wallpaper.source.{{plugin_name}}",
+            "{{display_name}}",
+            env!("CARGO_PKG_VERSION"),
+            "{{author}}",
+            "{{display_name}} wallpaper source",
+            ["api.example.com"],
+        )
+    }
+
+    fn config_schema(&self) -> ConfigSchema {
+        ConfigSchema {
+            version: 1,
+            fields: vec![
+                ConfigField {
+                    key: "endpoint".into(),
+                    label: "Endpoint".into(),
+                    description: Some("Shared by every content in this source instance".into()),
+                    required: true,
+                    sensitive: false,
+                    kind: ConfigFieldKind::Url {
+                        default: Url::parse("https://api.example.com/wallpapers").ok(),
+                    },
+                },
+                ConfigField {
+                    key: "api_key".into(),
+                    label: "API key".into(),
+                    description: Some("Remembered only for this source instance".into()),
+                    required: false,
+                    sensitive: true,
+                    kind: ConfigFieldKind::SecretReference,
+                },
+            ],
+        }
+    }
+
+    fn config_ui_schema(&self) -> ConfigUiSchema {
+        ConfigUiSchema {
+            card: vec![
+                CardConfigItem::new("endpoint", CardFieldWidth::Full),
+                CardConfigItem::new("api_key", CardFieldWidth::Full),
+            ],
+        }
+    }
+
+    fn content_schema(&self) -> ConfigSchema {
+        ConfigSchema {
+            version: 1,
+            fields: vec![ConfigField {
+                key: "query".into(),
+                label: "Search query".into(),
+                description: Some("Each content card has its own value".into()),
+                required: true,
+                sensitive: false,
+                kind: ConfigFieldKind::Text {
+                    default: Some("landscape".into()),
+                },
+            }],
+        }
+    }
+
+    fn content_ui_schema(&self) -> ConfigUiSchema {
+        ConfigUiSchema {
+            card: vec![CardConfigItem::new("query", CardFieldWidth::Full)],
+        }
+    }
+
+    fn capabilities(&self) -> SourceCapabilities {
+        SourceCapabilities {
+            list: true,
+            ..Default::default()
+        }
+    }
+
+    fn validate_config(
+        &self,
+        config: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<(), PluginError> {
+        let endpoint = Url::parse(config_string(config, "endpoint")?)
+            .map_err(|error| PluginError::InvalidConfig(error.to_string()))?;
+        if endpoint.scheme() != "https" || endpoint.host_str().is_none() {
+            return Err(PluginError::InvalidConfig("endpoint must be HTTPS".into()));
+        }
+        config_string(config, "query")?;
+        Ok(())
+    }
+
+    fn build_list_request(&self, request: &SourceRequest) -> Result<HostHttpRequest, PluginError> {
+        let mut url = Url::parse(config_string(&request.config, "endpoint")?)
+            .map_err(|error| PluginError::InvalidConfig(error.to_string()))?;
+        url.query_pairs_mut()
+            .append_pair("q", config_string(&request.config, "query")?);
+        Ok(HostHttpRequest {
+            method: HttpMethod::Get,
+            url,
+            headers: BTreeMap::from([("Accept".into(), "application/json".into())]),
+            form_fields: BTreeMap::new(),
+            max_response_bytes: 4 * 1024 * 1024,
+            network_scope: NetworkScope::ConfiguredUrl {
+                config_key: "endpoint".into(),
+            },
+            credential_injections: vec![CredentialInjection {
+                config_key: "api_key".into(),
+                target: CredentialTarget::Header {
+                    name: "X-API-Key".into(),
+                    prefix: String::new(),
+                },
+                required: false,
+            }],
+        })
+    }
+
+    fn parse_list_response(
+        &self,
+        _request: &SourceRequest,
+        response: HostHttpResponse,
+    ) -> Result<WallpaperPage, PluginError> {
+        ensure_success(&response)?;
+        // Map the provider response into WallpaperItem values here.
+        Ok(WallpaperPage {
+            items: Vec::new(),
+            next_cursor: None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn parses_offline_fixture() {
+        // Replace with include_bytes!("../tests/fixtures/list.json") and real assertions.
+        assert!(true);
+    }
+}

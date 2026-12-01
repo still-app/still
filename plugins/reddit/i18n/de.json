@@ -1,0 +1,49 @@
+{
+  "name": "Reddit",
+  "description": "Chronologische Beiträge aus dem unabhängigen Arctic-Shift-Archiv oder genehmigter offizieller Reddit-OAuth-Zugang; das Archiv kann zeitweise ausfallen.",
+  "fields": {
+    "source_type": {
+      "label": "Quelltyp",
+      "options": {
+        "subreddit": "Subreddit",
+        "user": "Benutzerbeiträge"
+      }
+    },
+    "name": {
+      "label": "Subreddit oder Benutzername"
+    },
+    "sort": {
+      "label": "Sortierung"
+    },
+    "period": {
+      "label": "Zeitraum (Top)",
+      "options": {
+        "day": "Tag",
+        "week": "Woche",
+        "month": "Monat",
+        "year": "Jahr",
+        "all": "Gesamt"
+      }
+    },
+    "allow_nsfw": {
+      "label": "NSFW erlauben"
+    },
+    "oauth_token": {
+      "label": "OAuth-Zugriffstoken (optional)",
+      "description": "Leer lassen für öffentliches Durchsuchen ohne Einrichtung oder Token für oauth.reddit.com angeben."
+    },
+    "client_id": {
+      "label": "OAuth-Client-ID",
+      "description": "Optionale App-Client-ID; zusammen mit dem Client-Secret zum Abrufen und Erneuern von OAuth-Tokens."
+    },
+    "client_secret": {
+      "label": "OAuth-Client-Secret",
+      "description": "Wird ausschließlich sicher in dieser Quelleninstanz gespeichert."
+    },
+    "oauth_refresh_token": {
+      "label": "OAuth-Aktualisierungstoken",
+      "description": "Optional für benutzerautorisierte Tokens; für App-Autorisierung nicht erforderlich."
+    }
+  },
+  "strings": {}
+}

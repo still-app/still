@@ -1,0 +1,14 @@
+{
+  "name": "ArtStation",
+  "description": "Explore arte conceitual de cenários em alta sem configuração ou acompanhe portfólios de artistas no ArtStation via feeds JSON públicos.",
+  "fields": {
+    "artist": {
+      "label": "Nome do artista ou URL do portfólio (opcional)",
+      "description": "Deixe em branco para o feed da comunidade ou informe um artista ou URL."
+    },
+    "allow_nsfw": {
+      "label": "Permitir projetos adultos"
+    }
+  },
+  "strings": {}
+}

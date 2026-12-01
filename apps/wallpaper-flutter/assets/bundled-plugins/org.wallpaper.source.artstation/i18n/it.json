@@ -1,0 +1,14 @@
+{
+  "name": "ArtStation",
+  "description": "Esplora subito i trend di Environment Concept Art o segui qualsiasi portfolio ArtStation tramite feed JSON pubblici.",
+  "fields": {
+    "artist": {
+      "label": "Nome artista o URL del portfolio (opzionale)",
+      "description": "Lascia vuoto per il feed della community oppure inserisci un artista o un URL."
+    },
+    "allow_nsfw": {
+      "label": "Consenti progetti per adulti"
+    }
+  },
+  "strings": {}
+}

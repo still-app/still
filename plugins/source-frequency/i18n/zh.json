@@ -1,0 +1,10 @@
+{
+  "name": "来源出现权重",
+  "description": "调整各个来源在首页混合图库中的图片出现比例。",
+  "fields": {
+    "weights": {
+      "label": "图源出现权重"
+    }
+  },
+  "strings": {}
+}

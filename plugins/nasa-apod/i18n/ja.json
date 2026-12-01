@@ -1,0 +1,10 @@
+{
+  "name": "NASA APOD",
+  "description": "科学解説とクレジット付きで NASA 今日の天文写真アーカイブを閲覧します。",
+  "fields": {
+    "history_days": {
+      "label": "取得日数"
+    }
+  },
+  "strings": {}
+}

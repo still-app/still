@@ -1,0 +1,10 @@
+{
+  "name": "Still Source Frequency",
+  "description": "Balance how frequently each wallpaper source appears across your mixed gallery.",
+  "fields": {
+    "weights": {
+      "label": "Source frequency"
+    }
+  },
+  "strings": {}
+}

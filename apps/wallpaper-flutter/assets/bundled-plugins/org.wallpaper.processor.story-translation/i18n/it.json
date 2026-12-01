@@ -1,0 +1,23 @@
+{
+  "name": "Traduzione delle storie",
+  "description": "Traduci le storie degli sfondi nella tua lingua tramite un servizio locale o compatibile OpenAI.",
+  "fields": {
+    "execution": {
+      "label": "Posizione di esecuzione",
+      "options": {
+        "local_service": "Questo computer · servizio modello locale",
+        "api": "API · servizio LAN o remoto"
+      }
+    },
+    "endpoint": {
+      "label": "URL base compatibile con OpenAI"
+    },
+    "model": {
+      "label": "Identificatore modello"
+    },
+    "api_key": {
+      "label": "Chiave API (opzionale)"
+    }
+  },
+  "strings": {}
+}

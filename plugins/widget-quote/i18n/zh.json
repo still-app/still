@@ -1,0 +1,42 @@
+{
+  "name": "每日箴言小组件",
+  "description": "阅读图片故事、订阅文字来源、导入语录集，或欣赏精选与自定义短句。",
+  "fields": {
+    "collection": {
+      "label": "内容集合",
+      "description": "选择图片故事、订阅来源、导入文件、内置语录或自己写下的短句。",
+      "options": {
+        "curated": "精选公版语录",
+        "custom": "仅自定义语录",
+        "both": "精选与自定义混合",
+        "story": "图片故事",
+        "feed": "订阅来源",
+        "imported": "导入语录集",
+        "all": "全部可用内容"
+      }
+    },
+    "custom_quotes": {
+      "label": "自定义语录",
+      "description": "每行一条，格式：语录 — 作者 | 出处"
+    },
+    "cadence": {
+      "label": "内容切换频率",
+      "description": "显示内容自动切换的时间节奏。",
+      "options": {
+        "manual": "仅手动刷新",
+        "hourly": "每小时",
+        "daily": "每日",
+        "custom_minutes": "自定义分钟"
+      }
+    },
+    "interval_minutes": {
+      "label": "间隔（分钟）",
+      "description": "自定义模式下的刷新间隔（1 至 1440 分钟）。"
+    },
+    "show_attribution": {
+      "label": "显示作者与出处",
+      "description": "可用时展示作者名与作品出处。"
+    }
+  },
+  "strings": {}
+}

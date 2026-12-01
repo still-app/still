@@ -1,0 +1,19 @@
+{
+  "name": "MediaRSS",
+  "description": "Подписывайтесь на изображения из любой совместимой HTTPS-ленты Media RSS.",
+  "fields": {
+    "preset": {
+      "label": "Предустановленная лента",
+      "options": {
+        "nasa_iotd": "Изображение дня NASA",
+        "wikimedia_potd": "Изображение дня Викисклада",
+        "artstation": "ArtStation",
+        "custom": "Свой URL ленты"
+      }
+    },
+    "feed_url": {
+      "label": "Свой URL ленты"
+    }
+  },
+  "strings": {}
+}

@@ -1,0 +1,31 @@
+{
+  "name": "배경 스토리 위젯",
+  "description": "현재 배경화면의 제목, 이야기, 번역 및 출처를 바탕화면에 표시하는 위젯입니다.",
+  "fields": {
+    "show_title": {
+      "label": "제목 표시",
+      "description": "배경화면 제목을 표제로 표시합니다."
+    },
+    "show_story": {
+      "label": "스토리 표시",
+      "description": "배경화면 설명이나 스토리를 표시합니다."
+    },
+    "prefer_translation": {
+      "label": "번역 우선",
+      "description": "번역이 있으면 번역된 스토리를 우선 표시합니다."
+    },
+    "show_original_with_translation": {
+      "label": "원문 함께 표시",
+      "description": "번역 아래에 원문 스토리를 함께 표시합니다."
+    },
+    "show_credit": {
+      "label": "출처 표시",
+      "description": "작가 및 소스 출처를 표시합니다."
+    },
+    "max_story_lines": {
+      "label": "최대 줄 수",
+      "description": "스토리 블록당 최대 표시 줄 수(1~24)."
+    }
+  },
+  "strings": {}
+}

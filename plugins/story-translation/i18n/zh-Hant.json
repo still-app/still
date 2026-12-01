@@ -1,0 +1,23 @@
+{
+  "name": "桌布故事翻譯",
+  "description": "連接本機模型或 OpenAI 相容介面，將桌布背景故事譯為母語。",
+  "fields": {
+    "execution": {
+      "label": "執行位置",
+      "options": {
+        "local_service": "本機 · 本機模型服務",
+        "api": "API · 區域網路或遠端服務"
+      }
+    },
+    "endpoint": {
+      "label": "OpenAI 相容介面網址"
+    },
+    "model": {
+      "label": "模型識別碼"
+    },
+    "api_key": {
+      "label": "API 金鑰（選填）"
+    }
+  },
+  "strings": {}
+}

@@ -1,0 +1,62 @@
+---
+title: Architecture & Build
+description: Module dependency direction, Rust crate boundaries, data ownership, local build/check commands, and repository layout.
+---
+
+## Architecture & Dependency Direction
+
+Flutter desktop modules follow a one-way hierarchy: `Window Shell → Page Contributions (PluginContributions) → Domain Controllers → Services / Platform Interfaces / Rust FFI`. `StillAppState` handles cross-domain composition, snapshot bridging, and `ApplicationDataSession` maintenance draining.
+
+| Rust Crate | Responsibility |
+| --- | --- |
+| `wallpaper-core` | Domain models, scanner, candidate selection, automation rules, storage layout |
+| `wallpaper-storage` | SQLite migrations and domain-scoped transactional repositories |
+| `wallpaper-platform` | Shared desktop/CLI platform driver client, fingerprint auth, snapshot protocol |
+| `wallpaper-plugin-sdk` | Typed source, image/text processor, widget traits, and Wasm JSON ABI |
+| `wallpaper-plugin-registry` | Plugin discovery, four-file validation, install, and `wasmi` sandbox host |
+| `wallpaper-source-host` | Controlled HTTPS transport, SSRF blocking, rate limits, credential injection, cache |
+| `wallpaper-flutter-bridge` | Narrow JSON FFI boundary for desktop rendering, enhancement, and translation |
+
+`apps/wallpaper-cli` reuses the same Rust crates; `still-cloud` deploys independently and never enters the local wallpaper path.
+
+## Data Ownership
+
+- **Rust SQLite:** Core assets, source instances, favorites, history, policy projections, and credentials.
+- **`automation.json`:** Single editable configuration for automatic wallpapers; SQLite holds only the last valid snapshot and projections.
+- **Flutter portable JSON:** UI preferences, authorization receipts, and sync journals.
+- Writes execute sequentially via temporary and rollback files, recovering interrupted `.bak` swaps on startup.
+
+## Build & Verification
+
+Prerequisites: Rust `1.88+` (with `wasm32-unknown-unknown` target), Flutter desktop SDK, Python `3.11+`; CMake and C/C++ toolchain when building native Windows/Linux platform drivers.
+
+```bash
+# Contract checks (doc links, 17 plugins, driver packages, script unit tests)
+python scripts/check.py contracts
+
+# Rust fmt, tests, and strict Clippy
+python scripts/check.py rust
+
+# Flutter format, analyze, bridge build, and tests
+python scripts/check.py flutter
+
+# Run all checks
+python scripts/check.py
+```
+
+On Linux, build the single-engine Release overlay first (`dependencies/flutter-linux/README.md`):
+
+```bash
+python scripts/build_linux_flutter.py --sdk "$FLUTTER_ROOT" --output /path/to/engine-build
+STILL_FLUTTER_LINUX_OVERLAY=/path/to/engine-build/overlay flutter build linux --release
+```
+
+## Organization Repositories & Contributing
+
+| Repository | License | Scope |
+| --- | --- | --- |
+| `still-app/still` | `MPL-2.0` | Desktop app, Rust crates, native drivers, 17 official plugins, CLI, docs site (`apps/docs/`) |
+| `still-app/still-cloud` | `AGPL-3.0-only` + CLA | Standalone Rust + PostgreSQL sync backend & self-hosted Compose |
+| `still-app/still-plugins` | `MPL-2.0` | Official static HTTPS plugin channel |
+
+Sign off commits with `git commit -s` (DCO). Handwritten `.rs` and `.dart` production files adhere to an 800-line ceiling; brand assets and `com.still.app` identifiers are governed by `TRADEMARKS.md`.

@@ -1,0 +1,33 @@
+{
+  "name": "Unsplash",
+  "description": "Independent Lorem Picsum catalogue of Unsplash photos without a key, or official Unsplash API with separate authorization covering this use.",
+  "fields": {
+    "mode": {
+      "label": "Source mode",
+      "description": "Without a key: Picsum catalogue/random only. Search and resources require an official key authorized for this wallpaper use.",
+      "options": {
+        "latest": "Picsum catalogue / official latest",
+        "random": "Random",
+        "search": "Official search",
+        "user": "Official user",
+        "collection": "Official collection",
+        "topic": "Official topic"
+      }
+    },
+    "identifier": {
+      "label": "Query or identifier"
+    },
+    "content_filter": {
+      "label": "Content filter",
+      "options": {
+        "high": "High",
+        "low": "Low"
+      },
+      "description": "Official search/random only; Picsum provides no content ratings or this filter."
+    },
+    "access_key": {
+      "label": "Unsplash access key (optional)"
+    }
+  },
+  "strings": {}
+}

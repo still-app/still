@@ -1,0 +1,12 @@
+{
+  "instance_id": "example-widget-1",
+  "config": {
+    "heading": "Focus",
+    "message": "Keep one calm reminder on your desktop."
+  },
+  "binding": "none",
+  "locale": "en",
+  "now_unix_seconds": 1735689600,
+  "refresh_nonce": 0,
+  "wallpaper": null
+}

@@ -1,0 +1,31 @@
+{
+  "name": "桌布故事小工具",
+  "description": "在桌面呈現目前桌布的標題、背景故事、譯文與作者署名。",
+  "fields": {
+    "show_title": {
+      "label": "顯示標題",
+      "description": "將桌布標題作為小工具主標題顯示。"
+    },
+    "show_story": {
+      "label": "顯示圖片故事",
+      "description": "顯示桌布的背景故事或簡介內文。"
+    },
+    "prefer_translation": {
+      "label": "優先顯示譯文",
+      "description": "有可用譯文時優先顯示翻譯後的故事。"
+    },
+    "show_original_with_translation": {
+      "label": "同時保留原文",
+      "description": "在譯文下方附帶原始語言的故事內容。"
+    },
+    "show_credit": {
+      "label": "顯示署名與來源",
+      "description": "顯示攝影師、版權說明與來源名稱。"
+    },
+    "max_story_lines": {
+      "label": "故事最大行數",
+      "description": "每段故事內文最多顯示的行數（1 至 24）。"
+    }
+  },
+  "strings": {}
+}

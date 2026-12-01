@@ -1,0 +1,18 @@
+{
+  "name": "Bing",
+  "description": "Fotografia diária selecionada do Bing com histórias regionais e edições em UHD.",
+  "fields": {
+    "market": {
+      "label": "Região / Mercado",
+      "description": "Localidade do Bing, como pt-BR ou en-US"
+    },
+    "quality": {
+      "label": "Qualidade",
+      "options": {
+        "uhd": "UHD (Ultra HD)",
+        "1920x1080": "1920 × 1080"
+      }
+    }
+  },
+  "strings": {}
+}

@@ -1,0 +1,27 @@
+{
+  "total_pages": 2,
+  "results": [
+    {
+      "id": "abc",
+      "description": "Mountain",
+      "alt_description": "mountain lake",
+      "width": 4000,
+      "height": 3000,
+      "created_at": "2026-08-01T10:00:00Z",
+      "urls": {
+        "raw": "https://images.unsplash.com/raw?ixid=1",
+        "full": "https://images.unsplash.com/full?ixid=1",
+        "regular": "https://images.unsplash.com/regular?ixid=1"
+      },
+      "links": {
+        "html": "https://unsplash.com/photos/abc",
+        "download_location": "https://api.unsplash.com/photos/abc/download"
+      },
+      "user": {
+        "name": "Ada",
+        "links": { "html": "https://unsplash.com/@ada" }
+      },
+      "tags": [{ "title": "mountain" }]
+    }
+  ]
+}

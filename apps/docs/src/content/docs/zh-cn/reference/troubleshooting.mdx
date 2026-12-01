@@ -1,0 +1,41 @@
+---
+title: 故障排查
+description: Linux Wayland 换壁纸失败、KDE Mesa 崩溃、限流退避与加密备份常见问题处理。
+---
+
+## Linux Wayland：设置壁纸无效果
+
+- **原因**：原生 Wayland 会话没有共享 X11 根窗口，驱动不会通过 XWayland 回退到 X11 工具。
+- **处理**：
+  1. 执行 `wallpaper displays` 或打开 **显示器 → 平台适配** 查看探测到的适配器与限制说明。
+  2. 确认对应壁纸守护进程处于运行状态：Hyprland 需运行 `hyprpaper` 或 `awww-daemon`/`swww-daemon`；Niri/River/Labwc/Wayfire 需运行 `awww-daemon`/`swww-daemon`/`wpaperd` 或安装 `swaybg`；Weston 需配置 XDG Wallpaper Portal 或使用自定义命令。
+  3. 使用 DMS、Noctalia 等自定义壳时，可在 **显示器 → 平台适配** 切换为自定义命令模式（见 [Linux 平台文档](/zh-cn/platforms/linux/)）。
+
+## Linux KDE Wayland：软件渲染下启动崩溃
+
+- **原因**：旧版 Mesa 22.3 软件渲染存在上游 Flutter EGL 缓冲提交崩溃。
+- **处理**：将 Mesa 升级至 `25.0.7` 或更新版本，或启用硬件 GPU 驱动。
+
+## 在线来源暂停更新
+
+- **仅在 Wi-Fi 下下载已开启**：非 Wi-Fi 或无法识别的网络接口会静默暂停在线拉取与频道下载，每 30 秒重新检查。
+- **触发服务端限流（HTTP `429` / `503 Retry-After`）**：仅暂停对应插件直至退避窗口结束，其它来源不受影响。
+- **凭据错误或缺失**：在 **来源** 页点击连接测试，或运行 `wallpaper source diagnose <plugin-id> --live` 查看具体字段状态。
+
+## 撤销按钮不可用或提示桌面已变更
+
+- 在图库详情卡切换目标显示器或显示器列表发生变化时，短时撤销入口会自动清除。
+- 应用壁纸后若有其它程序或系统幻灯片更改了桌面，撤销前快照比对会拦截操作以避免覆盖外部改动。
+
+## 备份恢复失败或忘记密码
+
+- 勾选 **包含登录凭据（需要密码加密）** 的备份采用标准 `age` 加密，Still 不保存密码；忘记密码无法解密，需使用当前正常的 `StillData/` 重新创建备份。
+- 归档损坏或密码错误会在校验阶段中止，不会修改当前数据目录。
+- 若提示数据根正忙，请确认没有其它 Still 桌面实例或 `wallpaper` CLI 进程正在持有 `.still-root.lock`。
+
+## 问题反馈
+
+提交 Issue 时请附上操作系统、桌面环境/合成器、Still 版本及复现步骤，可使用 **设置** 中的诊断导出功能（导出前已自动脱敏令牌、密码与用户目录路径）：
+
+- 问题反馈：[github.com/still-app/still/issues](https://github.com/still-app/still/issues)
+- 安全漏洞私密报告：[github.com/still-app/still/security/advisories](https://github.com/still-app/still/security/advisories) 或 `security@numolen.com`

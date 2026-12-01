@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Still
+Comment=Local-first wallpaper library
+Exec=still_desktop --storage-mode=installed %F
+TryExec=still_desktop
+Icon=com.still.app
+Terminal=false
+Categories=Graphics;Photography;
+MimeType=image/jpeg;image/png;image/webp;
+StartupWMClass=com.still.app

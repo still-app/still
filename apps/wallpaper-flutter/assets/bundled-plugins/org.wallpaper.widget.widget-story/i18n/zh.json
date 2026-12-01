@@ -1,0 +1,31 @@
+{
+  "name": "壁纸故事小组件",
+  "description": "在桌面呈现当前壁纸的标题、背景故事、译文与作者署名。",
+  "fields": {
+    "show_title": {
+      "label": "显示标题",
+      "description": "将壁纸标题作为小组件主标题展示。"
+    },
+    "show_story": {
+      "label": "显示图片故事",
+      "description": "展示壁纸的背景故事或简介正文。"
+    },
+    "prefer_translation": {
+      "label": "优先显示译文",
+      "description": "有可用译文时优先展示翻译后的故事。"
+    },
+    "show_original_with_translation": {
+      "label": "同时保留原文",
+      "description": "在译文下方附带原始语言的故事内容。"
+    },
+    "show_credit": {
+      "label": "显示署名与来源",
+      "description": "展示摄影师、版权说明与来源名称。"
+    },
+    "max_story_lines": {
+      "label": "故事最大行数",
+      "description": "每段故事正文最多显示的行数（1 至 24）。"
+    }
+  },
+  "strings": {}
+}

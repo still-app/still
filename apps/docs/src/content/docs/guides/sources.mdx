@@ -1,0 +1,51 @@
+---
+title: Sources
+description: Source instances and content inheritance, local folder watching, credential handling, download quality, Wi-Fi-only mode, and rate limiting.
+---
+
+Every wallpaper source — including local directories — is an isolated Wasm plugin. Newly installed plugins default to disabled until their master switch is turned on in **Plugins**.
+
+## Instances & Content Inheritance
+
+Source plugins use a two-level configuration model:
+
+1. **Source instance:** Stores shared defaults, proxy opt-in, and credential references.
+2. **Content streams:** Sub-feeds under an instance. New content starts with an empty override map and resolves as `instance config + content overrides`. Editors save only overridden fields; **Use source setting** restores inheritance.
+
+- **Diagnostics / Test connection:** Runs a read-only check without importing images or advancing Home pagination.
+- **Credentials:** Stored in SQLite's `source_credentials` table and referenced in config only as `db:<instance-id>:<field>`. Plugins never read plaintext secrets. Leaving a password field blank preserves the existing secret; removal requires explicitly checking clear.
+- **Proxy:** Configured globally in **Settings** and enabled per source instance. Plugins cannot inspect proxy URLs or credentials.
+
+## Local Folders
+
+Managed via the **Local folders** plugin (`org.wallpaper.source.local-folders`):
+
+- Supports adding, rescanning, and unlinking directories. Unlinking removes only the library association and **never deletes files on disk**.
+- File system events in watched directories and subdirectories are coalesced and scanned serially. Disconnected drives or network mounts reconnect automatically when they return.
+- Overwriting a file at an existing path updates its content hash, dimensions, and cached previews.
+
+## Official Online Sources
+
+| Source | Plugin ID | Credentials | Notes |
+| --- | --- | --- | --- |
+| **Bing** | `org.wallpaper.source.bing` | None | Daily photography with localized stories |
+| **NASA APOD** | `org.wallpaper.source.nasa-apod` | Optional API key | Astronomy Picture of the Day |
+| **Google Earth View** | `org.wallpaper.source.google-earth-view` | None | Overhead satellite photography |
+| **MediaRSS** | `org.wallpaper.source.mediarss` | None | Wikimedia POTD, NASA IOTD, ArtStation RSS presets + custom HTTPS feeds |
+| **Wallhaven** | `org.wallpaper.source.wallhaven` | Optional API key | Resolution, aspect-ratio, and tag filters |
+| **ArtStation** | `org.wallpaper.source.artstation` | None | Concept art and illustration feeds |
+| **Unsplash** | `org.wallpaper.source.unsplash` | Access key required | Official attribution and download callback |
+| **Reddit** | `org.wallpaper.source.reddit` | Optional / OAuth | Supports access token or client credentials refresh |
+
+## Download Quality, Wi-Fi-Only & Rate Limits
+
+Download settings apply to Home fetches, pagination, and source previews:
+
+- **Quality** *(affects new downloads only; existing files are never re-encoded)*:
+  - **Original (`original`):** Prefers the source's original rendition.
+  - **Balanced (`balanced`):** Picks the smallest provided rendition with longest edge `>= 2560 px`.
+  - **Space saver (`space-saver`):** Picks the smallest provided rendition with longest edge `>= 1920 px`.
+  - If no rendition meets the threshold, uses the largest known size.
+- **Wi-Fi only:** Inspects the OS network interface. On non-Wi-Fi or unrecognized connections, pauses online fetches and plugin channel downloads without marking sources as failed, re-checking every 30 seconds.
+- **Shared rate limits & backoff:** The host tracks per-plugin request budgets, concurrency, and HTTP `429` / `503 Retry-After` backoff. Only the throttled plugin pauses until its retry window expires.
+- **Source frequency weighting:** Install **Still Source Frequency** (`org.wallpaper.policy.source-frequency`) to assign per-instance Home weights (`1–10`).

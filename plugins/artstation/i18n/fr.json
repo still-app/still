@@ -1,0 +1,14 @@
+{
+  "name": "ArtStation",
+  "description": "Parcourez les tendances Environment Concept Art sans configuration ou suivez tout portfolio d'artiste ArtStation via les flux JSON publics.",
+  "fields": {
+    "artist": {
+      "label": "Nom d'artiste ou URL du portfolio (facultatif)",
+      "description": "Laissez vide pour le flux communautaire, ou saisissez un nom d'artiste ou une URL."
+    },
+    "allow_nsfw": {
+      "label": "Autoriser les projets pour adultes"
+    }
+  },
+  "strings": {}
+}

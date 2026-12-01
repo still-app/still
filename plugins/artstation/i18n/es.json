@@ -1,0 +1,14 @@
+{
+  "name": "ArtStation",
+  "description": "Explora arte conceptual de entornos en tendencia sin configuración o sigue cualquier portafolio de ArtStation mediante feeds JSON públicos.",
+  "fields": {
+    "artist": {
+      "label": "Usuario del artista o URL del portafolio (opcional)",
+      "description": "Déjalo vacío para el feed comunitario, o escribe un usuario o URL de portafolio."
+    },
+    "allow_nsfw": {
+      "label": "Permitir proyectos para adultos"
+    }
+  },
+  "strings": {}
+}

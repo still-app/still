@@ -1,0 +1,147 @@
+import 'dart:math';
+
+import '../models/content_policy.dart';
+import '../models/wallpaper_asset.dart';
+import 'content_policy_controller.dart';
+import 'core_library.dart';
+
+/// A paged view of the catalog. Fetching sources stays with SourceManager;
+/// plugins order future pages without moving pictures already on screen.
+final class GalleryFeed {
+  GalleryFeed(
+    this.policy, {
+    this.pageSize = 24,
+    this.shuffleSeed,
+    this.tasteScorer,
+  });
+
+  final ContentPolicyController policy;
+  final int pageSize;
+  final int? shuffleSeed;
+  final double Function(WallpaperAsset asset)? tasteScorer;
+  Map<String, WallpaperAsset> _assets = {};
+  List<ContentPolicyCandidate> _candidates = [];
+  Future<void>? _loading;
+  bool _started = false;
+
+  void reconcile(Iterable<WallpaperAsset> catalog) {
+    final records = catalog.toList();
+    final current = {for (final asset in records) asset.id: asset};
+    // Keep the displayed representative when two sources supply identical
+    // bytes, even if a later source refresh changes catalog enumeration order.
+    final unique = _mergeDuplicates([
+      for (final id in policy.visibleIds)
+        if (current[id] case final asset?) asset,
+      ...records,
+    ]);
+    _assets = unique;
+    final groups = <String, List<ContentPolicyCandidate>>{};
+    var longest = 0;
+    for (final asset in unique.values) {
+      final group =
+          groups[asset.sourceInstanceId ??
+                  asset.sourceInstanceIds.firstOrNull ??
+                  asset.source.name] ??=
+              [];
+      group.add(
+        ContentPolicyCandidate(
+          asset.id,
+          sourceInstanceId: asset.sourceInstanceId,
+          sourceInstanceIds: asset.sourceInstanceIds,
+        ),
+      );
+      if (group.length > longest) longest = group.length;
+    }
+    final orderedGroups = groups.values.toList();
+    if (shuffleSeed case final seed?) {
+      final visible = policy.visibleIds.toSet();
+      final rng = Random(seed);
+      // Shuffle group rotation order and unshown candidates inside each group
+      // so every session opens with a fresh cross-source interleaved gallery
+      // without ever moving pictures already displayed on screen.
+      orderedGroups.shuffle(rng);
+      for (final group in orderedGroups) {
+        final shown = [
+          for (final item in group)
+            if (visible.contains(item.id)) item,
+        ];
+        final unseen = [
+          for (final item in group)
+            if (!visible.contains(item.id)) item,
+        ]..shuffle(rng);
+        if (tasteScorer case final score?) {
+          // 70% local taste affinity + 30% fresh serendipity jitter so unseen
+          // candidates adapt gently without collapsing discovery diversity.
+          final keys = <String, double>{
+            for (final item in unseen)
+              item.id:
+                  (_assets[item.id] != null ? score(_assets[item.id]!) : 0.0) *
+                      0.70 +
+                  (rng.nextDouble() * 0.60 - 0.30),
+          };
+          unseen.sort((a, b) => (keys[b.id] ?? 0).compareTo(keys[a.id] ?? 0));
+        }
+        group
+          ..clear()
+          ..addAll(shown)
+          ..addAll(unseen);
+      }
+    }
+    _candidates = [
+      for (var index = 0; index < longest; index++)
+        for (final group in orderedGroups)
+          if (index < group.length) group[index],
+    ];
+    policy.reconcileCandidates(_candidates);
+  }
+
+  int get bufferedCount {
+    final visible = policy.visibleIds.toSet();
+    return _candidates.where((item) => !visible.contains(item.id)).length;
+  }
+
+  List<WallpaperAsset> get visible => [
+    for (final id
+        in _started
+            ? policy.visibleIds
+            : policy.bridge.available
+            ? const <String>[]
+            : _candidates.take(pageSize).map((item) => item.id))
+      if (_assets[id] case final asset?) asset,
+  ];
+
+  bool get hasBuffered => policy.hasBuffered;
+
+  Future<void> loadMore() => _loading ??= _append().whenComplete(() {
+    _loading = null;
+  });
+
+  Future<void> _append() async {
+    await policy.appendCandidates(const [], limit: pageSize);
+    _started = true;
+  }
+
+  void reset() {
+    _started = false;
+    policy.resetFeed();
+    policy.reconcileCandidates(_candidates);
+  }
+}
+
+/// Union identities before choosing representatives: a path/hash bridge can
+/// connect two earlier groups, and every collapsed source must survive.
+Map<String, WallpaperAsset> _mergeDuplicates(List<WallpaperAsset> records) {
+  return {
+    for (final group in assetIdentityGroups(records, includeContentHash: true))
+      group.first.id: group.first.copyWith(
+        sourceInstanceIds: List.unmodifiable(
+          {
+            for (final asset in group) ...[
+              if (asset.sourceInstanceId case final id? when id.isNotEmpty) id,
+              ...asset.sourceInstanceIds.where((id) => id.isNotEmpty),
+            ],
+          }.toList()..sort(),
+        ),
+      ),
+  };
+}

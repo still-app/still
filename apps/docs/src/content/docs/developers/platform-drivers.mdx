@@ -1,0 +1,89 @@
+---
+title: Platform Drivers (API 2)
+description: Native platform driver API 2 specification — manifest, command contract, exact desktop snapshots, environment isolation, and fingerprint authorization.
+---
+
+Platform drivers are native executables (**not** Wasm-sandboxed) packaged with a manifest and versioned resources. They receive already-prepared local image paths and never access source configuration. Windows, Linux, and macOS releases bundle only the official driver for that OS.
+
+## Installation, Authorization & Limits
+
+- Directories: `StillData/drivers/<id>/` (package), `StillData/driver-data/<id>/` (runtime data), `permissions/active-platform-driver.json` (v2 modes: `automatic`, `manual`, `disabled`).
+- **Full-package SHA-256 fingerprint:** Computed over every file's relative path, size, and contents. Any modification invalidates prior authorization. Third-party drivers require explicit review and authorization under **Displays → Platform Adapter** or `wallpaper driver authorize`.
+- **Bounds:** Max `512` files, `64 MiB` total, manifest `<= 256 KiB`, no symlinks. Invoked directly via `argv` (no shell); timeout `1–120 s`, `stdout <= 1 MiB`, `stderr <= 256 KiB`.
+- **Environment:** Host sets `STILL_PLATFORM_DRIVER_API` and `STILL_PLATFORM_DRIVER_DATA` and redirects temp/`HOME`/`USERPROFILE`/XDG paths into driver data. Setting `sessionEnvironment: true` (included in fingerprint) inherits only required display-server, D-Bus, XDG session, and scaling variables.
+
+## API 2 Manifest
+
+```json
+{
+  "apiVersion": 2,
+  "id": "org.example.still.desktop",
+  "name": "Example desktop driver",
+  "version": "1.0.0",
+  "platforms": ["linux"],
+  "architectures": ["x64", "arm64"],
+  "sessionEnvironment": true,
+  "capabilities": {
+    "desktop": true,
+    "lockScreen": false,
+    "perDisplay": true,
+    "placements": ["fill", "fit"]
+  },
+  "commands": {
+    "probe": { "executable": "driver", "arguments": ["probe"] },
+    "listDisplays": { "executable": "driver", "arguments": ["listDisplays"] },
+    "currentDesktopWallpapers": { "executable": "driver", "arguments": ["currentDesktopWallpapers"] },
+    "setDesktop": {
+      "executable": "driver",
+      "arguments": ["setDesktop", "{image}", "{placement}", "{display}"],
+      "timeoutSeconds": 15
+    }
+  }
+}
+```
+
+- `probe` is required in API 2; runtime probing may narrow but never expand `capabilities`.
+- `platforms`: `windows`, `linux`, `macos`; `architectures`: `x64`, `arm64`, `ia32`, `arm`, `riscv64`.
+- Placeholders: `{image}` (absolute path), `{placement}` (`fill`/`fit`/`stretch`/`center`/`tile`), `{display}` (stable display ID, empty string for all displays), `{snapshot}` (`restoreDesktopState` only).
+
+## Command Outputs
+
+Exit `0` with one JSON value on `stdout` for success; non-zero exit with diagnostics on `stderr` for errors.
+
+| Command | JSON Return Value |
+| --- | --- |
+| `probe` | `{ "adapter": "...", "desktop": true, "lockScreen": false, "perDisplay": true, "placements": ["fill"], "limitation": null }` |
+| `listDisplays` | `[{ "id": "DP-1", "name": "Studio", "width": 5120, "height": 2880, "scale": 2, "isPrimary": true, "legacyIds": [] }]` |
+| `currentDesktopWallpapers` | `{ "DP-1": "/absolute/image.png" }` (`{}` if unknown) |
+| `currentLockScreenWallpaper` | Absolute path string or `null` |
+| `setDesktop` / `setLockScreen` | `null` |
+| `currentDesktopState` *(optional)* | Versioned native desktop snapshot (below) |
+| `restoreDesktopState` *(optional)* | Takes `{snapshot}` (`0600` temp JSON file path); returns `null` |
+
+## Desktop Snapshot (`schemaVersion: 1`)
+
+```json
+{
+  "schemaVersion": 1,
+  "adapter": "example-session",
+  "restoration": "exact",
+  "scope": "per_display",
+  "displays": [{ "id": "DP-1", "imagePath": "/absolute/image.png", "options": {} }],
+  "sharedOptions": {}
+}
+```
+
+- `scope`: `all` restores all affected displays together; `per_display` filters to target displays.
+- `restoration`: `exact` restores native options; `image_only` restores file paths only.
+- Snapshots bind to the current session, driver ID, and package fingerprint; the host compares current state before restoring and refuses to overwrite external desktop changes.
+
+## Build & Check Official Drivers
+
+```bash
+cmake -S platform-drivers -B build-drivers -DBUILD_TESTING=ON
+cmake --build build-drivers
+ctest --test-dir build-drivers --output-on-failure
+
+python scripts/package_drivers.py --platform linux --linux build-drivers/still-platform-driver
+python scripts/check_drivers.py --platform linux
+```

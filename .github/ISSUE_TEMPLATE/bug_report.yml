@@ -1,0 +1,51 @@
+name: Bug Report
+description: Report a crash, visual issue, wallpaper driver failure, or sync bug
+labels: ["bug", "triage"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A concise description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11
+        - Windows 10
+        - Linux (Wayland)
+        - Linux (X11)
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Desktop Environment / Window Manager & Driver (Linux) or OS Build
+      placeholder: "e.g. Arch Linux · Hyprland 0.45 (hyprpaper), Niri + DMS, KDE Plasma 6.2, Windows 11 24H2"
+  - type: input
+    id: version
+    attributes:
+      label: Still Version & Storage Mode
+      placeholder: "e.g. v0.1.0 · Portable (StillData) or System XDG"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Still and go to...
+        2. Click...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Screenshots (redact tokens/personal paths)
+      render: shell

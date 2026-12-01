@@ -1,0 +1,24 @@
+id = "org.wallpaper.processor.image-fit"
+kind = "image_processor"
+name = "Still Image Fit"
+description = "Offline wallpaper composition, cropping, and aspect-ratio fitting for any display geometry."
+version = "0.1.3"
+api_version = "1.4.0"
+config_schema_version = 1
+status = "stable"
+builtin = true
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "Offline composition; no network access"
+attribution = "Preserve the original image and its source attribution"
+cache = "Derived wallpaper files remain in the portable cache"
+
+[i18n.en]
+name = "Still Image Fit"
+description = "Offline wallpaper composition, cropping, and aspect-ratio fitting for any display geometry."
+
+[i18n.zh]
+name = "Still 画面适配"
+description = "离线构图与比例适配，为各类屏幕尺寸生成贴合的壁纸画面。"

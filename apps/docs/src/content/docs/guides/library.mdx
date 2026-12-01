@@ -1,0 +1,36 @@
+---
+title: Library & Detail Panel
+description: Library views, local import deduplication, detail panel controls, history, and snapshot-verified Undo.
+---
+
+Still provides three image views — **Home**, **Local library**, and **Favorites** — sharing a single selection state.
+
+## Views & Loading
+
+- **Home:** Interleaves enabled online sources and watched local folders matching active filters. Next pages prefetch automatically roughly four viewports before the end of the stream; **Update wallpapers** in the top bar refreshes the first page.
+- **Local library:** Displays all indexed local files, watched folder contents, and cached source downloads.
+- **Favorites:** Stored in SQLite (shared with the `wallpaper` CLI) and usable directly as a rotation pool.
+
+Thumbnails are decoded from originals according to each tile's display size and monitor DPI, then reused in size buckets rather than scaling fixed low-res thumbnails onto HiDPI screens. Progress updates on management pages do not rebuild the gallery grid.
+
+## Local Import & Relocation
+
+- Import local JPEG, PNG, WebP, or BMP files via the top-bar import button or by dragging and dropping files directly onto the Still window (supported natively on Windows, Linux, and macOS).
+- Imports copy to a temporary file before atomic commit; undecodable files are rejected.
+- Local assets are identified by content hash rather than filename: identical duplicates are skipped; different files with the same name are preserved with a numeric suffix.
+- Moving an entire portable `StillData/` folder automatically updates internal paths in SQLite, source records, and history while preserving asset IDs and favorites.
+
+## Library Detail Panel
+
+The detail panel floats in the bottom-right corner without narrowing the gallery grid. Bottom padding lets the final row scroll clear of the panel.
+
+- **No selection:** Collapses to the `Still` mark.
+- **Image selected:** Shows real title, attribution, and story text (empty fields are omitted; no placeholder text is generated; long text scrolls independently).
+- **Target & Fit:** Display and **Fit** selectors expand inside the panel. Changing them updates preview/preferences only; the desktop changes only when applied.
+- **Controls:** Press `Esc` to collapse controls while keeping story text open. Playback actions include **Previous wallpaper**, **Next wallpaper**, **Pause automatic wallpaper**, and **Reveal in gallery**.
+
+## History & Undo
+
+- **History** records only actual desktop or lock-screen applications (desktop, lock screen, rotation) with relative timestamps (*just now*, minutes, hours, days up to 7 days, then local date).
+- Before changing the desktop, the native driver captures a state snapshot and exposes a temporary **Undo** action.
+- Before restoring, Still compares the current desktop against the post-apply snapshot and refuses to overwrite if another program modified the desktop. Switching the selected target monitor or changing connected displays clears the temporary Undo state.

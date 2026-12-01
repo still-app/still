@@ -1,0 +1,31 @@
+{
+  "name": "Bildgeschichten-Widget",
+  "description": "Desktop-Widget für Titel, Geschichte, Übersetzung und Urheberangabe des aktuellen Hintergrundbilds.",
+  "fields": {
+    "show_title": {
+      "label": "Titel anzeigen",
+      "description": "Titel des Hintergrundbilds als Überschrift anzeigen."
+    },
+    "show_story": {
+      "label": "Geschichte anzeigen",
+      "description": "Beschreibung oder Geschichte des Bildes anzeigen."
+    },
+    "prefer_translation": {
+      "label": "Übersetzung bevorzugen",
+      "description": "Übersetzten Text anzeigen, falls verfügbar."
+    },
+    "show_original_with_translation": {
+      "label": "Original mit Übersetzung zeigen",
+      "description": "Originaltext unterhalb der Übersetzung einblenden."
+    },
+    "show_credit": {
+      "label": "Urheberhinweis anzeigen",
+      "description": "Autor, Lizenz und Quelle anzeigen."
+    },
+    "max_story_lines": {
+      "label": "Maximale Zeilen",
+      "description": "Maximale Zeilenzahl pro Textblock (1 bis 24)."
+    }
+  },
+  "strings": {}
+}

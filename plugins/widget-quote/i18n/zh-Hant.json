@@ -1,0 +1,42 @@
+{
+  "name": "每日箴言小工具",
+  "description": "閱讀圖片故事、訂閱文字來源、匯入語錄集，或欣賞精選與自訂短句。",
+  "fields": {
+    "collection": {
+      "label": "內容集合",
+      "description": "選擇圖片故事、訂閱來源、匯入檔案、內建語錄或自己寫下的短句。",
+      "options": {
+        "curated": "精選公版語錄",
+        "custom": "僅自訂語錄",
+        "both": "精選與自訂混合",
+        "story": "圖片故事",
+        "feed": "訂閱來源",
+        "imported": "匯入語錄集",
+        "all": "所有可用內容"
+      }
+    },
+    "custom_quotes": {
+      "label": "自訂語錄",
+      "description": "每行一條，格式：語錄 — 作者 | 出處"
+    },
+    "cadence": {
+      "label": "內容切換頻率",
+      "description": "顯示內容自動切換的時間節奏。",
+      "options": {
+        "manual": "僅手動重新整理",
+        "hourly": "每小時",
+        "daily": "每日",
+        "custom_minutes": "自訂分鐘"
+      }
+    },
+    "interval_minutes": {
+      "label": "間隔（分鐘）",
+      "description": "自訂模式下的更新間隔（1 至 1440 分鐘）。"
+    },
+    "show_attribution": {
+      "label": "顯示作者與出處",
+      "description": "可用時顯示作者與作品出處。"
+    }
+  },
+  "strings": {}
+}

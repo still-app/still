@@ -1,0 +1,32 @@
+{
+  "name": "Unsplash",
+  "description": "免金鑰瀏覽獨立的 Lorem Picsum 照片目錄；官方 Unsplash API 需要涵蓋桌布用途的個別授權。",
+  "fields": {
+    "mode": {
+      "label": "取得模式",
+      "description": "免金鑰僅支援 Picsum 目錄與隨機瀏覽；搜尋、使用者、精選集與主題需要獲准的官方 API。",
+      "options": {
+        "latest": "Picsum 目錄 / 官方最新",
+        "random": "隨機",
+        "search": "官方搜尋",
+        "user": "官方使用者",
+        "collection": "官方精選集",
+        "topic": "官方主題"
+      }
+    },
+    "identifier": {
+      "label": "關鍵字或識別碼"
+    },
+    "content_filter": {
+      "label": "內容過濾強度",
+      "options": {
+        "high": "高",
+        "low": "低"
+      }
+    },
+    "access_key": {
+      "label": "Unsplash 存取金鑰（選填）"
+    }
+  },
+  "strings": {}
+}

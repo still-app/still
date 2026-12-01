@@ -1,0 +1,471 @@
+import 'dart:async';
+import 'dart:io';
+
+import '../../models/wallpaper_asset.dart';
+import '../../platform/portable_paths.dart';
+import 'byos_storage.dart';
+import 'cloud_transport.dart';
+import 'dispatcher.dart';
+import 'inbound_coordinator.dart';
+import 'lan_discovery.dart';
+import 'lan_identity.dart';
+import 'lan_transport.dart';
+import 'models.dart';
+import 'peer_directory.dart';
+import 'peer_store.dart';
+import 'receiver.dart';
+import 'task_scope.dart';
+
+/// Owns LAN discovery/server, cloud transport, receiver, dispatcher, and transfers.
+class WallpaperSyncRuntime {
+  WallpaperSyncRuntime({
+    required PortablePaths paths,
+    required String Function() deviceIdProvider,
+    required this.lanBindHost,
+    required int Function() lanBindPortProvider,
+    required this.enableLanDiscovery,
+    required String lanMulticastAddress,
+    required int lanDiscoveryPort,
+    required this.cloudPollInterval,
+    required this.cloudLongPollWait,
+    required this.startCloudPollImmediately,
+    required WallpaperSyncCloudAuth? cloudAuth,
+    required WallpaperSyncPeerDirectory directory,
+    required this.listAssets,
+    required WallpaperAsset? Function() activeDesktopAsset,
+    required this.localName,
+    required bool Function() isPluginActive,
+    required this.isReceiveEnabled,
+    required bool Function() isAutoApplyLiveEnabled,
+    required bool Function() isRespectManualOverrideEnabled,
+    required DateTime? Function() lastManualApplyUtc,
+    required DateTime? Function() lastAppliedSyncUtc,
+    required bool Function(String eventId) hasProcessedEvent,
+    required Future<void> Function(String eventId, {DateTime? appliedSyncAtUtc})
+    markEventProcessed,
+    required ImportSyncedFileCallback importFile,
+    required ApplySyncedDesktopCallback applySyncedDesktop,
+    required SetSyncedFavoriteCallback setFavorite,
+    required this.onPollTick,
+    required Future<LanTlsIdentity> Function() identityProvider,
+    required WallpaperSyncPersistedState Function() persistedState,
+    required PersistCloudInbox persistInbox,
+    required void Function(String? error) onError,
+    required void Function(bool paused) onWifiPaused,
+    required Future<void> Function()? checkCloudDownloadPolicy,
+    required void Function(String sha256) onDesktopAppliedSha256,
+    ByosStorageConfig Function()? byosConfigProvider,
+    required this.onChanged,
+    required DateTime Function() clock,
+  }) : _deviceIdProvider = deviceIdProvider,
+       _lanBindPortProvider = lanBindPortProvider,
+       _clock = clock,
+       _directory = directory {
+    cloudTransport = cloudAuth == null
+        ? null
+        : WallpaperSyncCloudTransport(auth: cloudAuth, clock: clock);
+    discovery = LanDiscoveryService(
+      multicastAddress: lanMulticastAddress,
+      port: lanDiscoveryPort,
+      clock: clock,
+    );
+    DateTime serverClock() => cloudTransport?.serverNowUtc ?? _clock().toUtc();
+    receiver = WallpaperSyncReceiver(
+      paths: paths,
+      localDeviceIdProvider: deviceIdProvider,
+      isPluginEnabled: isPluginActive,
+      isReceiveEnabled: isReceiveEnabled,
+      isAutoApplyLiveEnabled: isAutoApplyLiveEnabled,
+      isRespectManualOverrideEnabled: isRespectManualOverrideEnabled,
+      listLocalAssets: listAssets,
+      activeDesktopAsset: activeDesktopAsset,
+      lastManualApplyUtc: lastManualApplyUtc,
+      lastAppliedSyncUtc: lastAppliedSyncUtc,
+      hasProcessedEvent: hasProcessedEvent,
+      markEventProcessed: markEventProcessed,
+      importSyncedFile: importFile,
+      applySyncedDesktop: applySyncedDesktop,
+      setAssetFavorite: setFavorite,
+      onDesktopAppliedSha256: onDesktopAppliedSha256,
+      onTransferUpdate: upsertTransfer,
+      serverClock: serverClock,
+      clock: clock,
+    );
+    lanTransport = LanTransport(
+      localDeviceIdProvider: deviceIdProvider,
+      localName: localName,
+      localPlatform: Platform.operatingSystem,
+      isReceiveEnabled: () => isPluginActive() && isReceiveEnabled(),
+      pairedPeers: () => directory.lanPeers,
+      onPeerPaired: directory.savePairedPeer,
+      onPeerUnpaired: (id) async {
+        inbound.cancelPeer(id);
+        await directory.unpairPeer(id);
+      },
+      identityProvider: identityProvider,
+      bindLocalIdentity: directory.bindLocalIdentity,
+      store: directory.store,
+      onEventReceived: _handleLanEvent,
+      resolveBlobFile: resolveOutgoingBlob,
+      onAckReceived: (receipt) async => applyReceiptAck(receipt),
+      clock: clock,
+    );
+    dispatcher = WallpaperSyncDispatcher(
+      localDeviceIdProvider: deviceIdProvider,
+      lanTransport: lanTransport,
+      cloudTransport: cloudTransport,
+      tasks: tasks,
+      registerToken: registerToken,
+      unregisterToken: unregisterToken,
+      onTransferUpdate: upsertTransfer,
+      onRetrySpec: rememberRetrySpec,
+      onError: onError,
+      resolveOutgoingBlob: resolveOutgoingBlob,
+      rememberOutgoingBlob: rememberBlobPath,
+      checkCloudDownloadPolicy: checkCloudDownloadPolicy,
+      onWifiPaused: onWifiPaused,
+      byosConfigProvider: byosConfigProvider,
+      tempDirectory: paths.temporary,
+      serverClock: serverClock,
+      clock: clock,
+    );
+    inbound = WallpaperSyncInboundCoordinator(
+      tasks: inboundTasks,
+      receiver: receiver,
+      cloud: cloudTransport,
+      state: persistedState,
+      persistInbox: persistInbox,
+      canReceive: () => isPluginActive() && isReceiveEnabled(),
+      registerToken: registerToken,
+      unregisterToken: unregisterToken,
+      checkCloudDownloadPolicy: checkCloudDownloadPolicy,
+      onWifiPaused: onWifiPaused,
+      markEventProcessed: (id) => markEventProcessed(id),
+      byosConfigProvider: byosConfigProvider,
+      tempDirectory: paths.temporary,
+      clock: clock,
+    );
+  }
+
+  final String Function() _deviceIdProvider;
+  final int Function() _lanBindPortProvider;
+  String get deviceId => _deviceIdProvider();
+  final String lanBindHost;
+  final bool enableLanDiscovery;
+  final Duration cloudPollInterval;
+  final Duration cloudLongPollWait;
+  final bool startCloudPollImmediately;
+  final List<WallpaperAsset> Function() listAssets;
+  final String Function() localName;
+  final bool Function() isReceiveEnabled;
+  final Future<CloudPollOutcome?> Function({int waitSeconds}) onPollTick;
+  final void Function() onChanged;
+  final DateTime Function() _clock;
+  final WallpaperSyncPeerDirectory _directory;
+
+  late final LanDiscoveryService discovery;
+  late final LanTransport lanTransport;
+  late final WallpaperSyncReceiver receiver;
+  late final WallpaperSyncDispatcher dispatcher;
+  late final WallpaperSyncInboundCoordinator inbound;
+  final SyncTaskScope tasks = SyncTaskScope();
+  final SyncTaskScope inboundTasks = SyncTaskScope();
+  Future<void> _lifecycle = Future.value();
+  WallpaperSyncCloudTransport? cloudTransport;
+
+  final List<SyncTransferRecord> transfers = [];
+  final Map<String, SyncCancelToken> activeTokens = {};
+  final Map<String, SyncRetrySpec> retrySpecs = {};
+  final Map<String, String> blobPathsBySha256 = {};
+
+  int _lastConfiguredLanPort = 0;
+  bool _cloudLoopActive = false;
+  int _cloudLoopEpoch = 0;
+  Timer? _cloudDelayTimer;
+  Completer<void>? _cloudDelayWake;
+
+  DateTime get serverNowUtc => cloudTransport?.serverNowUtc ?? _clock().toUtc();
+  Duration get serverClockOffset =>
+      cloudTransport?.serverClockOffset ?? Duration.zero;
+
+  void registerToken(String id, SyncCancelToken token) =>
+      activeTokens[id] = token;
+
+  void unregisterToken(String id) => activeTokens.remove(id);
+
+  void rememberRetrySpec(String id, SyncRetrySpec spec) =>
+      retrySpecs[id] = spec;
+
+  void rememberBlobPath(String sha256, String filePath) =>
+      blobPathsBySha256[sha256.toLowerCase()] = filePath;
+
+  void upsertTransfer(SyncTransferRecord record) {
+    final idx = transfers.indexWhere((t) => t.id == record.id);
+    if (idx == -1) {
+      transfers.insert(0, record);
+      if (transfers.length > 50) transfers.removeLast();
+    } else {
+      transfers[idx] = record;
+    }
+    onChanged();
+  }
+
+  void applyReceiptAck(SyncEventReceipt receipt) {
+    final idx = transfers.indexWhere(
+      (t) =>
+          t.eventId == receipt.eventId && t.targetDeviceId == receipt.deviceId,
+    );
+    if (idx == -1) return;
+    transfers[idx] = transfers[idx].copyWith(
+      transferPhase: receipt.transferState,
+      applyPhase: receipt.applyState,
+      reason: receipt.reason,
+      updatedAtUtc: receipt.updatedAtUtc,
+    );
+    onChanged();
+  }
+
+  void cancelTransfer(String transferId) {
+    activeTokens.remove(transferId)?.cancel();
+    final idx = transfers.indexWhere((t) => t.id == transferId);
+    if (idx != -1 && transfers[idx].canCancel) {
+      transfers[idx] = transfers[idx].copyWith(
+        transferPhase: SyncTransferPhase.cancelled,
+        reason: 'cancelled',
+        updatedAtUtc: _clock().toUtc(),
+      );
+      onChanged();
+    }
+  }
+
+  Future<File?> resolveOutgoingBlob(String sha256) async {
+    final normalized = sha256.toLowerCase();
+    final cachedPath = blobPathsBySha256[normalized];
+    if (cachedPath != null && await File(cachedPath).exists()) {
+      return File(cachedPath);
+    }
+    for (final asset in listAssets()) {
+      if (asset.contentHash?.toLowerCase() == normalized) {
+        final file = File(asset.assetPath);
+        if (await file.exists()) {
+          blobPathsBySha256[normalized] = asset.assetPath;
+          return file;
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<void> reconcile({
+    required bool active,
+    required bool lanEnabled,
+    required bool cloudEnabled,
+  }) => _transition(
+    () => _reconcile(
+      active: active,
+      lanEnabled: lanEnabled,
+      cloudEnabled: cloudEnabled,
+    ),
+  );
+
+  void wakeCloudPollLoop() {
+    if (!_cloudLoopActive) return;
+    _cloudDelayTimer?.cancel();
+    _cloudDelayTimer = null;
+    final wake = _cloudDelayWake;
+    _cloudDelayWake = null;
+    if (wake != null && !wake.isCompleted) wake.complete();
+  }
+
+  Future<void> _transition(Future<void> Function() action) {
+    final transition = _lifecycle.then((_) => action());
+    _lifecycle = transition.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return transition;
+  }
+
+  Future<void> _reconcile({
+    required bool active,
+    required bool lanEnabled,
+    required bool cloudEnabled,
+  }) async {
+    if (!active) {
+      await _stopAll();
+      return;
+    }
+    tasks.open();
+    inboundTasks.open();
+    if (lanEnabled) {
+      final desiredPort = _lanBindPortProvider();
+      if (lanTransport.running && desiredPort != _lastConfiguredLanPort) {
+        await discovery.stop();
+        await lanTransport.stop();
+      }
+      _lastConfiguredLanPort = desiredPort;
+      await lanTransport.start(host: lanBindHost, port: desiredPort);
+      if (enableLanDiscovery && !discovery.running) {
+        await discovery.start(
+          announcementBuilder: () => LanDiscoveryAnnouncement(
+            deviceId: deviceId,
+            name: localName(),
+            platform: Platform.operatingSystem,
+            httpPort: lanTransport.boundPort ?? 0,
+            receiveEnabled: isReceiveEnabled(),
+          ),
+          onPeerSeen: _directory.mergeDiscoveredPeer,
+          onPeersStale: _directory.markPeersOffline,
+        );
+      }
+    } else {
+      await discovery.stop();
+      await lanTransport.stop();
+    }
+
+    final shouldPollCloud = cloudEnabled && cloudTransport?.available == true;
+    if (shouldPollCloud) {
+      if (!_cloudLoopActive) {
+        _startCloudPollLoop(immediate: startCloudPollImmediately);
+      }
+    } else {
+      _stopCloudPollLoop();
+    }
+  }
+
+  void _startCloudPollLoop({required bool immediate}) {
+    _stopCloudPollLoop();
+    _cloudLoopActive = true;
+    final epoch = ++_cloudLoopEpoch;
+    unawaited(_runCloudPollLoop(epoch, immediate: immediate));
+  }
+
+  void _stopCloudPollLoop() {
+    _cloudLoopActive = false;
+    _cloudLoopEpoch++;
+    _cloudDelayTimer?.cancel();
+    _cloudDelayTimer = null;
+    final wake = _cloudDelayWake;
+    _cloudDelayWake = null;
+    if (wake != null && !wake.isCompleted) wake.complete();
+  }
+
+  Future<void> _sleepPollLoop(Duration duration, int epoch) async {
+    if (duration <= Duration.zero ||
+        !_cloudLoopActive ||
+        epoch != _cloudLoopEpoch) {
+      return;
+    }
+    final completer = Completer<void>();
+    _cloudDelayWake = completer;
+    _cloudDelayTimer = Timer(duration, () {
+      if (!completer.isCompleted) completer.complete();
+    });
+    await completer.future;
+    _cloudDelayTimer?.cancel();
+    _cloudDelayTimer = null;
+    if (identical(_cloudDelayWake, completer)) _cloudDelayWake = null;
+  }
+
+  Future<void> _runCloudPollLoop(int epoch, {required bool immediate}) async {
+    if (!immediate) {
+      await _sleepPollLoop(cloudPollInterval, epoch);
+    }
+    var consecutiveFailures = 0;
+    const failureBackoffs = [
+      Duration(seconds: 5),
+      Duration(seconds: 15),
+      Duration(seconds: 30),
+    ];
+    while (_cloudLoopActive && epoch == _cloudLoopEpoch) {
+      if (cloudTransport?.available != true) break;
+      final waitSecs = cloudLongPollWait.inSeconds.clamp(0, 25);
+      final outcome = await onPollTick(waitSeconds: waitSecs);
+      if (!_cloudLoopActive || epoch != _cloudLoopEpoch) break;
+
+      Duration nextDelay;
+      if (outcome == null) {
+        final idx = consecutiveFailures < failureBackoffs.length
+            ? consecutiveFailures
+            : failureBackoffs.length - 1;
+        consecutiveFailures++;
+        nextDelay = failureBackoffs[idx];
+      } else {
+        consecutiveFailures = 0;
+        if (outcome.pausedForWifi) {
+          nextDelay = cloudPollInterval;
+        } else if (outcome.receivedEvents) {
+          nextDelay = const Duration(milliseconds: 50);
+        } else if (waitSecs > 0 &&
+            outcome.elapsed < const Duration(seconds: 2)) {
+          // Server returned immediately with no events (legacy server without
+          // long-poll support); fall back to periodic polling to avoid spinning.
+          nextDelay = cloudPollInterval;
+        } else {
+          nextDelay = const Duration(milliseconds: 50);
+        }
+      }
+      await _sleepPollLoop(nextDelay, epoch);
+    }
+  }
+
+  Future<void> stopAll() => _transition(_stopAll);
+
+  Future<void> resetAfterMaintenance() async {
+    await stopAll();
+    // Transfer history remains visible; an old retry plan or file lookup must
+    // never address data from a different restored profile epoch.
+    retrySpecs.clear();
+    blobPathsBySha256.clear();
+  }
+
+  Future<void> _stopAll() async {
+    _stopCloudPollLoop();
+    final drained = Future.wait([
+      tasks.closeAndDrain(),
+      inboundTasks.closeAndDrain(),
+    ]);
+    for (var i = 0; i < transfers.length; i++) {
+      if (transfers[i].canCancel) {
+        transfers[i] = transfers[i].copyWith(
+          transferPhase: SyncTransferPhase.cancelled,
+          reason: 'sync_stopped',
+          updatedAtUtc: _clock().toUtc(),
+        );
+      }
+    }
+    await discovery.stop();
+    await lanTransport.stop();
+    await drained;
+    activeTokens.clear();
+  }
+
+  Future<SyncEventReceipt> _handleLanEvent(
+    WallpaperSyncEvent event,
+    LanPeer sender,
+  ) async {
+    return inbound.receiveLan(
+      event: event,
+      sourceLabel: sender.name,
+      downloadBlob: (item, sink, onProgress, ct) async {
+        await lanTransport.downloadBlob(
+          peer: sender,
+          sha256: item.sha256,
+          sink: sink,
+          onProgress: onProgress,
+          cancelToken: ct,
+        );
+      },
+    );
+  }
+
+  static String defaultDeviceName() {
+    try {
+      final host = Platform.localHostname.trim();
+      if (host.isNotEmpty) return host;
+    } on Object {
+      // Fallback below.
+    }
+    return 'Still ${Platform.operatingSystem}';
+  }
+}

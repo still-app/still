@@ -1,0 +1,28 @@
+id = "org.wallpaper.source.reddit"
+name = "Reddit"
+description = "Chronological posts through the independent Arctic Shift archive, or authorized official Reddit OAuth; archive availability is not guaranteed."
+version = "0.2.2"
+api_version = "1.4.0"
+config_schema_version = 1
+status = "experimental"
+source_homepage = "https://www.reddit.com/"
+api_docs = "https://www.reddit.com/dev/api/"
+terms = "https://redditinc.com/policies/data-api-terms"
+update_channel = "catalog"
+module = "plugin.wasm"
+module_sha256 = "8ba240dc0355a1908b698b6b07334637b0c0112808495bdf461e07544e6a5f67"
+logo = "logo.png"
+logo_sha256 = "7dbc41328ecf79ea0826d86640b42d7e047ea7fcf0d0743e641dd359923ea19e"
+
+[compliance]
+access = "Chronological posts through the independent Arctic Shift archive, or authorized official Reddit OAuth; archive availability is not guaranteed."
+attribution = "Preserve post, author, NSFW state and owner-rights notice"
+cache = "Deletion and retention rules must be enforced by the host"
+
+[i18n.en]
+name = "Reddit"
+description = "Chronological posts through the independent Arctic Shift archive, or authorized official Reddit OAuth; archive availability is not guaranteed."
+
+[i18n.zh]
+name = "Reddit"
+description = "通过独立的 Arctic Shift 归档按时间浏览帖子，或使用获准的官方 Reddit OAuth；归档服务可能暂时不可用。"

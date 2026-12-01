@@ -1,0 +1,23 @@
+---
+title: macOS
+description: Universal macOS 12.0+ build, AppKit per-display exact snapshots, and LaunchAgent startup.
+---
+
+Supports macOS 12.0 (Monterey) and newer as a Universal binary (`arm64` Apple Silicon + `x86_64` Intel).
+
+## Platform Driver Behavior
+
+- **Wallpaper setting:** Uses system JXA/AppKit (`NSWorkspace`) execution resources; requires no Swift toolchain and adds no persistent wallpaper daemon.
+- **Exact snapshots:** Captures per-display image paths, public AppKit scaling/clipping options, and secure `NSColor` archives (preserving unset keys) for exact per-screen Undo.
+- **Desktop widgets:** Rendered via AppKit `NSWindow` overlays.
+- **Lock screen:** Not advertised without elevated/private system hooks.
+
+## Storage & Launch
+
+- In portable mode, `StillData/` lives beside `Still.app` rather than inside the bundle, so upgrading `Still.app` preserves data.
+- To separate data when placing `Still.app` in `/Applications`, pass `--portable-root` or set `STILL_DATA_DIR`.
+- Enabling launch at startup writes a per-user `LaunchAgent` pinned to `Still.app`, `--portable-root`, and `--background`.
+- For ad-hoc signed local builds blocked by Gatekeeper, right-click `Still.app` → Open or run:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/Still.app
+  ```

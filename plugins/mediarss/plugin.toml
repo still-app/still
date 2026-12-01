@@ -1,0 +1,24 @@
+id = "org.wallpaper.source.mediarss"
+name = "MediaRSS"
+description = "Subscribe to images from any compatible HTTPS Media RSS feed."
+version = "0.1.2"
+api_version = "1.4.0"
+config_schema_version = 1
+status = "stable"
+source_homepage = "https://www.rssboard.org/media-rss"
+update_channel = "catalog"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "User-supplied HTTPS feed"
+attribution = "Preserve feed-provided author and source page"
+cache = "Host policy; downloaded files remain user-controlled"
+
+[i18n.en]
+name = "MediaRSS"
+description = "Subscribe to images from any compatible HTTPS Media RSS feed."
+
+[i18n.zh]
+name = "MediaRSS 订阅"
+description = "订阅任意兼容 Media RSS 规范的 HTTPS 图片源。"

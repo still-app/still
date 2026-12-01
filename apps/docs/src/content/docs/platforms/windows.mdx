@@ -1,0 +1,19 @@
+---
+title: Windows
+description: Native Windows IDesktopWallpaper driver, Per-Monitor V2 DPI, exact desktop snapshots, and portable packaging.
+---
+
+Supports Windows 10 and Windows 11 (x64).
+
+## Platform Driver Behavior
+
+- **Wallpaper setting:** Uses the standalone static-CRT `still-platform-driver` calling Win32 `IDesktopWallpaper` COM APIs without keeping a persistent wallpaper window running.
+- **Monitor enumeration:** Enumerates only active displays returning valid desktop rectangles (filtering disconnected ghost monitors) with Per-Monitor V2 DPI handling.
+- **Desktop snapshots & Undo:** Captures per-monitor paths plus global desktop position, background color, and enabled state (`scope: "all"`). Windows Slideshow configurations are not marked as exact restoration.
+- **Desktop widgets:** Rendered offscreen via Win32 Layered GDI+ with language-aware CJK/Latin UI font selection.
+- **Lock screen:** Not advertised, as Windows exposes no public non-privileged user-level lock-screen wallpaper API.
+
+## Runtime & Startup
+
+- Official portable archives (`python scripts/package_windows.py`) bundle the Visual C++ runtime DLLs so the directory can be copied between machines.
+- Enabling launch at startup registers a per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry pinned to the executable, `--portable-root <StillData>`, and `--background`.

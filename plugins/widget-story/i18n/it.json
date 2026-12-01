@@ -1,0 +1,31 @@
+{
+  "name": "Widget storia dell'immagine",
+  "description": "Widget desktop che mostra titolo, storia, traduzione e autore dello sfondo corrente.",
+  "fields": {
+    "show_title": {
+      "label": "Mostra titolo",
+      "description": "Mostra il titolo dello sfondo come intestazione."
+    },
+    "show_story": {
+      "label": "Mostra storia",
+      "description": "Mostra la descrizione o la storia dell'immagine."
+    },
+    "prefer_translation": {
+      "label": "Preferisci traduzione",
+      "description": "Mostra la traduzione quando disponibile."
+    },
+    "show_original_with_translation": {
+      "label": "Mostra originale con traduzione",
+      "description": "Includi il testo originale sotto la traduzione."
+    },
+    "show_credit": {
+      "label": "Mostra crediti",
+      "description": "Mostra autore e attribuzione della fonte."
+    },
+    "max_story_lines": {
+      "label": "Righe massime",
+      "description": "Numero massimo di righe visibili (1 a 24)."
+    }
+  },
+  "strings": {}
+}

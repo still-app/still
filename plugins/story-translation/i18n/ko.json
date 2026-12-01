@@ -1,0 +1,23 @@
+{
+  "name": "배경 스토리 번역",
+  "description": "로컬 모델이나 OpenAI 호환 서비스를 사용해 배경화면 이야기를 원하는 언어로 번역합니다.",
+  "fields": {
+    "execution": {
+      "label": "실행 위치",
+      "options": {
+        "local_service": "이 컴퓨터 · 로컬 모델 서비스",
+        "api": "API · LAN 또는 원격 서비스"
+      }
+    },
+    "endpoint": {
+      "label": "OpenAI 호환 기본 URL"
+    },
+    "model": {
+      "label": "모델 식별자"
+    },
+    "api_key": {
+      "label": "API 키(선택)"
+    }
+  },
+  "strings": {}
+}

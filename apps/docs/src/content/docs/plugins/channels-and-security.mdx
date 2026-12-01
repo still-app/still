@@ -1,0 +1,50 @@
+---
+title: Channels & Sandbox
+description: Zero-WASI WebAssembly sandbox isolation, static HTTPS catalog.json channel format, SHA-256 verification, publisher pinning, and permission escalation guards.
+---
+
+## Wasm Sandbox Boundaries
+
+Every plugin (`source`, `image_processor`, `text_processor`, `content_policy`, `widget`, `utility`) compiles to `wasm32-unknown-unknown` with **no WASI and no arbitrary host imports**:
+
+- **No ambient OS access:** Cannot read files, open sockets, read the system clock, RNG, environment variables, or spawn processes. Time and random seeds are supplied by the host via `SourceExecutionContext`.
+- **Host-enforced networking:** Plugins return `HostHttpRequest` values. `wallpaper-source-host` enforces declared `NetworkScope` (`DeclaredHost`, `SubdomainOf`, `ConfiguredUrl`), blocks private/loopback IPs and non-public DNS resolution, disables download redirects, caps image downloads at `50 MiB`, and verifies JPEG/PNG/WebP decoding.
+- **Credential isolation:** Secrets stay in SQLite `source_credentials` and are injected by the host via `CredentialInjection` only to declared endpoints. Plugins never receive plaintext secrets.
+- **Separate from platform drivers:** Native platform drivers execute outside Wasm under a full-package SHA-256 fingerprint authorization model; see [Platform Drivers (API 2)](/developers/platform-drivers/).
+
+## Static HTTPS Update Channels
+
+A channel is a plain static HTTPS directory requiring no server process, account, or database. The official default channel is `https://raw.githubusercontent.com/still-app/still-plugins/main/catalog.json` (overridable at build time via `--dart-define=STILL_PLUGIN_CHANNEL=<URL>`).
+
+`catalog.json` format (all four file digests are full lowercase SHA-256 hex strings):
+
+```json
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "org.wallpaper.source.bing",
+      "version": "0.1.3",
+      "name": "Bing",
+      "kind": "source",
+      "files": {
+        "plugin.toml": "<sha256>",
+        "plugin.wasm": "<sha256>",
+        "logo.png": "<sha256>",
+        "README.md": "<sha256>"
+      }
+    }
+  ]
+}
+```
+
+## Subscriptions, Updates & Guards
+
+Manage channels under **Plugins → Updates & channels** (GitHub `blob/.../catalog.json` URLs are normalized automatically; background checks run every `6 hours` when enabled):
+
+1. **Fixed download paths:** Files always resolve as `<catalog-dir>/<plugin-id>/<filename>` with no external URLs, redirects, cookies, or auth headers; max `256` entries per catalog.
+2. **Publisher pinning:** Once installed from a channel, a plugin binds to that publisher; reordering channels does not switch publishers unless the channel is deleted.
+3. **Monotonic SemVer:** Updates require a strictly higher SemVer version; automatic downgrades and same-version replacements are rejected.
+4. **Permission escalation hold:** Online updates adding new network hosts, local-folder capability, or secret fields keep the old version installed until manually reviewed and accepted.
+5. **Atomic staging & rollback:** Packages verify all four hashes in `temp/`, migrate existing configs via `migrate_config` in one SQLite transaction, and roll back cleanly on failure.
+6. **Network policy:** Respects **Wi-Fi only** mode; background downloads never block Home pagination.

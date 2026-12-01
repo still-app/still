@@ -1,0 +1,28 @@
+{
+  "instance_id": "story-widget-1",
+  "config": {
+    "show_title": true,
+    "show_story": true,
+    "prefer_translation": true,
+    "show_original_with_translation": false,
+    "show_credit": true,
+    "max_story_lines": 6
+  },
+  "binding": "current_wallpaper",
+  "locale": "en",
+  "now_unix_seconds": 1735689600,
+  "refresh_nonce": 0,
+  "wallpaper": {
+    "asset_id": "asset-aurora-001",
+    "title": "Aurora Over Kirkjufell",
+    "story_body": "Green ribbons of solar wind shimmer above the volcanic silhouette of Kirkjufell on Iceland's Snæfellsnes peninsula.",
+    "story_translated": "绿色的太阳风极光在冰岛斯奈山半岛教会山的火山轮廓上空缓缓舞动。",
+    "translation_active": true,
+    "author": "A. Lindqvist",
+    "credit": "Photo by A. Lindqvist",
+    "source_name": "NASA APOD",
+    "source_page_url": "https://apod.nasa.gov/apod/astropix.html",
+    "width": 3840,
+    "height": 2160
+  }
+}

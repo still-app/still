@@ -1,0 +1,29 @@
+name: Plugin / Wallpaper Source Proposal
+description: Propose a new wallpaper source, image processor, or desktop widget plugin
+labels: ["plugin"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Plugin Kind
+      options:
+        - Wallpaper Source (museum / photography / feed)
+        - Image Processor / Super-Resolution
+        - Desktop Widget
+        - Utility / Content Policy
+    validations:
+      required: true
+  - type: input
+    id: api_url
+    attributes:
+      label: Official Public API / Feed URL
+      placeholder: "https://..."
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Content Quality, Licensing & Auth Requirements
+      description: Does the source provide high-resolution imagery, clear attribution/licenses, and stable HTTPS access without scraping?
+    validations:
+      required: true

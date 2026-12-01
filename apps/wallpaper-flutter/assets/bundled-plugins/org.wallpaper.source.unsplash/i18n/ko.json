@@ -1,0 +1,32 @@
+{
+  "name": "Unsplash",
+  "description": "키 없이 독립 Lorem Picsum 사진 목록을 보거나, 이 용도에 대해 별도 승인을 받은 공식 Unsplash API를 사용합니다.",
+  "fields": {
+    "mode": {
+      "label": "소스 모드",
+      "description": "키 없이 Picsum 목록/무작위만 지원합니다. 검색 및 기타 리소스는 승인된 공식 키가 필요합니다.",
+      "options": {
+        "latest": "Picsum 목록 / 공식 최신",
+        "random": "무작위",
+        "search": "공식 검색",
+        "user": "공식 사용자",
+        "collection": "공식 컬렉션",
+        "topic": "공식 토픽"
+      }
+    },
+    "identifier": {
+      "label": "검색어 또는 식별자"
+    },
+    "content_filter": {
+      "label": "콘텐츠 필터",
+      "options": {
+        "high": "높음",
+        "low": "낮음"
+      }
+    },
+    "access_key": {
+      "label": "Unsplash 액세스 키(선택)"
+    }
+  },
+  "strings": {}
+}

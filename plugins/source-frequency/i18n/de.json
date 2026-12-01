@@ -1,0 +1,10 @@
+{
+  "name": "Quellenhäufigkeit",
+  "description": "Steuere ausgewogen, wie oft jede Hintergrundbild-Quelle in der gemischten Galerie erscheint.",
+  "fields": {
+    "weights": {
+      "label": "Quellenhäufigkeit"
+    }
+  },
+  "strings": {}
+}

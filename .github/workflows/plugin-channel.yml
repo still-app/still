@@ -1,0 +1,49 @@
+name: Publish plugin channel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-channel
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: Swatinem/rust-cache@v2
+      - run: python scripts/check.py contracts
+      - run: cargo test --locked --workspace
+      - run: python scripts/package_plugins.py
+      - run: python scripts/package_channel.py
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/plugins
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish channel directory
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Show subscription URL
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: echo "Subscribe to ${PAGE_URL%/}/catalog.json" >> "$GITHUB_STEP_SUMMARY"

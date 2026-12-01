@@ -1,0 +1,92 @@
+---
+title: Linux
+description: Linux 0.4.0 driver detection order, desktop environment / Wayland / X11 routes, and custom command mode.
+---
+
+The Linux `0.4.0` platform driver selects a backend from the active display protocol, compositor globals, running desktop services, and live tool IPC. It does not infer support from desktop names or installed binaries alone, and never falls through to X11 root-window setters inside a native Wayland session just because XWayland sets `DISPLAY`.
+
+## Automatic Detection Order
+
+1. **Desktop-specific routes** (`org.xfce.xfdesktop`, active GSettings schemas, Plasma `qdbus`, `cosmic-bg`, etc.).
+2. **Wayland routes:** Responding wallpaper daemons (`hyprpaper`, `awww`/`swww`, `wpaperd`), Sway IPC, `zwlr_layer_shell_v1` renderers (`swaybg`/`wbg`/`mpvpaper`), and XDG Wallpaper Portal. Stopped daemons do not block usable fallbacks.
+3. **X11 root-window routes** (native X11 sessions only).
+
+### Desktop Environment Routes
+
+| Adapter / Desktop | Integration | Scope / Snapshot |
+| --- | --- | --- |
+| `linux-gnome`, `linux-budgie`, `linux-unity`, `linux-pantheon`, `linux-sugar` | GNOME Background GSettings (sets dark URI when key exists) | Global; exact |
+| `linux-cinnamon` | Cinnamon Background GSettings | Global; exact |
+| `linux-mate`, `linux-ukui` | MATE Background GSettings | Global; exact |
+| `linux-kde` | Plasma `evaluateScript` via available `qdbus` | Connector-mapped per-display; image-only |
+| `linux-xfce` | Running `xfdesktop` + dynamic `xfconf` monitor/workspace properties | Per-display; exact |
+| `linux-cosmic` | `cosmic-bg` RON config in active Light/Dark context | Per-output; exact |
+| `linux-lxqt`, `linux-lxde` | `pcmanfm-qt` / `pcmanfm` | Global; image-only |
+| `linux-deepin`, `linux-cutefish`, `linux-enlightenment`, `linux-trinity`, `linux-lumina` | Native D-Bus / `enlightenment_remote` / `dcop` | Varies; image-only |
+
+### Wayland Compositors & Daemons
+
+| Adapter | Readiness & Protocol | Scope / Query / Placements |
+| --- | --- | --- |
+| `linux-hyprpaper` | Responding `hyprctl hyprpaper listactive`; supports legacy preload and current single-call IPC | Per-output; live query; `fill`/`fit`/`tile` |
+| `linux-awww`, `linux-swww` | Active daemon output query + `img` (default namespace) | Per-output (daemon output IDs directly); live query; `fill`/`fit`/`center` |
+| `linux-wpaperd` | Running daemon exposing `wpaperctl set` and `all-wallpapers --json` | Per-output; image-only query; user `wpaperd.toml` untouched; native `fill` |
+| `linux-swaymsg` | Active Sway IPC with outputs (`output … bg …`) | Per-output; no current-image query (no Undo); `fill`/`fit`/`stretch`/`center`/`tile` |
+| `linux-swaybg`, `linux-wbg`, `linux-mpvpaper` | Compositor advertises `zwlr_layer_shell_v1` and managed renderer survives startup | Per-output; live query from managed process |
+| `linux-xdg-portal` | `org.freedesktop.portal.Wallpaper` via local-file FD (`SetWallpaperFile`) | Global; no current-image query; distinguishes success, cancel, reject, timeout |
+
+Niri, River, Labwc, Wayfire, DWL, and Qtile Wayland work via the daemon or `zwlr_layer_shell_v1` routes above. Weston does not advertise `zwlr_layer_shell_v1` and requires Wallpaper Portal or Custom Command Mode.
+
+### X11 Root-Window Tools
+
+For standalone X11 window managers (i3, Openbox, bspwm, Awesome, dwm, IceWM):
+- `linux-xwallpaper` (per-display with stable XRandR connectors; no live query)
+- `linux-feh` (global; reads `.fehbg`)
+- `linux-nitrogen` (connector-dependent; reads saved config)
+- `linux-hsetroot`, `linux-wmsetbg`, `linux-fbsetbg`, `linux-icewmbg`, `linux-esetroot`, `linux-habak`, `linux-pcmanfm`, `linux-imagemagick`
+
+## Custom Wallpaper Commands (`mode: "command"`)
+
+For custom shells (DMS, Noctalia, Quickshell, wrapper scripts), configure a custom command under **Displays → Platform Adapter** (stored in `STILL_PLATFORM_DRIVER_DATA/configuration.json`, mode `0600`):
+
+```json
+{
+  "schemaVersion": 1,
+  "mode": "command",
+  "template": "feh",
+  "command": {
+    "executable": "feh",
+    "arguments": ["--no-fehbg", "--bg-fill", "{image}"],
+    "timeoutSeconds": 10,
+    "perDisplay": false,
+    "placements": ["fill"]
+  }
+}
+```
+
+Rules and limits:
+- Each argument entry is one literal `argv` element with **no shell invocation**. `executable` must be an absolute path or program name on `PATH` (relative paths containing `/` are rejected).
+- Single-pass placeholders: `{image}` (required), `{display}` (required if `perDisplay: true`), `{placement}` (required for multiple placements), literal braces `{{` / `}}`.
+- Editing the executable or arguments requires explicit confirmation before saving or testing; testing modifies the live desktop.
+- Bounds: config `<= 64 KiB`, `<= 64` arguments, `1–10 s` total timeout, no independent lock-screen control.
+
+### Optional Query Command for Undo
+
+Custom command mode disables Undo unless a `query` command is configured (`restoration: "image_only"`):
+
+```json
+"query": {
+  "executable": "/absolute/path/current-wallpaper",
+  "arguments": [],
+  "timeoutSeconds": 2,
+  "format": "path_map"
+}
+```
+
+- `format: "path_map"`: outputs one JSON object such as `{"all": "/path/image.png"}` or `{"DP-1": "/path/image.png"}`.
+- `format: "path"`: global mode outputting a single absolute path.
+
+## Platform Notes
+
+- **KDE Wayland + Mesa 22.3 software rendering:** Upstream Flutter EGL buffer-commit crash on Mesa 22.3 software rendering; upgrade to Mesa `25.0.7+` or use hardware GPU drivers.
+- **XDG autostart escaping:** Desktop Entry executable paths are escaped per spec, supporting spaces and non-ASCII characters in portable paths.

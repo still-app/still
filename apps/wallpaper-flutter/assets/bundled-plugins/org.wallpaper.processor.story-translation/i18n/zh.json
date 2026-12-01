@@ -1,0 +1,23 @@
+{
+  "name": "壁纸故事翻译",
+  "description": "连接本地模型或 OpenAI 兼容接口，将壁纸背景故事译为母语。",
+  "fields": {
+    "execution": {
+      "label": "运行位置",
+      "options": {
+        "local_service": "本机 · 本地模型服务",
+        "api": "API · 局域网或远程服务"
+      }
+    },
+    "endpoint": {
+      "label": "OpenAI 兼容接口地址"
+    },
+    "model": {
+      "label": "模型标识"
+    },
+    "api_key": {
+      "label": "API 密钥（可选）"
+    }
+  },
+  "strings": {}
+}

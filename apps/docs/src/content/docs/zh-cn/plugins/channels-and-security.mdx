@@ -1,0 +1,50 @@
+---
+title: 更新频道与沙箱
+description: Wasm 无 WASI 沙箱隔离边界、静态 HTTPS catalog.json 频道格式、SHA-256 校验、发布者钉扎与权限扩张拦截。
+---
+
+## Wasm 沙箱边界
+
+所有插件（`source`、`image_processor`、`text_processor`、`content_policy`、`widget`、`utility`）均编译为 `wasm32-unknown-unknown` 且 **不包含 WASI 或任意宿主导入**：
+
+- **无系统权限**：不能读写文件、打开网络套接字、访问系统时钟、随机源、环境变量或启动子进程；时间与随机种子由宿主经 `SourceExecutionContext` 传入。
+- **受控网络**：插件仅返回 `HostHttpRequest`，由 `wallpaper-source-host` 校验域名作用域（`DeclaredHost` / `SubdomainOf` / `ConfiguredUrl`）、拒绝私网与非公网 DNS 解析、禁用下载重定向、限制响应体（图片下载上限 `50 MiB`）并验证可解码为 JPEG/PNG/WebP。
+- **凭据隔离**：凭据由宿主保存在 SQLite `source_credentials` 表，通过 `CredentialInjection` 仅注入至插件声明的端点，插件不可见明文。
+- **独立于平台驱动**：原生平台驱动运行在 Wasm 沙箱之外，采用整包 SHA-256 指纹与用户显式授权机制，详见 [平台驱动协议](/zh-cn/developers/platform-drivers/)。
+
+## 静态 HTTPS 更新频道
+
+频道是普通静态 HTTPS 目录，无需服务器程序、账户或数据库。官方默认频道为 `https://raw.githubusercontent.com/still-app/still-plugins/main/catalog.json`（构建桌面客户端时可用 `--dart-define=STILL_PLUGIN_CHANNEL=<URL>` 替换）。
+
+`catalog.json` 结构（四个文件校验值均为完整小写 SHA-256）：
+
+```json
+{
+  "schema_version": 1,
+  "plugins": [
+    {
+      "id": "org.wallpaper.source.bing",
+      "version": "0.1.3",
+      "name": "Bing",
+      "kind": "source",
+      "files": {
+        "plugin.toml": "<sha256>",
+        "plugin.wasm": "<sha256>",
+        "logo.png": "<sha256>",
+        "README.md": "<sha256>"
+      }
+    }
+  ]
+}
+```
+
+## 订阅、更新与安全校验
+
+在 **插件 → 自动更新与订阅** 中管理频道（支持自动转换 GitHub `blob/.../catalog.json` 链接，后台更新默认每 `6 小时` 检查一次）：
+
+1. **路径约束**：下载路径固定为目录地址拼 `<plugin-id>/<filename>`，不支持任意外部 URL、重定向或发送 Cookie/Token；单目录上限 `256` 条目。
+2. **发布者钉扎**：插件从频道安装成功后固定绑定该频道；后续调整频道优先级不会转移发布者，仅删除频道会解除绑定。
+3. **版本单调**：必须提高 SemVer 版本号才会触发更新，不自动降级，也不将同版本替换视为更新。
+4. **权限扩张拦截**：线上更新若新增网络域名、本地文件夹能力或敏感凭据字段，宿主保留旧版本不自动覆盖，等待用户手动审查安装。
+5. **原子迁移与回滚**：先在 `temp/` 校验四文件哈希与兼容性，再在单个 SQLite 事务中执行 `migrate_config` 并替换目录；任一环节失败自动回滚。
+6. **网络策略**：遵守 **仅在 Wi-Fi 下下载** 限制；后台下载不阻塞首页信息流。

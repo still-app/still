@@ -1,0 +1,40 @@
+---
+title: Automatic Wallpapers
+description: Unified automation.json schema, triggers, execution queue, manual override behavior, and JSON editor validation.
+---
+
+Basic rotation and custom rules share a single `automation.json` file (schema 1) in the data root and one execution queue. SQLite stores only the last valid snapshot, policy projections, and execution history.
+
+## Policies & Priority
+
+- **Master switch (`enabled`):** Pauses or resumes all automatic schedules without altering saved rules.
+- **Default rotation policy (`defaultPolicyId`):** Edited via the basic controls in **Automatic wallpapers**; applies only to displays not claimed by a higher-priority rule.
+- **Custom rules:** Evaluated by priority and stable ID. Each rule defines triggers, image sources (all library, favorites, or specific source instances), target displays, `avoid_recent_count`, and optional `adaptation` (`display_default` or a specific processor plugin option).
+
+## Triggers
+
+A rule may declare multiple triggers; any matching trigger executes the rule:
+
+| Trigger | Behavior |
+| --- | --- |
+| **Fixed interval** | Measured from the last run; minimum `5 seconds` |
+| **Daily local time** | Evaluated against local UTC offset; runs at most once per local calendar date |
+| **Startup** | Runs once after state and platform driver initialization |
+| **Wake** | Native OS wake event; duplicate events within `5 seconds` are coalesced |
+| **Display connected** | Fires only for newly attached physical display IDs after re-probing |
+
+## Execution Queue & Manual Override
+
+Automatic runs, single-step controls, manual desktop/lock-screen sets, Undo, and driver switches share `WallpaperExecutionQueue`:
+
+- Manually setting a desktop wallpaper invalidates pending automatic plans and pauses automatic rotation; any in-flight native transaction settles before subsequent operations run.
+- Manually setting a lock-screen wallpaper leaves desktop automation state unchanged.
+- Undoing a change that restores an active schedule includes a brief grace period (`resumeAfter`); explicit play or next-wallpaper commands bypass it.
+
+## Editing `automation.json`
+
+The **Configuration file** editor under **Automatic wallpapers** edits `automation.json` directly:
+
+- Saving enforces size (`<= 1 MiB`), schema version, and semantic validation using the file's SHA-256 revision to reject conflicting overwrites while preserving your draft.
+- **Import JSON** loads into the editor draft only (applied on Save); **Preview** simulates policy selection without changing the desktop or history.
+- If an external edit leaves invalid JSON on disk, automatic rotation pauses safely while keeping the editable text, last valid snapshot, and manual wallpaper setting operational.

@@ -1,0 +1,23 @@
+{
+  "name": "Traducción de historias",
+  "description": "Traduce las historias de los fondos usando un servicio local o compatible con OpenAI.",
+  "fields": {
+    "execution": {
+      "label": "Ubicación de ejecución",
+      "options": {
+        "local_service": "Este equipo · servicio de modelo local",
+        "api": "API · servicio LAN o remoto"
+      }
+    },
+    "endpoint": {
+      "label": "URL base compatible con OpenAI"
+    },
+    "model": {
+      "label": "Identificador del modelo"
+    },
+    "api_key": {
+      "label": "Clave API (opcional)"
+    }
+  },
+  "strings": {}
+}

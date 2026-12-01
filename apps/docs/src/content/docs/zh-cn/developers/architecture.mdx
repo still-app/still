@@ -1,0 +1,62 @@
+---
+title: 架构与构建
+description: Still 模块依赖方向、Rust workspace crate 边界、数据所有权、本地构建与检查命令及仓库组织结构。
+---
+
+## 分层架构与依赖方向
+
+Flutter 桌面端按单向依赖组织：`窗口外壳 → 页面贡献（PluginContributions） → 领域控制器 → 服务 / 平台接口 / Rust FFI`。`StillAppState` 仅负责跨领域组合、快照桥接与 `ApplicationDataSession` 维护排空。
+
+| Rust crate | 职责边界 |
+| --- | --- |
+| `wallpaper-core` | 领域模型、目录扫描、候选选择、自动规则与存储布局解析 |
+| `wallpaper-storage` | SQLite 迁移与按领域组织的事务数据操作 |
+| `wallpaper-platform` | 桌面与 CLI 共用的平台驱动客户端、指纹授权与快照协议 |
+| `wallpaper-plugin-sdk` | 类型化来源、图像/文本处理、小组件协议与 Wasm JSON ABI |
+| `wallpaper-plugin-registry` | 插件发现、四文件包校验、安装与 `wasmi` 沙箱执行 |
+| `wallpaper-source-host` | 受控 HTTPS 传输、SSRF 拦截、限流退避、凭据注入与下载缓存 |
+| `wallpaper-flutter-bridge` | 面向桌面客户端的窄 JSON FFI 接口、渲染、增强与翻译执行 |
+
+`apps/wallpaper-cli` 直接复用上述核心 crate；`still-cloud` 独立部署，不进入本地壁纸主流程。
+
+## 数据所有权
+
+- **Rust SQLite**：核心资源、来源实例、收藏、历史、策略投影与凭据表。
+- **`automation.json`**：自动壁纸唯一可编辑配置；SQLite 仅保留最后有效快照与投影。
+- **Flutter 便携 JSON**：界面偏好、授权收据与同步日志。
+- 所有写盘按顺序通过临时文件与回滚文件替换，启动时自动恢复中断的 `.bak` 替换。
+
+## 构建与检查
+
+前置环境：Rust `1.88+`（已安装 `wasm32-unknown-unknown` 目标）、Flutter 桌面 SDK、Python `3.11+`；构建原生 Windows/Linux 平台驱动需 CMake 与 C/C++ 工具链。
+
+```bash
+# 全量契约检查（文档链接、17 个插件契约、平台驱动包、脚本单测）
+python scripts/check.py contracts
+
+# Rust 格式、单测与严格 Clippy
+python scripts/check.py rust
+
+# Flutter 格式、静态分析、bridge 编译与测试
+python scripts/check.py flutter
+
+# 运行全部检查
+python scripts/check.py
+```
+
+Linux 发行版构建需先按 `dependencies/flutter-linux/README.md` 构建单引擎 Release overlay：
+
+```bash
+python scripts/build_linux_flutter.py --sdk "$FLUTTER_ROOT" --output /path/to/engine-build
+STILL_FLUTTER_LINUX_OVERLAY=/path/to/engine-build/overlay flutter build linux --release
+```
+
+## 组织仓库结构与贡献约定
+
+| 仓库 | 协议 | 范围 |
+| --- | --- | --- |
+| `still-app/still` | `MPL-2.0` | 桌面应用、Rust 核心 crate、平台驱动、17 个内置插件、CLI、文档站（`apps/docs/`） |
+| `still-app/still-cloud` | `AGPL-3.0-only` + CLA | 独立 Rust + PostgreSQL 同步后端与自托管 Compose |
+| `still-app/still-plugins` | `MPL-2.0` | 官方静态 HTTPS 插件频道 |
+
+提交请使用 `git commit -s` 签署 DCO。手写生产 `.rs` / `.dart` 文件遵守 800 行上限；品牌名称、St 连字标志与 `com.still.app` 标识受根目录 `TRADEMARKS.md` 约束。

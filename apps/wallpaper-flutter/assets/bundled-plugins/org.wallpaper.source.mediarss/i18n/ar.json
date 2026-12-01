@@ -1,0 +1,19 @@
+{
+  "name": "MediaRSS",
+  "description": "اشترك في الصور من أي خلاصة HTTPS متوافقة مع Media RSS.",
+  "fields": {
+    "preset": {
+      "label": "خلاصة جاهزة",
+      "options": {
+        "nasa_iotd": "صورة اليوم من ناسا",
+        "wikimedia_potd": "صورة اليوم في ويكيميديا كومنز",
+        "artstation": "ArtStation",
+        "custom": "رابط خلاصة مخصص"
+      }
+    },
+    "feed_url": {
+      "label": "رابط خلاصة مخصص"
+    }
+  },
+  "strings": {}
+}

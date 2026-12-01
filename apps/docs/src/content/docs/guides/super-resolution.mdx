@@ -1,0 +1,33 @@
+---
+title: Super Resolution
+description: Execution backends, model downloads and local NCNN import, hardware discovery, and resource limits for Still Super Resolution.
+---
+
+**Still Super Resolution (`org.wallpaper.processor.super-resolution`)** is an optional image processor plugin (API 1.6). It ships without bundled models or native inference runtimes; newly installed packages remain disabled until configured and verified with a real compatibility probe under **Plugins → Still Super Resolution**.
+
+Once enabled, its modes appear in the Library detail panel, **Default image fit by display**, and **Automatic wallpapers** rules.
+
+## Execution Backends & Hardware Matrix
+
+Hardware discovery enumerates local CPU threads, Desktop GPUs (NVIDIA, AMD, Intel via Vulkan / DirectML), and Apple Silicon (Metal / CoreML) across Windows, Linux, and macOS (`x86_64` and `arm64`). In `Auto` mode, Still selects the highest-capability verified portable runtime (`GPU → CPU`) and falls back to the built-in CPU spatial engine.
+
+| Backend | Platforms | Extra Download | Details |
+| --- | --- | --- | --- |
+| **CPU spatial algorithms** *(default)* | Windows / Linux / macOS (x64 & ARM64) | None | Pure Rust multi-core edge-adaptive scaling & sharpening (`spatial`, `illustration`, `texture-preserving`); no models or generation |
+| **Portable neural runtimes** | `StillData/runtimes/*` | Optional | Extensible plug-and-play interface for NCNN, ONNX Runtime (DirectML / CUDA / CPU), OpenVINO, and Apple CoreML with automatic fallback |
+| **Real-ESRGAN NCNN (Vulkan)** | Windows x64 / Linux x64 / macOS (Intel & Rosetta 2) | ~45–52 MB | Downloads pinned Real-ESRGAN 20220424 archive with x4 photo/illustration models; requires a working Vulkan GPU and driver |
+| **Local NCNN model import** | Same as above | Requires NCNN runtime | Imports matching Real-ESRGAN x4 text `.param` and `.bin` files (ONNX, PTH, and Safetensors are unsupported) |
+| **AUTOMATIC1111 API** | Any | None | Connects to an explicit local, LAN (HTTP allowed), or remote HTTPS service; supports neural upscaling and masked AI outpainting |
+
+## Capability Boundaries
+
+- **No local fake outpainting:** Local CPU and NCNN backends do not synthesize missing margins. **Enhance and AI outpaint** is exposed only for API execution with outpainting explicitly enabled and an advertised inpainting checkpoint selected (`/sdapi/v1/img2img` with a real missing-region mask).
+- **No silent cloud fallback:** Local device or inference failures return an error instead of uploading images remotely.
+- **Adequate originals skip upscaling:** Images already meeting target display dimensions skip neural passes.
+- **Neural blend strength:** Defaults to `25%` neural output + `75%` source sampling; adjustable in configuration (`0` skips neural upscaling).
+
+## Storage, Caching & Process Limits
+
+- **Paths:** Models reside under `models/<plugin-id>` in the resolved data directory; runtimes under `runtimes/<plugin-id>/<archive-sha256>`; cached outputs under `enhanced/<plugin-id>` in the cache directory.
+- **Integrity & bounds:** Downloads and binaries are SHA-256 verified before execution, invoked via `argv` without a shell, and tiled to bound memory. Input/output limit: `32 megapixels` and `16384 px` per edge; max `4×` per pass.
+- **Lifecycle:** Single processing worker, bounded OpenMP threads, below-normal Windows priority. On completion, cancellation, or plugin disable, the child process exits and releases all VRAM/RAM.

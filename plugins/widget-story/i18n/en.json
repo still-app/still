@@ -1,0 +1,31 @@
+{
+  "name": "Picture Story Widget",
+  "description": "Desktop widget showing the title, story, translation, and credit for your current wallpaper.",
+  "fields": {
+    "show_title": {
+      "label": "Show title",
+      "description": "Display the wallpaper title as a heading."
+    },
+    "show_story": {
+      "label": "Show story",
+      "description": "Display the wallpaper description or story."
+    },
+    "prefer_translation": {
+      "label": "Prefer translation",
+      "description": "Show the translated story when an active translation is available."
+    },
+    "show_original_with_translation": {
+      "label": "Show original with translation",
+      "description": "Include the original story below the translated text."
+    },
+    "show_credit": {
+      "label": "Show credit",
+      "description": "Display author, credit, and source attribution."
+    },
+    "max_story_lines": {
+      "label": "Maximum story lines",
+      "description": "Maximum visible lines per story block (1 to 24)."
+    }
+  },
+  "strings": {}
+}

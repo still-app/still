@@ -1,0 +1,596 @@
+{
+  "pages": [
+    {
+      "id": "setup",
+      "title": {
+        "en": "Text formatter setup",
+        "zh": "文本格式化示例设置"
+      },
+      "icon": "document",
+      "placement": "settings",
+      "body": {
+        "type": "column",
+        "children": [
+          {
+            "type": "text",
+            "text": {
+              "en": "A developer example of native fields and bounded text-formatting actions. Draft and output stay in this example's configuration.",
+              "zh": "演示原生表单和受限文本处理操作的开发示例。草稿与结果保存在此示例的配置中。"
+            }
+          },
+          {
+            "type": "group",
+            "title": {
+              "en": "Text draft",
+              "zh": "文本草稿"
+            },
+            "children": [
+              {
+                "type": "field",
+                "key": "title",
+                "label": {
+                  "en": "Heading",
+                  "zh": "标题"
+                }
+              },
+              {
+                "type": "field",
+                "key": "note",
+                "label": {
+                  "en": "Input text",
+                  "zh": "输入文本"
+                }
+              },
+              {
+                "type": "field",
+                "key": "style",
+                "label": {
+                  "en": "Format",
+                  "zh": "格式"
+                }
+              }
+            ]
+          },
+          {
+            "type": "switch",
+            "key": "include_credit",
+            "label": {
+              "en": "Append a footer",
+              "zh": "添加页脚"
+            }
+          },
+          {
+            "type": "field",
+            "key": "credit",
+            "label": {
+              "en": "Footer text",
+              "zh": "页脚文本"
+            },
+            "visible_when": {
+              "type": "equals",
+              "field": "include_credit",
+              "value": true
+            },
+            "required_when": {
+              "type": "equals",
+              "field": "include_credit",
+              "value": true
+            }
+          },
+          {
+            "type": "switch",
+            "key": "remember_private_value",
+            "label": {
+              "en": "Try private credential storage",
+              "zh": "体验私有凭据保存"
+            }
+          },
+          {
+            "type": "group",
+            "visible_when": {
+              "type": "equals",
+              "field": "remember_private_value",
+              "value": true
+            },
+            "title": {
+              "en": "Private storage example",
+              "zh": "私有保存示例"
+            },
+            "children": [
+              {
+                "type": "text",
+                "role": "caption",
+                "text": {
+                  "en": "This example stores a private value separately. It never sends, prints or uses it to authenticate a service.",
+                  "zh": "此示例单独私有保存一个值，不发送或显示其内容，也不将它视为服务授权成功。"
+                }
+              },
+              {
+                "type": "field",
+                "key": "private_value",
+                "label": {
+                  "en": "Private value",
+                  "zh": "私有值"
+                },
+                "required_when": {
+                  "type": "equals",
+                  "field": "remember_private_value",
+                  "value": true
+                }
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "children": [
+              {
+                "type": "button",
+                "label": {
+                  "en": "Save configuration",
+                  "zh": "保存配置"
+                },
+                "intent": {
+                  "type": "save"
+                }
+              },
+              {
+                "type": "button",
+                "label": {
+                  "en": "Check configuration",
+                  "zh": "检查配置"
+                },
+                "intent": {
+                  "type": "validate"
+                }
+              },
+              {
+                "type": "button",
+                "label": {
+                  "en": "Format text",
+                  "zh": "整理文本"
+                },
+                "primary": true,
+                "intent": {
+                  "type": "invoke",
+                  "action_id": "format"
+                }
+              }
+            ]
+          },
+          {
+            "type": "field",
+            "key": "preview",
+            "label": {
+              "en": "Formatted text",
+              "zh": "格式化结果"
+            },
+            "read_only": true
+          },
+          {
+            "type": "button",
+            "label": {
+              "en": "Clear preview",
+              "zh": "清除预览"
+            },
+            "enabled_when": {
+              "type": "has_value",
+              "field": "preview"
+            },
+            "intent": {
+              "type": "invoke",
+              "action_id": "clear_preview"
+            }
+          },
+          {
+            "type": "help_link",
+            "label": {
+              "en": "Plugin channel and documentation",
+              "zh": "插件频道与说明"
+            },
+            "url": "https://github.com/still-app/still-plugins#readme"
+          }
+        ]
+      }
+    },
+    {
+      "id": "notes",
+      "title": {
+        "en": "Text formatter example",
+        "zh": "文本格式化示例"
+      },
+      "icon": "document",
+      "placement": "navigation",
+      "body": {
+        "type": "column",
+        "children": [
+          {
+            "type": "text",
+            "text": {
+              "en": "A developer example of native fields and bounded text-formatting actions. Draft and output stay in this example's configuration.",
+              "zh": "演示原生表单和受限文本处理操作的开发示例。草稿与结果保存在此示例的配置中。"
+            }
+          },
+          {
+            "type": "group",
+            "title": {
+              "en": "Text draft",
+              "zh": "文本草稿"
+            },
+            "children": [
+              {
+                "type": "field",
+                "key": "title",
+                "label": {
+                  "en": "Heading",
+                  "zh": "标题"
+                }
+              },
+              {
+                "type": "field",
+                "key": "note",
+                "label": {
+                  "en": "Input text",
+                  "zh": "输入文本"
+                }
+              },
+              {
+                "type": "field",
+                "key": "style",
+                "label": {
+                  "en": "Format",
+                  "zh": "格式"
+                }
+              }
+            ]
+          },
+          {
+            "type": "switch",
+            "key": "include_credit",
+            "label": {
+              "en": "Append a footer",
+              "zh": "添加页脚"
+            }
+          },
+          {
+            "type": "field",
+            "key": "credit",
+            "label": {
+              "en": "Footer text",
+              "zh": "页脚文本"
+            },
+            "visible_when": {
+              "type": "equals",
+              "field": "include_credit",
+              "value": true
+            },
+            "required_when": {
+              "type": "equals",
+              "field": "include_credit",
+              "value": true
+            }
+          },
+          {
+            "type": "switch",
+            "key": "remember_private_value",
+            "label": {
+              "en": "Try private credential storage",
+              "zh": "体验私有凭据保存"
+            }
+          },
+          {
+            "type": "group",
+            "visible_when": {
+              "type": "equals",
+              "field": "remember_private_value",
+              "value": true
+            },
+            "title": {
+              "en": "Private storage example",
+              "zh": "私有保存示例"
+            },
+            "children": [
+              {
+                "type": "text",
+                "role": "caption",
+                "text": {
+                  "en": "This example stores a private value separately. It never sends, prints or uses it to authenticate a service.",
+                  "zh": "此示例单独私有保存一个值，不发送或显示其内容，也不将它视为服务授权成功。"
+                }
+              },
+              {
+                "type": "field",
+                "key": "private_value",
+                "label": {
+                  "en": "Private value",
+                  "zh": "私有值"
+                },
+                "required_when": {
+                  "type": "equals",
+                  "field": "remember_private_value",
+                  "value": true
+                }
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "children": [
+              {
+                "type": "button",
+                "label": {
+                  "en": "Save configuration",
+                  "zh": "保存配置"
+                },
+                "intent": {
+                  "type": "save"
+                }
+              },
+              {
+                "type": "button",
+                "label": {
+                  "en": "Check configuration",
+                  "zh": "检查配置"
+                },
+                "intent": {
+                  "type": "validate"
+                }
+              },
+              {
+                "type": "button",
+                "label": {
+                  "en": "Format text",
+                  "zh": "整理文本"
+                },
+                "primary": true,
+                "intent": {
+                  "type": "invoke",
+                  "action_id": "format"
+                }
+              }
+            ]
+          },
+          {
+            "type": "field",
+            "key": "preview",
+            "label": {
+              "en": "Formatted text",
+              "zh": "格式化结果"
+            },
+            "read_only": true
+          },
+          {
+            "type": "button",
+            "label": {
+              "en": "Clear preview",
+              "zh": "清除预览"
+            },
+            "enabled_when": {
+              "type": "has_value",
+              "field": "preview"
+            },
+            "intent": {
+              "type": "invoke",
+              "action_id": "clear_preview"
+            }
+          },
+          {
+            "type": "help_link",
+            "label": {
+              "en": "Plugin channel and documentation",
+              "zh": "插件频道与说明"
+            },
+            "url": "https://github.com/still-app/still-plugins#readme"
+          }
+        ]
+      }
+    },
+    {
+      "id": "notes-tab",
+      "title": {
+        "en": "Formatter",
+        "zh": "格式化"
+      },
+      "icon": "document",
+      "placement": "tab",
+      "body": {
+        "type": "column",
+        "children": [
+          {
+            "type": "text",
+            "text": {
+              "en": "A developer example of native fields and bounded text-formatting actions. Draft and output stay in this example's configuration.",
+              "zh": "演示原生表单和受限文本处理操作的开发示例。草稿与结果保存在此示例的配置中。"
+            }
+          },
+          {
+            "type": "group",
+            "title": {
+              "en": "Text draft",
+              "zh": "文本草稿"
+            },
+            "children": [
+              {
+                "type": "field",
+                "key": "title",
+                "label": {
+                  "en": "Heading",
+                  "zh": "标题"
+                }
+              },
+              {
+                "type": "field",
+                "key": "note",
+                "label": {
+                  "en": "Input text",
+                  "zh": "输入文本"
+                }
+              },
+              {
+                "type": "field",
+                "key": "style",
+                "label": {
+                  "en": "Format",
+                  "zh": "格式"
+                }
+              }
+            ]
+          },
+          {
+            "type": "switch",
+            "key": "include_credit",
+            "label": {
+              "en": "Append a footer",
+              "zh": "添加页脚"
+            }
+          },
+          {
+            "type": "field",
+            "key": "credit",
+            "label": {
+              "en": "Footer text",
+              "zh": "页脚文本"
+            },
+            "visible_when": {
+              "type": "equals",
+              "field": "include_credit",
+              "value": true
+            },
+            "required_when": {
+              "type": "equals",
+              "field": "include_credit",
+              "value": true
+            }
+          },
+          {
+            "type": "switch",
+            "key": "remember_private_value",
+            "label": {
+              "en": "Try private credential storage",
+              "zh": "体验私有凭据保存"
+            }
+          },
+          {
+            "type": "group",
+            "visible_when": {
+              "type": "equals",
+              "field": "remember_private_value",
+              "value": true
+            },
+            "title": {
+              "en": "Private storage example",
+              "zh": "私有保存示例"
+            },
+            "children": [
+              {
+                "type": "text",
+                "role": "caption",
+                "text": {
+                  "en": "This example stores a private value separately. It never sends, prints or uses it to authenticate a service.",
+                  "zh": "此示例单独私有保存一个值，不发送或显示其内容，也不将它视为服务授权成功。"
+                }
+              },
+              {
+                "type": "field",
+                "key": "private_value",
+                "label": {
+                  "en": "Private value",
+                  "zh": "私有值"
+                },
+                "required_when": {
+                  "type": "equals",
+                  "field": "remember_private_value",
+                  "value": true
+                }
+              }
+            ]
+          },
+          {
+            "type": "row",
+            "children": [
+              {
+                "type": "button",
+                "label": {
+                  "en": "Save configuration",
+                  "zh": "保存配置"
+                },
+                "intent": {
+                  "type": "save"
+                }
+              },
+              {
+                "type": "button",
+                "label": {
+                  "en": "Check configuration",
+                  "zh": "检查配置"
+                },
+                "intent": {
+                  "type": "validate"
+                }
+              },
+              {
+                "type": "button",
+                "label": {
+                  "en": "Format text",
+                  "zh": "整理文本"
+                },
+                "primary": true,
+                "intent": {
+                  "type": "invoke",
+                  "action_id": "format"
+                }
+              }
+            ]
+          },
+          {
+            "type": "field",
+            "key": "preview",
+            "label": {
+              "en": "Formatted text",
+              "zh": "格式化结果"
+            },
+            "read_only": true
+          },
+          {
+            "type": "button",
+            "label": {
+              "en": "Clear preview",
+              "zh": "清除预览"
+            },
+            "enabled_when": {
+              "type": "has_value",
+              "field": "preview"
+            },
+            "intent": {
+              "type": "invoke",
+              "action_id": "clear_preview"
+            }
+          },
+          {
+            "type": "help_link",
+            "label": {
+              "en": "Plugin channel and documentation",
+              "zh": "插件频道与说明"
+            },
+            "url": "https://github.com/still-app/still-plugins#readme"
+          }
+        ]
+      }
+    }
+  ],
+  "actions": [
+    {
+      "id": "format",
+      "label": {
+        "en": "Format text",
+        "zh": "整理文本"
+      }
+    },
+    {
+      "id": "clear_preview",
+      "label": {
+        "en": "Clear preview",
+        "zh": "清除预览"
+      }
+    }
+  ]
+}

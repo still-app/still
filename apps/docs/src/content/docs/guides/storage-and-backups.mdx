@@ -1,0 +1,52 @@
+---
+title: Storage & Backups
+description: Portable vs. Linux XDG storage layout, path precedence, cross-process root locks, age-encrypted backups, and rollback-safe restores.
+---
+
+## Storage Modes & Classified Paths
+
+Still defaults to **Portable mode** (`StillData/` beside the executable; beside `Still.app` on macOS). Linux also supports **Installed (XDG) mode** (`--storage-mode=installed` or `STILL_STORAGE_MODE=installed`) following XDG Base Directory 0.8.
+
+| Category | Portable (`StillData/`) | Installed Linux (XDG) | Contents |
+| --- | --- | --- | --- |
+| Configuration | Profile root | `$XDG_CONFIG_HOME/still` (`~/.config/still`) | `settings.json`, `automation.json`, permissions, sync config |
+| Persistent data | Profile root | `$XDG_DATA_HOME/still` (`~/.local/share/still`) | SQLite DB, originals, plugins, drivers, models, runtimes |
+| Rebuildable cache | `cache/` | `$XDG_CACHE_HOME/still` (`~/.cache/still`) | Thumbnails, translations, rendered adaptations, enhanced cache |
+| State & logs | Profile root | `$XDG_STATE_HOME/still` (`~/.local/state/still`) | `state.json`, rotating JSONL logs |
+| Temporary work | `temp/` | Cache `temp/` | Staging and maintenance temp files |
+| Session resources | `$XDG_RUNTIME_DIR/still/<id>` | Same | Used only when `$XDG_RUNTIME_DIR` is a `0700` user-owned directory |
+
+### Path Resolution
+
+Both the desktop app and `wallpaper` CLI resolve storage via `wallpaper_core::storage_layout` in order:
+
+1. `--portable-root <PATH>`
+2. Non-empty `STILL_DATA_DIR`
+3. `StillData/` beside the executable (or XDG paths in Linux installed mode)
+
+- Legacy `data/` is adopted only if populated and no other valid profile exists; conflicting populated roots prompt for an explicit choice without automatic moving or merging.
+- Portable profiles use `.still-storage.json` with no absolute paths and relocate cleanly when moved. Installed profiles pin category ownership so later environment changes do not split configuration.
+- Cross-process coordination uses `.still-root.lock`: normal operations and CLI commands acquire a shared lease; backup/restore holds an exclusive lease throughout maintenance.
+
+## Backups & Restores
+
+Create or restore snapshots in **Settings** (backup format v2 stores logical `config/`, `data/`, and `state/` categories; v1 archives remain readable).
+
+### Scope & Encryption
+
+- **Included:** Consistent SQLite snapshot (credentials stripped and vacuumed by default), settings, `automation.json`, source/widget configs, and account exports.
+- **Excluded by default:** Login sessions, device IDs, source secrets, LAN peer secrets, and proxy passwords. Checking **Include login credentials (requires encryption)** requires a password of **at least 12 characters** and encrypts with standard `age` format (password is never saved). Plain backups may also be encrypted.
+- **Always excluded:** Caches, logs, diagnostics, existing backups, lock files, and temp directories.
+
+### Restore Safety & Cross-Mode Migration
+
+1. Still pauses watchers, automation, and sync while holding the exclusive `.still-root.lock` lease.
+2. Archives and passwords are verified completely before modifying live files.
+3. Metadata stages on each category's filesystem and SQLite restores in place inside a transaction (preserving live DB/WAL/SHM identity), rolling back on failure. Restart Still after completion.
+4. **Portable ↔ Linux XDG migration:** Back up current profile → initialize an empty profile in the target mode → restore backup → verify before retiring the old directory.
+
+## Logs & Diagnostics
+
+- Structured JSONL logs rotate across `4` files up to `512 KiB` each.
+- Tokens, passwords, sensitive URL query parameters, and user home paths are redacted before writing.
+- Diagnostic bundles are generated only on explicit user action and are never uploaded automatically.

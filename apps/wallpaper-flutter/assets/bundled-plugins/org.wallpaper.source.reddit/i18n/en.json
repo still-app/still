@@ -1,0 +1,51 @@
+{
+  "name": "Reddit",
+  "description": "Chronological posts through the independent Arctic Shift archive, or authorized official Reddit OAuth; archive availability is not guaranteed.",
+  "fields": {
+    "source_type": {
+      "label": "Source type",
+      "options": {
+        "subreddit": "Subreddit",
+        "user": "User submissions"
+      }
+    },
+    "name": {
+      "label": "Subreddit or username"
+    },
+    "sort": {
+      "label": "Sort",
+      "description": "Archive: new only. Hot/top require an authorized official OAuth connection."
+    },
+    "period": {
+      "label": "Top period",
+      "options": {
+        "day": "Day",
+        "week": "Week",
+        "month": "Month",
+        "year": "Year",
+        "all": "All time"
+      },
+      "description": "Only for official OAuth top listings."
+    },
+    "allow_nsfw": {
+      "label": "Allow NSFW"
+    },
+    "oauth_token": {
+      "label": "OAuth access token (optional)",
+      "description": "Leave empty for zero-config public browsing, or supply an OAuth token for oauth.reddit.com."
+    },
+    "client_id": {
+      "label": "OAuth client ID",
+      "description": "Optional application client ID; use with client secret to obtain and renew an OAuth token."
+    },
+    "client_secret": {
+      "label": "OAuth client secret",
+      "description": "Stored securely in this source instance only."
+    },
+    "oauth_refresh_token": {
+      "label": "OAuth refresh token",
+      "description": "Optional for user-authorized tokens; application-only authorization does not need it."
+    }
+  },
+  "strings": {}
+}

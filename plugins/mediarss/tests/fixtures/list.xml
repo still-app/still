@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<rss xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel><title>Sample</title>
+    <item>
+      <guid>mountain-1</guid>
+      <title>Mountain light</title>
+      <link>https://example.com/art/mountain</link>
+      <dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">Ada</dc:creator>
+      <media:content url="https://cdn.example.com/mountain.jpg" type="image/jpeg" width="1920" height="1080" />
+    </item>
+  </channel>
+</rss>

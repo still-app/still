@@ -1,0 +1,23 @@
+id = "org.wallpaper.utility.wallpaper-sync"
+kind = "utility"
+name = "Cross-Device Wallpaper Sync"
+description = "Keep your active desktop wallpaper in sync across authorized devices over LAN or Still Cloud."
+version = "0.1.1"
+api_version = "1.12.0"
+config_schema_version = 1
+status = "stable"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "Host-owned configuration and native UI declarations only; all LAN and Still Cloud wallpaper sync transfers run in the host with explicit opt-in and zero plugin network, filesystem, or process access"
+attribution = "Preserves original wallpaper identity, source metadata, and attribution when syncing across authorized devices"
+cache = "Stores only bounded sync preferences in plugin configuration; wallpaper blobs and transfer caches remain managed by the host"
+
+[i18n.en]
+name = "Cross-Device Wallpaper Sync"
+description = "Keep your active desktop wallpaper in sync across authorized devices over LAN or Still Cloud."
+
+[i18n.zh]
+name = "跨设备壁纸同步"
+description = "通过局域网或 Still 云端，在已授权设备间保持当前桌面壁纸同步。"

@@ -1,0 +1,38 @@
+[package]
+name = "wallpaper-flutter-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+image.workspace = true
+sha2.workspace = true
+base64.workspace = true
+reqwest.workspace = true
+quick-xml.workspace = true
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring", "pem"] }
+x509-parser = { version = "0.18.1", features = ["verify"] }
+tempfile.workspace = true
+tokio.workspace = true
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+age.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+url.workspace = true
+wallpaper-core = { path = "../wallpaper-core" }
+wallpaper-plugin-registry = { path = "../wallpaper-plugin-registry" }
+wallpaper-plugin-sdk = { path = "../wallpaper-plugin-sdk" }
+wallpaper-source-host = { path = "../wallpaper-source-host" }
+wallpaper-storage = { path = "../wallpaper-storage" }
+
+[dev-dependencies]
+wat.workspace = true
+wallpaper-plugin-image-fit = { path = "../../plugins/image-fit" }
+tempfile.workspace = true

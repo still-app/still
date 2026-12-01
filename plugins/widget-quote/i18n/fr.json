@@ -1,0 +1,42 @@
+{
+  "name": "Widget Citation du jour",
+  "description": "Lisez des récits de photos, des textes abonnés, des collections importées ou des citations choisies et personnelles.",
+  "fields": {
+    "collection": {
+      "label": "Collection de contenus",
+      "description": "Choisissez des récits de photos, des abonnements, des fichiers importés, des citations incluses ou vos propres textes.",
+      "options": {
+        "curated": "Domaine public sélectionné",
+        "custom": "Citations personnalisées",
+        "both": "Les deux",
+        "story": "Récit de la photo",
+        "feed": "Sources abonnées",
+        "imported": "Collections importées",
+        "all": "Tous les contenus disponibles"
+      }
+    },
+    "custom_quotes": {
+      "label": "Citations personnalisées",
+      "description": "Une citation par ligne : Citation — Auteur | Source"
+    },
+    "cadence": {
+      "label": "Fréquence de rotation",
+      "description": "Fréquence de renouvellement automatique.",
+      "options": {
+        "manual": "Manuel uniquement",
+        "hourly": "Toutes les heures",
+        "daily": "Quotidien",
+        "custom_minutes": "Minutes personnalisées"
+      }
+    },
+    "interval_minutes": {
+      "label": "Intervalle (minutes)",
+      "description": "Intervalle d'actualisation en minutes (1 à 1440)."
+    },
+    "show_attribution": {
+      "label": "Afficher l'auteur",
+      "description": "Afficher l'auteur et la source lorsqu'ils sont disponibles."
+    }
+  },
+  "strings": {}
+}

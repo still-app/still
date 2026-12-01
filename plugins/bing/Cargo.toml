@@ -1,0 +1,16 @@
+[package]
+name = "wallpaper-plugin-bing"
+version = "0.1.3"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+wallpaper-plugin-sdk = { path = "../../crates/wallpaper-plugin-sdk" }

@@ -1,0 +1,23 @@
+id = "org.wallpaper.utility.wallpaper-notes"
+kind = "utility"
+name = "Text formatter example"
+description = "Developer reference utility demonstrating bounded Wasm text formatting and native UI actions."
+version = "0.2.1"
+api_version = "1.9.0"
+config_schema_version = 1
+status = "experimental"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "Developer utility example: bounded Wasm text formatting and host-owned configuration; no network, filesystem or process access"
+attribution = "Formats user-provided text and an optional footer within the example's own configuration"
+cache = "Only the text draft and formatted output are persisted; private values use the credential store"
+
+[i18n.en]
+name = "Text Formatter Example"
+description = "Developer reference utility demonstrating bounded Wasm text formatting and native UI actions."
+
+[i18n.zh]
+name = "文本格式化示例"
+description = "面向开发者的实用工具示例，演示 Wasm 文本处理与原生表单交互。"

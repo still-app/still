@@ -1,0 +1,6 @@
+{
+  "name": "デバイス間壁紙同期",
+  "description": "LAN または Still Cloud 経由で認可済みデバイス間の壁紙を同期します。",
+  "fields": {},
+  "strings": {}
+}

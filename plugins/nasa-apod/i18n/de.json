@@ -1,0 +1,10 @@
+{
+  "name": "NASA APOD",
+  "description": "Durchstöbere das Archiv von NASAs Astronomy Picture of the Day samt Erläuterungen und Nachweisen.",
+  "fields": {
+    "history_days": {
+      "label": "Verlauf in Tagen"
+    }
+  },
+  "strings": {}
+}

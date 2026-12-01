@@ -1,0 +1,223 @@
+name: Release Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    env:
+      STILL_FLUTTER_LINUX_OVERLAY: ${{ github.workspace }}/.tools/flutter-linux-overlay
+      STILL_CLOUD_BASE_URL: ${{ vars.STILL_CLOUD_BASE_URL || 'https://still.numolen.com' }}
+      STILL_OIDC_ISSUER: ${{ vars.STILL_OIDC_ISSUER || 'https://id.numolen.com/realms/still' }}
+      STILL_OIDC_CLIENT_ID: ${{ vars.STILL_OIDC_CLIENT_ID || 'still-desktop' }}
+      STILL_PLUGIN_CHANNEL: ${{ vars.STILL_PLUGIN_CHANNEL }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+            arch: x64
+          - os: ubuntu-24.04
+            target: linux
+            arch: x64
+          - os: macos-15
+            target: macos
+            arch: universal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust targets
+        run: |
+          rustup target add wasm32-unknown-unknown
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          fi
+        shell: bash
+      - uses: Swatinem/rust-cache@v2
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Prepare pinned Flutter framework
+        shell: bash
+        run: |
+          flutter precache --${{ matrix.target }}
+          python scripts/prepare_flutter_sdk.py --sdk "$FLUTTER_ROOT" --output "$RUNNER_TEMP/still-flutter-sdk"
+          echo "$RUNNER_TEMP/still-flutter-sdk/bin" >> "$GITHUB_PATH"
+          echo "FLUTTER_ROOT=$RUNNER_TEMP/still-flutter-sdk" >> "$GITHUB_ENV"
+      - name: Install Linux build and packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libxrandr-dev libwayland-dev wayland-protocols dpkg-dev libfuse2
+      - name: Cache pinned Linux engine
+        if: runner.os == 'Linux'
+        id: linux-engine-cache
+        uses: actions/cache@v4
+        with:
+          path: .tools/flutter-linux-overlay
+          key: flutter-linux-${{ runner.arch }}-${{ hashFiles('dependencies/flutter-linux/*.json', 'dependencies/flutter-linux/lifecycle.patch', 'scripts/build_linux_flutter.py') }}
+      - name: Build pinned Linux engine
+        if: runner.os == 'Linux' && steps.linux-engine-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          python3 scripts/build_linux_flutter.py --sdk "$FLUTTER_ROOT" --output "$RUNNER_TEMP/still-flutter-linux" --jobs 4
+          mkdir -p "$STILL_FLUTTER_LINUX_OVERLAY"
+          cp -a "$RUNNER_TEMP/still-flutter-linux/overlay/." "$STILL_FLUTTER_LINUX_OVERLAY/"
+      - name: Build & stage platform driver
+        shell: bash
+        run: |
+          if [ "${{ matrix.target }}" != "macos" ]; then
+            cmake -S platform-drivers -B driver-build -DCMAKE_BUILD_TYPE=Release
+            cmake --build driver-build --config Release
+          fi
+          if [ "${{ matrix.target }}" = "windows" ]; then
+            python scripts/package_drivers.py --platform windows --windows driver-build/Release/still-platform-driver.exe
+          elif [ "${{ matrix.target }}" = "linux" ]; then
+            python3 scripts/package_drivers.py --platform linux --linux driver-build/still-platform-driver
+          else
+            python3 scripts/package_drivers.py --platform macos
+          fi
+      - name: Build official Wasm plugins
+        shell: bash
+        run: python3 scripts/package_plugins.py || python scripts/package_plugins.py
+      - name: Build Flutter release
+        shell: bash
+        working-directory: apps/wallpaper-flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          DEFINES=()
+          [ -n "$STILL_CLOUD_BASE_URL" ] && DEFINES+=("--dart-define=STILL_CLOUD_BASE_URL=$STILL_CLOUD_BASE_URL")
+          [ -n "$STILL_OIDC_ISSUER" ] && DEFINES+=("--dart-define=STILL_OIDC_ISSUER=$STILL_OIDC_ISSUER")
+          [ -n "$STILL_OIDC_CLIENT_ID" ] && DEFINES+=("--dart-define=STILL_OIDC_CLIENT_ID=$STILL_OIDC_CLIENT_ID")
+          [ -n "$STILL_PLUGIN_CHANNEL" ] && DEFINES+=("--dart-define=STILL_PLUGIN_CHANNEL=$STILL_PLUGIN_CHANNEL")
+          flutter build ${{ matrix.target }} --release "${DEFINES[@]}"
+      - name: Prepare Windows Authenticode certificate (if configured)
+        if: runner.os == 'Windows' && secrets.WINDOWS_CERT_BASE64 != ''
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "still-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+          Add-Content $env:GITHUB_ENV "WINDOWS_CERT_PFX_PATH=$pfx"
+      - name: Package Windows portable ZIP and Inno Setup installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "$env:GITHUB_REF_NAME" }
+          New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
+          python scripts/package_windows.py `
+            --plugins `
+            --version "$tag" `
+            --output "release-artifacts/still-${tag}-windows-x64-portable.zip" `
+            --installer "release-artifacts/still-${tag}-windows-x64-setup.exe"
+      - name: Package Linux portable tar.gz, .deb, and AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          mkdir -p release-artifacts
+          python3 scripts/package_linux.py \
+            --plugins \
+            --version "$TAG" \
+            --tarball "release-artifacts/still-${TAG}-linux-x64-portable.tar.gz" \
+            --deb "release-artifacts/still-${TAG}-linux-amd64.deb" \
+            --stage-appdir "$RUNNER_TEMP/Still.AppDir"
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$RUNNER_TEMP/appimagetool" \
+            "$RUNNER_TEMP/Still.AppDir" \
+            "release-artifacts/still-${TAG}-linux-x86_64.AppImage"
+      - name: Import Apple Developer ID certificate (if configured)
+        if: runner.os == 'macOS' && secrets.APPLE_CERT_BASE64 != ''
+        shell: bash
+        env:
+          APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/still-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          echo "$APPLE_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/dev-id.p12"
+          security import "$RUNNER_TEMP/dev-id.p12" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN"
+      - name: Package, sign, and notarize macOS Universal DMG & tar.gz
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          mkdir -p release-artifacts
+          EXTRA_FLAGS=()
+          if [ -n "$APPLE_SIGN_IDENTITY" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            EXTRA_FLAGS+=("--notarize")
+          fi
+          python3 scripts/package_macos.py \
+            --plugins \
+            --dmg "release-artifacts/still-${TAG}-macos-universal.dmg" \
+            --tarball "release-artifacts/still-${TAG}-macos-universal.tar.gz" \
+            "${EXTRA_FLAGS[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: release-artifacts/*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        working-directory: artifacts
+        run: sha256sum * > SHA256SUMS.txt
+      - name: Create Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          gh release create "$TAG" artifacts/* \
+            --draft \
+            --title "Still $TAG" \
+            --generate-notes

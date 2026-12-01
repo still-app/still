@@ -1,0 +1,49 @@
+{
+  "name": "Reddit",
+  "description": "透過獨立的 Arctic Shift 封存按時間瀏覽貼文，或使用獲准的官方 Reddit OAuth；封存服務可能暫時無法使用。",
+  "fields": {
+    "source_type": {
+      "label": "來源類型",
+      "options": {
+        "subreddit": "子社群 (Subreddit)",
+        "user": "使用者發布內容"
+      }
+    },
+    "name": {
+      "label": "社群名稱或使用者名稱"
+    },
+    "sort": {
+      "label": "排序方式"
+    },
+    "period": {
+      "label": "熱門時間範圍",
+      "options": {
+        "day": "今日",
+        "week": "本週",
+        "month": "本月",
+        "year": "今年",
+        "all": "全部時間"
+      }
+    },
+    "allow_nsfw": {
+      "label": "允許 NSFW 內容"
+    },
+    "oauth_token": {
+      "label": "OAuth 存取權杖（選填）",
+      "description": "留空即可免設定透過公開歸檔瀏覽，或填入 OAuth 權杖以直連 oauth.reddit.com。"
+    },
+    "client_id": {
+      "label": "OAuth 用戶端 ID",
+      "description": "選用的應用程式 Client ID，搭配用戶端密鑰自動取得並續期 OAuth 權杖。"
+    },
+    "client_secret": {
+      "label": "OAuth 用戶端密鑰",
+      "description": "僅安全儲存於此來源執行個體中。"
+    },
+    "oauth_refresh_token": {
+      "label": "OAuth 重新整理權杖",
+      "description": "僅使用者授權權杖需要填寫；應用程式授權不需此項。"
+    }
+  },
+  "strings": {}
+}

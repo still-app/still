@@ -1,0 +1,18 @@
+{
+  "name": "Bing",
+  "description": "Photographies quotidiennes sélectionnées par Bing avec récits régionaux et éditions UHD.",
+  "fields": {
+    "market": {
+      "label": "Région / Marché",
+      "description": "Code régional Bing, par exemple fr-FR ou en-US"
+    },
+    "quality": {
+      "label": "Qualité",
+      "options": {
+        "uhd": "UHD (Ultra HD)",
+        "1920x1080": "1920 × 1080"
+      }
+    }
+  },
+  "strings": {}
+}

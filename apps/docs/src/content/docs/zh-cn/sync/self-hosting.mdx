@@ -1,0 +1,78 @@
+---
+title: 自托管 Still Cloud
+description: 使用 Docker Compose 以 self_hosted 模式部署私有 Still Cloud（AGPL-3.0-only），含完整环境变量、安全机制、API 与备份恢复命令。
+---
+
+**Still Cloud**（`still-app/still-cloud`，`AGPL-3.0-only`）通过环境变量 `STILL_CLOUD_MODE` 支持两种运行模式：
+
+- `hosted`（默认）：外部 OIDC 认证（如 Keycloak）+ 可选 Creem 一次性永久买断计费（保留旧版 Paddle 兼容）。
+- `self_hosted`：内置邮箱/密码认证、永久同步权限、默认 `4096 MiB` 单用户壁纸中继配额，无外部身份或计费依赖。
+
+## 架构与数据卷
+
+自托管部署包含 2 个容器与 2 个命名卷：
+- `api`（`still-cloud`）：只读文件系统加固的 Rust API 服务。
+- `db`（`postgres:16-alpine`）：存储账户、凭据、轮转刷新令牌、设备、同步日志与壁纸事件。
+- 卷 `still_postgres`（数据库文件）与 `still_blobs`（壁纸中继文件及自动生成的 `.jwt-secret`）。
+
+## Docker Compose 部署
+
+```bash
+git clone https://github.com/still-app/still-cloud.git
+cd still-cloud/deploy/self-hosted
+cp .env.example .env
+```
+
+编辑 `.env`：
+
+```dotenv
+STILL_CLOUD_MODE=self_hosted
+DATABASE_PASSWORD=<strong-random-password>
+STILL_ALLOW_REGISTRATION=true
+STILL_REGISTRATION_INVITE_CODE=<optional-invite-code>
+STILL_MAX_USER_BLOB_QUOTA_MB=4096
+```
+
+启动并验证：
+
+```bash
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8080/readyz
+curl -fsS http://127.0.0.1:8080/v1/server-info
+```
+
+在桌面端打开 **账户与同步 → 服务器设置**，填入服务地址点击检测即可自动识别 `/v1/server-info` 并显示登录/注册表单。公网域名强制使用 HTTPS（仓库内附带 `Caddyfile`）；RFC1918 私网 IP、`100.64.0.0/10`（Tailscale）与 `.local` 域名可在配置时显式允许 HTTP。
+
+## 环境变量
+
+| 变量 | 必填 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `STILL_CLOUD_MODE` | 是 | `hosted` | 设为 `self_hosted` 启用内置密码认证与永久权限 |
+| `DATABASE_URL` 或 `DATABASE_PASSWORD` / `DATABASE_PASSWORD_FILE` | 是 | — | PostgreSQL 连接串或密码（配合 `DATABASE_HOST/PORT/NAME/USER`） |
+| `STILL_JWT_SECRET` 或 `STILL_JWT_SECRET_FILE` | 否 | 自动生成 | 至少 32 字节 HS256 JWT 密钥；留空时自动生成并写入 `<STILL_CLOUD_BLOB_DIR>/.jwt-secret` |
+| `STILL_ALLOW_REGISTRATION` | 否 | `true` | 设为 `false` 关闭 `/v1/auth/register` 注册 |
+| `STILL_REGISTRATION_INVITE_CODE` | 否 | 未设置 | 设置后注册须提供匹配 `inviteCode` |
+| `STILL_MAX_USER_BLOB_QUOTA_MB` | 否 | `4096`（hosted `50`，`72h` 过期） | 单用户壁纸中继空间上限（MiB） |
+| `STILL_CLOUD_BLOB_DIR` | 否 | `./still-cloud-blobs` | 壁纸文件与 `.jwt-secret` 目录 |
+| `STILL_CLOUD_BIND` | 否 | `0.0.0.0:8080` | HTTP 监听地址 |
+| `OIDC_ISSUER`、`OIDC_AUDIENCE`、`OIDC_JWKS_URL`、`OIDC_CLIENT_ID` | 否 | 未设置 | 可选：在 `self_hosted` 模式下同时启用外部 OIDC |
+
+## 认证与端点
+
+- 密码哈希：PBKDF2-HMAC-SHA256，`600,000` 次迭代，每用户 16 字节随机盐，阻塞线程池常量时间校验。
+- 令牌：1 小时短效 HS256 JWT（`iss=still-cloud-local`, `aud=still-api`）+ 30 天 256-bit 轮转刷新令牌（仅存 SHA-256 哈希；复用已轮转令牌会立即吊销整个令牌家族）。
+- 限流：`/v1/auth/*` 内置按 IP 限流（`15 req/min`）。
+- 发现与认证接口：`GET /v1/server-info`、`POST /v1/auth/register`、`POST /v1/auth/login`、`POST /v1/auth/refresh`、`POST /v1/auth/logout`。
+- 业务接口：`GET /healthz`、`GET /readyz`、`GET /v1/account`、`GET /v1/account/export`、`DELETE /v1/account?confirm=DELETE`、`GET /v1/entitlement`、`PUT/GET/DELETE /v1/devices[/{deviceId}]`、`POST /v1/sync/push`、`GET /v1/sync/pull`。
+
+## 数据库备份与恢复
+
+```bash
+# 备份
+docker compose exec -T db pg_dump -U still -Fc still > still-backup.dump
+
+# 恢复
+docker compose exec -T db pg_restore --clean --if-exists --no-owner -U still -d still < still-backup.dump
+```
+
+若使用自动生成的 `.jwt-secret`，迁移服务器时须同步备份 `still_blobs` 卷或在 `.env` 中显式固定 `STILL_JWT_SECRET`。

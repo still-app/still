@@ -1,0 +1,19 @@
+{
+  "name": "MediaRSS",
+  "description": "Abonniere Bilder aus jedem kompatiblen HTTPS-Media-RSS-Feed.",
+  "fields": {
+    "preset": {
+      "label": "Feed-Vorlage",
+      "options": {
+        "nasa_iotd": "NASA Bild des Tages",
+        "wikimedia_potd": "Wikimedia Commons Bild des Tages",
+        "artstation": "ArtStation",
+        "custom": "Eigene Feed-URL"
+      }
+    },
+    "feed_url": {
+      "label": "Eigene Feed-URL"
+    }
+  },
+  "strings": {}
+}

@@ -1,0 +1,49 @@
+{
+  "name": "Reddit",
+  "description": "独立した Arctic Shift アーカイブの時系列投稿、または許可済みの公式 Reddit OAuth を利用します。アーカイブは停止する場合があります。",
+  "fields": {
+    "source_type": {
+      "label": "ソース種別",
+      "options": {
+        "subreddit": "サブレディット",
+        "user": "ユーザー投稿"
+      }
+    },
+    "name": {
+      "label": "サブレディットまたはユーザー名"
+    },
+    "sort": {
+      "label": "並び替え"
+    },
+    "period": {
+      "label": "トップ期間",
+      "options": {
+        "day": "日",
+        "week": "週",
+        "month": "月",
+        "year": "年",
+        "all": "全期間"
+      }
+    },
+    "allow_nsfw": {
+      "label": "NSFW を許可"
+    },
+    "oauth_token": {
+      "label": "OAuth アクセストークン（任意）",
+      "description": "空欄で公開アーカイブから設定不要で閲覧、または oauth.reddit.com 用のトークンを指定します。"
+    },
+    "client_id": {
+      "label": "OAuth クライアント ID",
+      "description": "任意のアプリ クライアント ID。クライアントシークレットと併用して OAuth トークンを自動更新します。"
+    },
+    "client_secret": {
+      "label": "OAuth クライアントシークレット",
+      "description": "このソースインスタンス内にのみ安全に保存されます。"
+    },
+    "oauth_refresh_token": {
+      "label": "OAuth リフレッシュトークン",
+      "description": "ユーザー認可トークン用の任意項目。アプリ認可では不要です。"
+    }
+  },
+  "strings": {}
+}

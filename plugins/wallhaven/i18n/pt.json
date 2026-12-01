@@ -1,0 +1,57 @@
+{
+  "name": "Wallhaven",
+  "description": "Pesquise papéis de parede no Wallhaven por categoria, classificação, resolução e proporção.",
+  "fields": {
+    "query": {
+      "label": "Palavras-chave, tags ou URL de busca do Wallhaven",
+      "description": "Deixe vazio para navegar pelos favoritos ou informe palavras-chave ou uma URL do wallhaven.cc."
+    },
+    "sorting": {
+      "label": "Ordenação",
+      "options": {
+        "favorites": "Favoritos",
+        "toplist": "Mais votados",
+        "date_added": "Mais recentes",
+        "random": "Aleatório",
+        "relevance": "Relevância",
+        "views": "Visualizações",
+        "hot": "Em alta"
+      }
+    },
+    "categories": {
+      "label": "Categorias",
+      "options": {
+        "100": "Geral",
+        "111": "Todas",
+        "010": "Anime",
+        "001": "Pessoas"
+      }
+    },
+    "purity": {
+      "label": "Classificação",
+      "options": {
+        "100": "Seguro",
+        "110": "Seguro + Moderado",
+        "111": "Todos"
+      }
+    },
+    "ratios": {
+      "label": "Proporção",
+      "description": "Filtra a orientação da área de trabalho (paisagem por padrão).",
+      "options": {
+        "landscape": "Paisagem",
+        "16x9,16x10,21x9": "Widescreen",
+        "all": "Todas"
+      }
+    },
+    "atleast": {
+      "label": "Resolução mínima",
+      "description": "Dimensões mínimas da imagem, ex.: 1920x1080."
+    },
+    "api_key": {
+      "label": "Chave de API",
+      "description": "Necessária para resultados NSFW; armazenada com segurança como segredo."
+    }
+  },
+  "strings": {}
+}

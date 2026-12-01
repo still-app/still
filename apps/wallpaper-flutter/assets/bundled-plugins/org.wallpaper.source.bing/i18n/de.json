@@ -1,0 +1,18 @@
+{
+  "name": "Bing",
+  "description": "Täglich kuratierte Bing-Fotografien mit regionalen Geschichten und UHD-Auflösung.",
+  "fields": {
+    "market": {
+      "label": "Region / Markt",
+      "description": "Bing-Gebietsschema wie de-DE oder en-US"
+    },
+    "quality": {
+      "label": "Qualität",
+      "options": {
+        "uhd": "UHD (Ultra HD)",
+        "1920x1080": "1920 × 1080"
+      }
+    }
+  },
+  "strings": {}
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Google 地球视角",
+  "description": "浏览 Earth View 卫星地貌精选归档，支持接入自定义目录。",
+  "fields": {
+    "catalog_url": {
+      "label": "授权目录链接"
+    },
+    "region": {
+      "label": "地区筛选"
+    }
+  },
+  "strings": {}
+}

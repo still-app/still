@@ -1,0 +1,57 @@
+{
+  "name": "Wallhaven",
+  "description": "カテゴリー・レーティング・解像度・アスペクト比で Wallhaven の壁紙を検索します。",
+  "fields": {
+    "query": {
+      "label": "キーワード・タグまたは Wallhaven 検索 URL",
+      "description": "空欄で人気お気に入りを閲覧、またはキーワード・タグ・wallhaven.cc 検索 URL を入力。"
+    },
+    "sorting": {
+      "label": "並び替え",
+      "options": {
+        "favorites": "お気に入り",
+        "toplist": "トップ",
+        "date_added": "新着",
+        "random": "ランダム",
+        "relevance": "関連度",
+        "views": "閲覧数",
+        "hot": "注目"
+      }
+    },
+    "categories": {
+      "label": "カテゴリー",
+      "options": {
+        "100": "一般",
+        "111": "すべて",
+        "010": "アニメ",
+        "001": "人物"
+      }
+    },
+    "purity": {
+      "label": "レーティング",
+      "options": {
+        "100": "安全 (SFW)",
+        "110": "安全 + スケッチー",
+        "111": "すべて"
+      }
+    },
+    "ratios": {
+      "label": "アスペクト比",
+      "description": "デスクトップ向けの向きで絞り込み（既定は横長）。",
+      "options": {
+        "landscape": "横長",
+        "16x9,16x10,21x9": "ワイドスクリーン",
+        "all": "すべて"
+      }
+    },
+    "atleast": {
+      "label": "最小解像度",
+      "description": "最小画像サイズ（例: 1920x1080、3840x2160）。"
+    },
+    "api_key": {
+      "label": "API キー",
+      "description": "NSFW 結果の取得に必要です。シークレット参照として安全に保存されます。"
+    }
+  },
+  "strings": {}
+}

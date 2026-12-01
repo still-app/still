@@ -1,0 +1,52 @@
+{
+  "pages": [
+    {
+      "id": "story_translation_setup",
+      "title": {"en": "Story translation", "zh": "故事翻译"},
+      "icon": "translate",
+      "placement": "settings",
+      "body": {
+        "type": "column",
+        "children": [
+          {"type": "text", "text": {"en": "Original stories and credits remain available. Only an enabled, configured service receives story text; photographs are never sent.", "zh": "保留原文和署名。只有启用并配置后才向所选服务发送故事文字，不发送壁纸图片。"}, "role": "caption"},
+          {"type": "field", "key": "execution", "label": {"en": "Execution location", "zh": "执行位置"}},
+          {
+            "type": "text",
+            "text": {"en": "Connect an existing OpenAI-compatible service on this computer (LM Studio, llama.cpp or Ollama). Remote addresses are rejected.", "zh": "连接本机已运行的 OpenAI 兼容模型服务（如 LM Studio、llama.cpp 或 Ollama）。此模式不接受远程地址。"},
+            "role": "caption",
+            "visible_when": {"type": "equals", "field": "execution", "value": "local_service"}
+          },
+          {
+            "type": "text",
+            "text": {"en": "Story text is sent to the API you choose. Remote services require HTTPS; a private LAN IP may use HTTP.", "zh": "故事文字会发送至你选择的 API。远程服务须使用 HTTPS，内网 IP 可使用 HTTP。"},
+            "role": "caption",
+            "visible_when": {"type": "equals", "field": "execution", "value": "api"}
+          },
+          {"type": "field", "key": "endpoint", "label": {"en": "OpenAI-compatible base URL", "zh": "OpenAI 兼容服务地址"}},
+          {"type": "field", "key": "model", "label": {"en": "Model identifier", "zh": "模型标识"}},
+          {"type": "field", "key": "api_key", "label": {"en": "API key (optional)", "zh": "API 密钥（可选）"}},
+          {"type": "button", "label": {"en": "Save configuration", "zh": "保存配置"}, "intent": {"type": "save"}, "primary": true}
+        ]
+      }
+    },
+    {
+      "id": "story_translation_region",
+      "title": {"en": "Story translation", "zh": "故事翻译"},
+      "icon": "translate",
+      "placement": "region",
+      "region": "settings",
+      "order": 200,
+      "body": {
+        "type": "column",
+        "children": [
+          {"type": "text", "text": {"en": "Translate selected wallpaper stories using your configured local or API model service. Original text and attribution are always preserved.", "zh": "使用已配置的本机或 API 模型服务翻译选中壁纸的故事。始终保留原文与署名。"}, "role": "caption"},
+          {"type": "field", "key": "execution", "label": {"en": "Execution location", "zh": "执行位置"}},
+          {"type": "field", "key": "endpoint", "label": {"en": "OpenAI-compatible base URL", "zh": "OpenAI 兼容服务地址"}},
+          {"type": "field", "key": "model", "label": {"en": "Model identifier", "zh": "模型标识"}},
+          {"type": "field", "key": "api_key", "label": {"en": "API key (optional)", "zh": "API 密钥（可选）"}},
+          {"type": "button", "label": {"en": "Save configuration", "zh": "保存配置"}, "intent": {"type": "save"}, "primary": true}
+        ]
+      }
+    }
+  ]
+}

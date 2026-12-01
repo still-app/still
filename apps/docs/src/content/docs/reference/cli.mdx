@@ -1,0 +1,97 @@
+---
+title: CLI Reference
+description: Complete global options and subcommands for the wallpaper CLI (apps/wallpaper-cli).
+---
+
+The `wallpaper` CLI shares the same Rust core, SQLite database, `.still-root.lock` cross-process leases, Wasm plugin host, and native platform drivers as the desktop app.
+
+## Global Options
+
+| Flag | Description |
+| --- | --- |
+| `--portable-root <PATH>` | Explicit data root (defaults to `STILL_DATA_DIR` or `StillData/` beside the executable) |
+| `--storage-mode <portable\|installed>` | Select Portable mode or Linux XDG Installed mode |
+| `-h`, `--help` | Print command help |
+| `-V`, `--version` | Print CLI version |
+
+## Core Commands
+
+```bash
+# Print resolved storage paths (read-only JSON)
+wallpaper paths
+
+# Initialize SQLite database and layout
+wallpaper init
+
+# Scan a folder and index valid images
+wallpaper scan ~/Pictures/Wallpapers
+
+# List indexed images (--favorites for favorites only)
+wallpaper list
+wallpaper list --favorites
+
+# Add or remove a favorite
+wallpaper favorite <ASSET_UUID>
+wallpaper favorite <ASSET_UUID> --remove
+
+# Show application history (default limit: 20)
+wallpaper history --limit 20
+
+# Apply a local image (placement: fill | fit | stretch | center | tile)
+wallpaper set ~/Pictures/photo.jpg --placement fill
+wallpaper set ~/Pictures/photo.jpg --display DP-1 --placement fit
+
+# Print active driver capabilities and detected displays
+wallpaper displays
+```
+
+## Platform Drivers (`wallpaper driver`)
+
+```bash
+wallpaper driver list
+wallpaper driver install <PACKAGE_DIR>
+wallpaper driver authorize <DRIVER_ID> --fingerprint <SHA256>
+wallpaper driver revoke <DRIVER_ID>
+wallpaper driver select <DRIVER_ID>
+wallpaper driver automatic
+wallpaper driver disable
+wallpaper driver probe
+wallpaper driver current
+wallpaper driver snapshot <OUTPUT_JSON>   # 0600 on Unix; output file must not exist
+wallpaper driver restore <SNAPSHOT_JSON>  # Regular non-symlink JSON <= 1 MiB
+```
+
+## Plugins & Sources (`wallpaper plugin` / `sources` / `source`)
+
+```bash
+# List installed source plugins
+wallpaper sources
+wallpaper sources --compact
+
+# Install a portable Wasm plugin directory / inspect load failures
+wallpaper plugin install <PACKAGE_DIR>
+wallpaper plugin issues
+
+# Read-only source preview (writes nothing to DB or cache)
+wallpaper source preview org.wallpaper.source.bing --limit 5 --set market=en-US
+
+# Check config & credentials (--live runs one real discovery request)
+wallpaper source diagnose org.wallpaper.source.unsplash --live
+
+# Download and import images into the library
+wallpaper source import org.wallpaper.source.nasa-apod --limit 5 --quality balanced
+```
+
+Shared flags for `source preview`, `import`, and `diagnose`:
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--operation <list\|search\|random>` | `list` | Discovery operation |
+| `--query <TEXT>` | none | Search query |
+| `--cursor <TOKEN>` | none | Pagination cursor |
+| `--limit <1..100>` | `8` | Maximum items to request |
+| `--config <FILE.json>` | none | JSON object with source configuration |
+| `--set KEY=VALUE` | none | Override one setting (repeatable) |
+| `--quality <original\|balanced\|space-saver>` | `original` | `import` only: rendition quality |
+| `--max-download-bytes <BYTES>` | `50 MiB` | `import` only: max bytes per image |
+| `--live` | `false` | `diagnose` only: run one live discovery call |

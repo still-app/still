@@ -1,0 +1,25 @@
+id = "org.wallpaper.processor.story-translation"
+kind = "text_processor"
+name = "Still Story Translation"
+description = "Translate wallpaper stories into your language using a local or OpenAI-compatible model service."
+version = "0.2.0"
+api_version = "1.12.0"
+config_schema_version = 1
+status = "experimental"
+module = "plugin.wasm"
+module_sha256 = "ae0eaad4cc370c270d3ca97e1d8db59b6aca3e93b9534613da9996cd11f3bd9d"
+logo = "logo.png"
+logo_sha256 = "28e0e5ace4811d3b95b853882c5dc2328ba3339429cbd521354c68757ffb2c5e"
+
+[compliance]
+access = "Only explicit user-selected OpenAI-compatible API or loopback model service; disabled by default"
+attribution = "Retains the exact source story, attribution, and original page; translation is labelled"
+cache = "Content, language, plugin plan/version and connection revision keyed disposable text cache; no image upload"
+
+[i18n.en]
+name = "Still Story Translation"
+description = "Translate wallpaper stories into your language using a local or OpenAI-compatible model service."
+
+[i18n.zh]
+name = "壁纸故事翻译"
+description = "连接本地模型或 OpenAI 兼容接口，将壁纸背景故事译为母语。"

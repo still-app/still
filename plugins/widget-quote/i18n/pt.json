@@ -1,0 +1,42 @@
+{
+  "name": "Widget de citação diária",
+  "description": "Leia histórias de imagens, textos de assinaturas, coleções importadas ou citações selecionadas e próprias.",
+  "fields": {
+    "collection": {
+      "label": "Coleção de conteúdo",
+      "description": "Escolha histórias de imagens, assinaturas, arquivos importados, citações incluídas ou suas próprias frases.",
+      "options": {
+        "curated": "Domínio público selecionado",
+        "custom": "Apenas personalizadas",
+        "both": "Ambas",
+        "story": "História da imagem",
+        "feed": "Fontes assinadas",
+        "imported": "Coleções importadas",
+        "all": "Todo o conteúdo disponível"
+      }
+    },
+    "custom_quotes": {
+      "label": "Citações personalizadas",
+      "description": "Uma por linha: Citação — Autor | Fonte"
+    },
+    "cadence": {
+      "label": "Frequência de rotação",
+      "description": "Frequência de troca automática da citação.",
+      "options": {
+        "manual": "Apenas manual",
+        "hourly": "A cada hora",
+        "daily": "Diário",
+        "custom_minutes": "Minutos personalizados"
+      }
+    },
+    "interval_minutes": {
+      "label": "Intervalo (minutos)",
+      "description": "Intervalo em minutos (1 a 1440)."
+    },
+    "show_attribution": {
+      "label": "Mostrar autor e fonte",
+      "description": "Exibe autor e fonte quando disponíveis."
+    }
+  },
+  "strings": {}
+}

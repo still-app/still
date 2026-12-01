@@ -1,0 +1,93 @@
+---
+title: Linux
+description: Linux 0.4.0 平台驱动协议探测逻辑、桌面环境与 Wayland/X11 适配表，以及自定义壁纸命令配置。
+---
+
+Linux 平台驱动（`0.4.0`）根据活动显示协议、合成器全局对象、运行中的桌面服务与可用工具 IPC 选择后端，不单凭桌面名称或已安装程序推断能力，也不会在原生 Wayland 会话中因 XWayland 暴露 `DISPLAY` 而回落到 X11 根窗口工具。
+
+## 自动探测顺序
+
+1. **桌面环境专用路由**（例如运行中的 `org.xfce.xfdesktop`、有效 GSettings schema、Plasma `qdbus`、`cosmic-bg` 等）。
+2. **Wayland 路由**：响应中的壁纸守护进程（`hyprpaper`、`awww`/`swww`、`wpaperd`）、Sway IPC、依赖 `zwlr_layer_shell_v1` 的渲染器（`swaybg`/`wbg`/`mpvpaper`）、XDG Wallpaper Portal。已停止的守护进程不会阻塞其它可用后端。
+3. **X11 根窗口路由**（仅原生 X11 会话）。
+
+### 桌面环境路由
+
+| 适配器 / 桌面 | 集成方式 | 作用域 / 快照 |
+| --- | --- | --- |
+| `linux-gnome`、`linux-budgie`、`linux-unity`、`linux-pantheon`、`linux-sugar` | GNOME Background GSettings（存在深色 URI 键时一并设置） | 全局；精确快照 |
+| `linux-cinnamon` | Cinnamon Background GSettings | 全局；精确快照 |
+| `linux-mate`、`linux-ukui` | MATE Background GSettings | 全局；精确快照 |
+| `linux-kde` | 通过可用 `qdbus` 调用 Plasma `evaluateScript` | 按连接器逐屏；仅图片 |
+| `linux-xfce` | 运行中的 `xfdesktop` + 动态 `xfconf` 监视器/工作区属性 | 逐屏；精确快照 |
+| `linux-cosmic` | 活动浅色/深色上下文下的 `cosmic-bg` RON 配置 | 逐输出；精确快照 |
+| `linux-lxqt`、`linux-lxde` | `pcmanfm-qt` / `pcmanfm` | 全局；仅图片 |
+| `linux-deepin`、`linux-cutefish`、`linux-enlightenment`、`linux-trinity`、`linux-lumina` | 对应桌面 D-Bus / `enlightenment_remote` / `dcop` | 视桌面而定；仅图片 |
+
+### Wayland 合成器与守护进程
+
+| 适配器 | 就绪条件与协议 | 作用域 / 查询与适配边界 |
+| --- | --- | --- |
+| `linux-hyprpaper` | `hyprctl hyprpaper listactive` 响应；兼容旧版 preload 与新版单次 IPC | 逐输出；实时查询；`fill`/`fit`/`tile` |
+| `linux-awww`、`linux-swww` | 活动守护进程返回输出列表后调用 `img`（作用于默认命名空间） | 逐输出（直接使用守护进程输出 ID）；实时查询；`fill`/`fit`/`center` |
+| `linux-wpaperd` | 运行中并暴露 `wpaperctl set` 与 `all-wallpapers --json` | 逐输出；仅图片查询；不修改用户 `wpaperd.toml`；原生 `fill` |
+| `linux-swaymsg` | 活动 Sway IPC 与输出列表，使用带引号的 `output … bg …` | 逐输出；无当前图查询（不提供可靠撤销）；`fill`/`fit`/`stretch`/`center`/`tile` |
+| `linux-swaybg`、`linux-wbg`、`linux-mpvpaper` | 合成器广播 `zwlr_layer_shell_v1` 且托管进程启动存活 | 逐输出；托管进程可查询当前图 |
+| `linux-xdg-portal` | 存在 `org.freedesktop.portal.Wallpaper` 并通过 FD 调用 `SetWallpaperFile` | 全局；无当前图查询；区分成功、取消、拒绝与超时 |
+
+Niri、River、Labwc、Wayfire、DWL、Qtile Wayland 等合成器通过上述守护进程或 `zwlr_layer_shell_v1` 路由工作。Weston 不广播 `zwlr_layer_shell_v1`，需使用 Wallpaper Portal 或自定义命令。
+
+### X11 根窗口工具
+
+适用于 i3、Openbox、bspwm、Awesome、dwm、IceWM 等独立 X11 窗口管理器：
+
+- `linux-xwallpaper`（稳定 XRandR 连接器下逐屏，无实时图查询）
+- `linux-feh`（全局，读取 `.fehbg`）
+- `linux-nitrogen`（依赖连接器，读取保存配置）
+- `linux-hsetroot`、`linux-wmsetbg`、`linux-fbsetbg`、`linux-icewmbg`、`linux-esetroot`、`linux-habak`、`linux-pcmanfm`、`linux-imagemagick`
+
+## 自定义壁纸命令（`mode: "command"`）
+
+当使用 DMS、Noctalia、Quickshell 或自定义脚本时，可在 **显示器 → 平台适配** 配置自定义命令，保存至驱动私有目录的 `configuration.json`（权限 `0600`）：
+
+```json
+{
+  "schemaVersion": 1,
+  "mode": "command",
+  "template": "feh",
+  "command": {
+    "executable": "feh",
+    "arguments": ["--no-fehbg", "--bg-fill", "{image}"],
+    "timeoutSeconds": 10,
+    "perDisplay": false,
+    "placements": ["fill"]
+  }
+}
+```
+
+规则与限制：
+- 每行代表一个独立 `argv` 参数，空格与引号原样传递，**不经过 shell**；可执行文件须为绝对路径或 `PATH` 中的程序名（拒绝含 `/` 的相对路径）。
+- 单遍替换占位符：`{image}`（必填，已适配图片的绝对路径）、`{display}`（`perDisplay: true` 时必填，稳定连接器 ID）、`{placement}`（多适配时必填）、字面花括号写为 `{{` / `}}`。
+- 修改程序或参数后须重新勾选确认才允许保存或试设；试设会真实更改当前桌面。
+- 限制：配置上限 `64 KiB`、最多 `64` 个参数、总超时 `1–10 秒`、不提供独立锁屏控制。
+
+### 配置当前壁纸查询以启用撤销
+
+自定义模式默认不虚构历史状态，因此不提供撤销。如需撤销，可额外配置 `query` 命令（仅支持 `image_only` 路径恢复）：
+
+```json
+"query": {
+  "executable": "/absolute/path/current-wallpaper",
+  "arguments": [],
+  "timeoutSeconds": 2,
+  "format": "path_map"
+}
+```
+
+- `format: "path_map"`：输出单个 JSON 对象，如 `{"all": "/path/image.png"}` 或 `{"DP-1": "/path/image.png"}`。
+- `format: "path"`：全局模式下输出单行绝对路径。
+
+## 已知系统说明
+
+- **KDE Wayland 软件渲染（Mesa 22.3）**：Mesa 22.3 软件渲染存在上游 Flutter EGL 缓冲提交崩溃，升级至 Mesa `25.0.7+` 或使用硬件 GPU 驱动可解决。
+- **XDG 自启路径转义**：Linux 开机启动按 Desktop Entry 规范转义可执行路径，支持含空格与非 ASCII 字符的便携目录。

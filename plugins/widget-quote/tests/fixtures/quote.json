@@ -1,0 +1,15 @@
+{
+  "instance_id": "quote-widget-1",
+  "config": {
+    "collection": "curated",
+    "custom_quotes": "",
+    "cadence": "hourly",
+    "interval_minutes": 60,
+    "show_attribution": true
+  },
+  "binding": "none",
+  "locale": "en",
+  "now_unix_seconds": 1735689600,
+  "refresh_nonce": 0,
+  "wallpaper": null
+}

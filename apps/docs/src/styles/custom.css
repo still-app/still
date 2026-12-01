@@ -1,0 +1,160 @@
+/* Still brand visual system for Astro Starlight
+ * Aligned with assets/brand/DESIGN.md and website/src/styles/site.css:
+ * - Warm ochre accents; opal glass, flower and stars identity
+ * - Calm gallery slate surfaces (#11171C dark / #FAFAF8 light)
+ * - Crisp hairline borders and comfortable EN + CJK typography
+ */
+
+:root {
+  --sl-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --sl-font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Dark mode (default) */
+  --sl-color-accent-low: #332a1e;
+  --sl-color-accent: #c6a06b;
+  --sl-color-accent-high: #e8cc9b;
+
+  --sl-color-white: #f4f3ef;
+  --sl-color-gray-1: #e4e6e8;
+  --sl-color-gray-2: #bec6cb;
+  --sl-color-gray-3: #8c969e;
+  --sl-color-gray-4: #4d5863;
+  --sl-color-gray-5: #232d37;
+  --sl-color-gray-6: #182129;
+  --sl-color-black: #11171c;
+
+  --sl-color-bg-nav: #11171c;
+  --sl-color-bg-sidebar: #141c23;
+  --sl-color-hairline-light: rgba(255, 255, 255, 0.1);
+  --sl-color-hairline: rgba(255, 255, 255, 0.13);
+  --sl-color-hairline-shade: rgba(255, 255, 255, 0.08);
+  --sl-content-width: 48rem;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #f1e5cf;
+  --sl-color-accent: #785c31;
+  --sl-color-accent-high: #624823;
+
+  --sl-color-white: #141a20;
+  --sl-color-gray-1: #232c35;
+  --sl-color-gray-2: #3b4651;
+  --sl-color-gray-3: #5d6975;
+  --sl-color-gray-4: #8d98a3;
+  --sl-color-gray-5: #d6dce0;
+  --sl-color-gray-6: #f1f2ee;
+  --sl-color-gray-7: #f7f7f4;
+  --sl-color-black: #fafaf8;
+
+  --sl-color-bg-nav: #fafaf8;
+  --sl-color-bg-sidebar: #f3f3ef;
+  --sl-color-hairline-light: rgba(20, 26, 32, 0.1);
+  --sl-color-hairline: rgba(20, 26, 32, 0.13);
+  --sl-color-hairline-shade: rgba(20, 26, 32, 0.08);
+}
+
+/* Calm architectural typography */
+.sl-markdown-content {
+  line-height: 1.75;
+}
+
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.sl-markdown-content h3,
+.hero h1 {
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+
+.hero .tagline {
+  color: var(--sl-color-gray-2);
+  font-size: clamp(1.05rem, 1.4vw, 1.25rem);
+  line-height: 1.65;
+}
+
+.hero img {
+  max-width: 14rem;
+}
+
+/* Sharp, refined gallery cards without flashy gradients */
+.card {
+  border-radius: 4px;
+  border: 1px solid var(--sl-color-hairline);
+  background-color: var(--sl-color-gray-6);
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+
+.card:hover {
+  border-color: var(--sl-color-accent);
+}
+
+.sl-link-card {
+  border-radius: 4px;
+}
+
+.sl-link-button.primary {
+  border-radius: 3px;
+  background-color: #987544;
+  border-color: #987544;
+  color: #ffffff;
+}
+
+.sl-link-button.primary:hover {
+  background-color: #3347d6;
+  border-color: #3347d6;
+}
+
+.sl-link-button.secondary {
+  border-radius: 3px;
+}
+
+/* Clean tables with legible padding */
+.sl-markdown-content table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.94rem;
+}
+
+.sl-markdown-content th {
+  font-weight: 600;
+  text-align: left;
+  background-color: var(--sl-color-gray-6);
+}
+
+.sl-markdown-content th,
+.sl-markdown-content td {
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--sl-color-hairline);
+}
+
+/* Header brand logo sizing */
+.site-title img {
+  height: 1.75rem;
+  width: auto;
+}
+
+/* Refined sidebar active state */
+nav.sidebar a[aria-current='page'] {
+  border-radius: 3px;
+  font-weight: 600;
+}
+
+/* Aside callouts */
+.starlight-aside {
+  border-radius: 4px;
+}
+
+/* Keep CJK locale labels ("简体中文") on a single crisp line */
+starlight-lang-select label {
+  --sl-select-width: 8.75em !important;
+}
+
+starlight-lang-select select {
+  white-space: nowrap;
+}
+
+/* The signature includes its flower and stars; preserve both theme variants. */
+.site-title img{width:120px;height:68px;object-fit:contain;max-height:none}.hero img{object-fit:contain}
+
+:root{--sl-nav-height:5.5rem}.site-title img{width:120px;height:64px;max-height:64px}.hero img{object-fit:contain}@media(max-width:600px){.site-title img{width:102px;height:58px;max-height:58px}}

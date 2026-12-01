@@ -1,0 +1,42 @@
+{
+  "name": "오늘의 문구 위젯",
+  "description": "사진 이야기, 구독한 글, 가져온 모음, 기본 명언이나 직접 쓴 글을 읽습니다.",
+  "fields": {
+    "collection": {
+      "label": "콘텐츠 모음",
+      "description": "사진 이야기, 구독 소스, 가져온 파일, 기본 명언 또는 직접 쓴 글을 선택하세요.",
+      "options": {
+        "curated": "엄선된 퍼블릭 도메인",
+        "custom": "사용자 지정만",
+        "both": "둘 다",
+        "story": "사진 이야기",
+        "feed": "구독 소스",
+        "imported": "가져온 모음",
+        "all": "사용 가능한 모든 콘텐츠"
+      }
+    },
+    "custom_quotes": {
+      "label": "사용자 지정 명언",
+      "description": "한 줄에 하나씩: 명언 — 저자 | 출처"
+    },
+    "cadence": {
+      "label": "변경 주기",
+      "description": "명언이 자동으로 바뀌는 주기입니다.",
+      "options": {
+        "manual": "수동만",
+        "hourly": "매시간",
+        "daily": "매일",
+        "custom_minutes": "사용자 지정(분)"
+      }
+    },
+    "interval_minutes": {
+      "label": "간격(분)",
+      "description": "새로고침 간격(1~1440분)."
+    },
+    "show_attribution": {
+      "label": "저자 및 출처 표시",
+      "description": "가능한 경우 저자와 출처를 표시합니다."
+    }
+  },
+  "strings": {}
+}

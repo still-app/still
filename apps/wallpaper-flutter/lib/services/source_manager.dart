@@ -1,0 +1,609 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../models/source_instance.dart';
+import '../models/source_plugin.dart';
+import 'core_bridge.dart';
+import 'directory_monitor.dart';
+import 'download_policy.dart';
+
+/// Owns source operations; configuration is committed by the Rust core.
+class SourceManager extends ChangeNotifier {
+  SourceManager(
+    this.bridge, {
+    this.onLibraryChanged,
+    DownloadPolicy? downloadPolicy,
+    DateTime Function()? clock,
+    this.maxConcurrentSources = 1,
+  }) : _downloadPolicy = downloadPolicy ?? DownloadPolicy(),
+       _clock = clock ?? DateTime.now {
+    _monitor = DirectoryMonitor(
+      onChanged: _foldersChanged,
+      accept: _imageEvent,
+      onError: (failure) {
+        if (_disposed) return;
+        operationContext = null;
+        error = failure.toString();
+        notifyListeners();
+      },
+    );
+  }
+
+  final CoreBridge bridge;
+  final DownloadPolicy _downloadPolicy;
+  final DateTime Function() _clock;
+  final int maxConcurrentSources;
+  Timer? _wifiRetryTimer;
+  bool waitingForWifi = false;
+
+  void downloadPreferencesChanged() {
+    _wifiRetryTimer?.cancel();
+    _wifiRetryTimer = null;
+    waitingForWifi = false;
+    if (!_disposed) notifyListeners();
+  }
+
+  void _waitForWifi() {
+    waitingForWifi = true;
+    _wifiRetryTimer ??= Timer(const Duration(seconds: 30), () {
+      _wifiRetryTimer = null;
+      if (!_disposed && !_suspended) {
+        waitingForWifi = false;
+        notifyListeners();
+      }
+    });
+    if (!_disposed) notifyListeners();
+  }
+
+  final Future<void> Function()? onLibraryChanged;
+  late final DirectoryMonitor _monitor;
+  Completer<void>? _operation;
+  int _waitingCommands = 0;
+  bool _suspended = false;
+  List<SourceInstance> instances = const [];
+  int configurationRevision = 0;
+  bool busy = false;
+  String? error;
+  String? operationContext;
+  String? get globalError => operationContext == null ? error : null;
+  String? rateLimitNotice;
+  bool _disposed = false;
+  final Map<(String, String), String?> _nextPages = {};
+  final Set<(String, String)> _indexedFolders = {};
+  final Map<(String, String), String> _failures = {};
+  Map<(String, String), String> get failures => Map.unmodifiable(_failures);
+  final Map<(String, String), Set<String>> _seenCursors = {};
+  final Map<(String, String), Set<String>> _seenItems = {};
+  final Map<(String, String), DateTime> _nextAttempts = {};
+  final Map<(String, String), Map> _pendingPages = {};
+  Timer? _sourceRetryTimer;
+  bool get waitingForSources => _nextAttempts.isNotEmpty;
+
+  bool _deferred((String, String) key) =>
+      _nextAttempts[key]?.isAfter(_clock()) ?? false;
+
+  void _defer((String, String) key, int milliseconds) {
+    _nextAttempts[key] = _clock().add(
+      Duration(
+        milliseconds: milliseconds.clamp(
+          1,
+          const Duration(days: 365).inMilliseconds,
+        ),
+      ),
+    );
+    _armSourceRetry();
+    if (!_disposed) notifyListeners();
+  }
+
+  void _armSourceRetry() {
+    _sourceRetryTimer?.cancel();
+    _sourceRetryTimer = null;
+    if (_disposed || _suspended || _nextAttempts.isEmpty) return;
+    final next = _nextAttempts.values.reduce((a, b) => a.isBefore(b) ? a : b);
+    _sourceRetryTimer = Timer(next.difference(_clock()), () {
+      _sourceRetryTimer = null;
+      _nextAttempts.removeWhere((_, date) => !date.isAfter(_clock()));
+      if (_nextAttempts.isEmpty) rateLimitNotice = null;
+      if (!_disposed) notifyListeners();
+      _armSourceRetry();
+    });
+  }
+
+  SourceUpdateReport? libraryReport;
+  String? updatingSource;
+  final Map<String, String> _activeInstanceLabels = {};
+  bool isInstanceBusy(String instanceId) =>
+      _activeInstanceLabels.containsKey(instanceId);
+  String? activeLabelFor(String instanceId) =>
+      _activeInstanceLabels[instanceId];
+
+  Iterable<SourceInstance> _selected(Set<String> pluginIds) => instances.where(
+    (instance) =>
+        instance.effectiveEnabled && pluginIds.contains(instance.pluginId),
+  );
+
+  bool canUpdateLibrary(Set<String> pluginIds) => _selected(pluginIds).any(
+    (instance) =>
+        instance.folders.isNotEmpty ||
+        instance.contents.any((content) => content.enabled),
+  );
+
+  bool hasUnfetchedFolders(Set<String> pluginIds) => _selected(pluginIds).any(
+    (instance) => instance.folders.any(
+      (folder) =>
+          !_indexedFolders.contains((instance.id, folder)) &&
+          !_failures.containsKey((instance.id, folder)),
+    ),
+  );
+
+  bool hasUnfetched(Set<String> pluginIds) => _selected(pluginIds).any(
+    (instance) =>
+        instance.folders.any(
+          (folder) =>
+              !_indexedFolders.contains((instance.id, folder)) &&
+              !_failures.containsKey((instance.id, folder)),
+        ) ||
+        instance.contents.any(
+          (content) =>
+              content.enabled &&
+              !_deferred((instance.id, content.id)) &&
+              !_failures.containsKey((instance.id, content.id)) &&
+              !_nextPages.containsKey((instance.id, content.id)),
+        ),
+  );
+
+  bool hasMore(Set<String> pluginIds) => _selected(pluginIds).any(
+    (instance) => instance.contents.any(
+      (content) =>
+          content.enabled &&
+          !_deferred((instance.id, content.id)) &&
+          !_failures.containsKey((instance.id, content.id)) &&
+          (_nextPages[(instance.id, content.id)] != null ||
+              _pendingPages.containsKey((instance.id, content.id))),
+    ),
+  );
+
+  /// Library discovery and downloads belong to the home page. Diagnostic
+  /// previews never advance this independent pagination state.
+  Future<void> updateLibrary(
+    Set<String> pluginIds, {
+    bool more = false,
+    bool retry = false,
+    bool onlyUnfetched = false,
+    bool foldersOnly = false,
+  }) async {
+    await run(() async {
+      var imported = 0;
+      var reused = 0;
+      var indexed = 0;
+      var published = false;
+      var wifiPaused = false;
+      libraryReport = null;
+      Future<void> processInstance(SourceInstance instance) async {
+        if (wifiPaused) return;
+        var instanceChanged = false;
+        try {
+          if (!more || retry) {
+            for (final folder in instance.folders) {
+              if (onlyUnfetched &&
+                  _indexedFolders.contains((instance.id, folder)))
+                continue;
+              if (retry && !_failures.containsKey((instance.id, folder)))
+                continue;
+              updatingSource = instance.name;
+              _activeInstanceLabels[instance.id] = instance.name;
+              notifyListeners();
+              try {
+                final result = await request('add_folder', {
+                  'instance_id': instance.id,
+                  'path': folder,
+                }) as Map;
+                indexed += result['indexed']! as int;
+                instanceChanged = true;
+                _failures.remove((instance.id, folder));
+                _indexedFolders.add((instance.id, folder));
+              } catch (failure) {
+                _failures[(instance.id, folder)] = '${instance.name}: $failure';
+              }
+            }
+          }
+          if (!foldersOnly) {
+            for (final content in instance.contents.where(
+              (value) => value.enabled,
+            )) {
+              if (wifiPaused) break;
+              final key = (instance.id, content.id);
+              if (onlyUnfetched &&
+                  (_nextPages.containsKey(key) ||
+                      _pendingPages.containsKey(key) ||
+                      _failures.containsKey(key)))
+                continue;
+              if (_deferred(key)) continue;
+              final cursor = more ? _nextPages[key] : null;
+              final failedBefore = _failures.containsKey(key);
+              if (more &&
+                  (failedBefore && !retry ||
+                      cursor == null &&
+                          !_pendingPages.containsKey(key) &&
+                          !(retry && failedBefore)))
+                continue;
+              if (!more) {
+                _pendingPages.remove(key);
+                _nextPages.remove(key);
+                _seenCursors.remove(key);
+                _seenItems.remove(key);
+              }
+              if (cursor != null) (_seenCursors[key] ??= {}).add(cursor);
+              final label = '${instance.name} · ${content.name}';
+              updatingSource = label;
+              _activeInstanceLabels[instance.id] = label;
+              notifyListeners();
+              try {
+                final page =
+                    _pendingPages.remove(key) ??
+                    await request('preview', {
+                      'instance_id': instance.id,
+                      'content_id': content.id,
+                      'cursor': cursor,
+                      'limit': 12,
+                    }) as Map;
+                final result = await request('import', {
+                  'instance_id': instance.id,
+                  'content_id': content.id,
+                  'preview_token': page['preview_token'],
+                }) as Map;
+                final batchImported = result['imported']! as int;
+                final batchReused = result['reused']! as int;
+                final batchSucceeded = batchImported + batchReused;
+                imported += batchImported;
+                reused += batchReused;
+                instanceChanged = instanceChanged || batchSucceeded > 0;
+                final failed = (result['failed']! as List).cast<String>();
+                final retryAfterMs =
+                    (result['retryAfterMs'] as num?)?.toInt() ?? 0;
+                if (retryAfterMs > 0) {
+                  _pendingPages[key] = page;
+                  _nextPages.putIfAbsent(key, () => cursor);
+                  _defer(key, retryAfterMs);
+                }
+                // Only mark the source as failed when an entire page produced no
+                // usable images. A single dead image URL in a 12-item page must
+                // not permanently stall infinite pagination.
+                if (failed.isNotEmpty && batchSucceeded == 0) {
+                  _failures[key] = '$label: ${failed.join('\n')}';
+                } else {
+                  _failures.remove(key);
+                }
+                if (retryAfterMs == 0 &&
+                    (failed.isEmpty || batchSucceeded > 0)) {
+                  final next = page['next_cursor'] as String?;
+                  final items = ((page['items'] as List?) ?? const [])
+                      .map((item) => (item as Map)['id']! as String)
+                      .toSet();
+                  final seen = _seenItems[key] ??= {};
+                  final repeated =
+                      items.isNotEmpty && items.every(seen.contains);
+                  seen.addAll(items);
+                  _nextPages[key] =
+                      repeated ||
+                          next == cursor ||
+                          (_seenCursors[key]?.contains(next) ?? false)
+                      ? null
+                      : next;
+                }
+              } on SourceDeferred catch (deferred) {
+                _defer(key, deferred.milliseconds);
+              } on CoreBridgeRequestException catch (failure) {
+                if (failure.message.toLowerCase().contains('preview expired')) {
+                  // A long provider cooldown or an external preview can expire
+                  // the saved token. Refresh this page without losing its place.
+                  _pendingPages.remove(key);
+                  if (cursor == null) _nextPages.remove(key);
+                  _defer(key, 1);
+                } else {
+                  _failures[key] = '$label: $failure';
+                }
+              } on WifiRequired {
+                // A paused network is not a broken source and does not consume
+                // this page. Local folders and other offline work can continue.
+                wifiPaused = true;
+                break;
+              } catch (failure) {
+                _failures[key] = '$label: $failure';
+              }
+            }
+          }
+          if (instanceChanged) {
+            // Publish completed sources while slower providers are still
+            // fetching. One slow catalog must not hide already usable files.
+            await onLibraryChanged?.call();
+            published = true;
+          }
+        } finally {
+          _activeInstanceLabels.remove(instance.id);
+          if (!_disposed) notifyListeners();
+        }
+      }
+
+      try {
+        final queue = _selected(pluginIds).toList();
+        final concurrency = maxConcurrentSources.clamp(1, 6);
+        if (concurrency <= 1 || queue.length <= 1) {
+          for (final instance in queue) {
+            await processInstance(instance);
+          }
+        } else {
+          var nextIndex = 0;
+          Future<void> worker() async {
+            while (nextIndex < queue.length && !wifiPaused) {
+              final instance = queue[nextIndex++];
+              await processInstance(instance);
+            }
+          }
+
+          await Future.wait([
+            for (var i = 0; i < concurrency && i < queue.length; i++) worker(),
+          ]);
+        }
+        if (!published) await onLibraryChanged?.call();
+      } finally {
+        updatingSource = null;
+        _activeInstanceLabels.clear();
+        libraryReport = SourceUpdateReport(
+          imported,
+          reused,
+          indexed,
+          _failures.values.toList(),
+        );
+      }
+    });
+  }
+
+  Future<Object?> request(
+    String command, [
+    Map<String, Object?> arguments = const {},
+  ]) async {
+    if (const {
+      'preview',
+      'preview_image',
+      'diagnostic_preview',
+      'diagnostic_preview_image',
+      'import',
+    }.contains(command)) {
+      try {
+        if (waitingForWifi) throw const WifiRequired();
+        await _downloadPolicy.check();
+      } on WifiRequired {
+        _waitForWifi();
+        rethrow;
+      }
+    }
+    try {
+      if (command == 'preview') {
+        final key = (
+          arguments['instance_id'] as String,
+          arguments['content_id'] as String,
+        );
+        if (_pendingPages.remove(key) != null && _nextPages[key] == null) {
+          _nextPages.remove(key);
+        }
+      }
+      return await bridge.request('sources', {
+        'command': command,
+        ...arguments,
+        if (command == 'import' ||
+            command == 'preview_image' ||
+            command == 'diagnostic_preview_image')
+          'quality': _downloadPolicy.quality,
+      });
+    } on CoreBridgeRequestException catch (failure) {
+      final match = RegExp(r'^source_deferred:(\d+)$')
+          .firstMatch(failure.message);
+      if (match != null) {
+        final delay = int.parse(match[1]!);
+        if (const {'preview', 'import', 'preview_image'}.contains(command)) {
+          if (arguments['instance_id'] case final String instanceId) {
+            if (arguments['content_id'] case final String contentId) {
+              _defer((instanceId, contentId), delay);
+            }
+          }
+        }
+        throw SourceDeferred(delay);
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> load() async {
+    if (!bridge.available) return;
+    final value = await request('list_instances');
+    if (value is! List) throw const FormatException('Invalid source instances');
+    if (_disposed) return;
+    _indexedFolders.clear();
+    _nextPages.clear();
+    _seenCursors.clear();
+    _seenItems.clear();
+    _failures.clear();
+    _nextAttempts.clear();
+    rateLimitNotice = null;
+    _pendingPages.clear();
+    _armSourceRetry();
+    libraryReport = null;
+    instances = List.unmodifiable(
+      value.map(
+        (item) =>
+            SourceInstance.fromJson((item as Map).cast<String, Object?>()),
+      ),
+    );
+    configurationRevision++;
+    // Accepted commits may hydrate while maintenance is draining. Keep their
+    // snapshot current without reopening filesystem ingress before resume.
+    if (!_suspended) {
+      unawaited(
+        _monitor.update({
+          for (final instance in instances.where(
+            (value) => value.effectiveEnabled,
+          ))
+            ...instance.folders,
+        }),
+      );
+    }
+    notifyListeners();
+  }
+
+  /// The sole source admission boundary. Explicit commands wait for the current
+  /// operation and propagate failures; maintenance closes admission immediately.
+  Future<T> exclusive<T>(Future<T> Function() action, {String? context}) async {
+    _waitingCommands++;
+    try {
+      while (_operation != null && !_disposed && !_suspended) {
+        await _operation!.future;
+      }
+      if (_disposed || _suspended)
+        throw StateError('Source operations are suspended');
+      return await _perform(action, context: context);
+    } finally {
+      _waitingCommands--;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<T> _perform<T>(Future<T> Function() action, {String? context}) async {
+    final operation = Completer<void>();
+    _operation = operation;
+    busy = true;
+    operationContext = context;
+    error = null;
+    rateLimitNotice = null;
+    notifyListeners();
+    try {
+      return await action();
+    } finally {
+      busy = false;
+      _operation = null;
+      operation.complete();
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Background feed work publishes its diagnostic state; explicit editor and
+  /// installation commands use [exclusive] and acknowledge only real success.
+  Future<T?> run<T>(Future<T> Function() action, {String? context}) async {
+    if (busy || _waitingCommands > 0 || _disposed || _suspended) return null;
+    try {
+      return await _perform(action, context: context);
+    } on SourceDeferred catch (deferred) {
+      rateLimitNotice = deferred.toString();
+    } on WifiRequired {
+      // The download policy exposes its own waiting state.
+    } catch (failure) {
+      error = failure.toString();
+    }
+    if (!_disposed) notifyListeners();
+    return null;
+  }
+
+  Future<void> _foldersChanged(Set<String> roots) async {
+    if (_disposed || _suspended) return;
+    try {
+      await exclusive(() async {
+        for (final instance in instances.where(
+          (value) => value.effectiveEnabled,
+        )) {
+          for (final folder in instance.folders.where(roots.contains)) {
+            if (!await Directory(folder).exists()) continue;
+            await request('add_folder', {
+              'instance_id': instance.id,
+              'path': folder,
+            });
+          }
+        }
+        await onLibraryChanged?.call();
+      });
+    } catch (failure) {
+      if (_disposed || _suspended) return;
+      error = failure.toString();
+      operationContext = null;
+      notifyListeners();
+    }
+  }
+
+  Future<void> suspend() async {
+    _sourceRetryTimer?.cancel();
+    _sourceRetryTimer = null;
+    _wifiRetryTimer?.cancel();
+    _wifiRetryTimer = null;
+    _suspended = true;
+    await _operation?.future;
+    await _monitor.update({});
+  }
+
+  void resume() {
+    _suspended = false;
+    unawaited(
+      _monitor.update({
+        for (final instance in instances.where(
+          (value) => value.effectiveEnabled,
+        ))
+          ...instance.folders,
+      }),
+    );
+    _armSourceRetry();
+    downloadPreferencesChanged();
+  }
+
+  Future<void> save(String command, Map<String, Object?> arguments) async {
+    await request(command, arguments);
+    await load();
+  }
+
+  @override
+  void dispose() {
+    _sourceRetryTimer?.cancel();
+    _wifiRetryTimer?.cancel();
+    _disposed = true;
+    _monitor.dispose();
+    super.dispose();
+  }
+}
+
+class SourceDeferred implements Exception {
+  const SourceDeferred(this.milliseconds);
+  final int milliseconds;
+  @override
+  String toString() =>
+      'Source request limit reached; retry in ${(milliseconds / 1000).ceil()} seconds.';
+}
+
+@immutable
+class SourceUpdateReport {
+  SourceUpdateReport(
+    this.imported,
+    this.reused,
+    this.indexed,
+    List<String> failures,
+  ) : failures = List.unmodifiable(failures);
+
+  final int imported;
+  final int reused;
+  final int indexed;
+  final List<String> failures;
+}
+
+bool _imageEvent(FileSystemEvent event) {
+  bool image(String path) =>
+      RegExp(r'\.(jpe?g|png|webp|bmp)$', caseSensitive: false).hasMatch(path);
+  return event.isDirectory ||
+      image(event.path) ||
+      event is FileSystemMoveEvent &&
+          event.destination != null &&
+          image(event.destination!);
+}
+
+Map<String, Object?> settingDefaults(List<PluginSetting> settings) => {
+  for (final field in settings)
+    if (field.type != PluginSettingType.secret && field.defaultValue != null)
+      field.id: field.defaultValue,
+};

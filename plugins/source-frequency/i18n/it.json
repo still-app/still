@@ -1,0 +1,10 @@
+{
+  "name": "Frequenza delle fonti",
+  "description": "Bilancia la frequenza con cui ogni fonte appare nella tua galleria mista.",
+  "fields": {
+    "weights": {
+      "label": "Frequenza delle fonti"
+    }
+  },
+  "strings": {}
+}

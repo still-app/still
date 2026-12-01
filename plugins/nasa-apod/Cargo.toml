@@ -1,0 +1,17 @@
+[package]
+name = "wallpaper-plugin-nasa-apod"
+version = "0.2.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chrono.workspace = true
+quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+wallpaper-plugin-sdk = { path = "../../crates/wallpaper-plugin-sdk" }

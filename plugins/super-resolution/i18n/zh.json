@@ -1,0 +1,6 @@
+{
+  "name": "画质增强",
+  "description": "CPU 空间算法增强，可选 NCNN 神经模型；生成式扩图需要主动配置支持的图像 API。",
+  "fields": {},
+  "strings": {}
+}

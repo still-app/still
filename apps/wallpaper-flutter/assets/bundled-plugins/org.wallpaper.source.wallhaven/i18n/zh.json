@@ -1,0 +1,57 @@
+{
+  "name": "Wallhaven",
+  "description": "按分类、分级、分辨率与画幅比例检索 Wallhaven 壁纸库。",
+  "fields": {
+    "query": {
+      "label": "关键词、标签或 Wallhaven 搜索链接",
+      "description": "留空以随机浏览高赞收藏壁纸，或输入关键词、标签或 wallhaven.cc 搜索链接。"
+    },
+    "sorting": {
+      "label": "排序方式",
+      "options": {
+        "favorites": "收藏最多",
+        "toplist": "热门榜单",
+        "date_added": "最新发布",
+        "random": "随机",
+        "relevance": "相关度",
+        "views": "浏览最多",
+        "hot": "近期热门"
+      }
+    },
+    "categories": {
+      "label": "内容分类",
+      "options": {
+        "100": "综合",
+        "111": "全部",
+        "010": "动漫",
+        "001": "人物"
+      }
+    },
+    "purity": {
+      "label": "分级过滤",
+      "options": {
+        "100": "安全 (SFW)",
+        "110": "安全 + 轻度",
+        "111": "全部"
+      }
+    },
+    "ratios": {
+      "label": "画幅比例",
+      "description": "按桌面横屏比例筛选（默认横屏）。",
+      "options": {
+        "landscape": "横屏",
+        "16x9,16x10,21x9": "宽屏 (16:9 / 16:10 / 21:9)",
+        "all": "全部比例"
+      }
+    },
+    "atleast": {
+      "label": "最低分辨率",
+      "description": "最低图片尺寸，例如 1920x1080 或 3840x2160。"
+    },
+    "api_key": {
+      "label": "API 密钥",
+      "description": "访问 NSFW 分级结果时必填；将作为安全凭据存储。"
+    }
+  },
+  "strings": {}
+}

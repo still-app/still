@@ -1,0 +1,30 @@
+{
+  "total_count": 1,
+  "data": [
+    {
+      "id": 42,
+      "hash_id": "ABC123",
+      "title": "Cloud City",
+      "description": "A study",
+      "permalink": "https://www.artstation.com/artwork/ABC123",
+      "published_at": "2026-01-02T03:04:05Z",
+      "hide_as_adult": false,
+      "views_count": 12,
+      "likes_count": 3,
+      "user": {
+        "username": "ada",
+        "full_name": "Ada Artist"
+      },
+      "assets": [
+        {
+          "id": 7,
+          "is_image": true,
+          "image_url": "https://cdna.artstation.com/p/assets/images/cloud-city.jpg",
+          "original_url": null,
+          "width": 2400,
+          "height": 1600
+        }
+      ]
+    }
+  ]
+}

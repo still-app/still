@@ -1,0 +1,56 @@
+---
+title: Account Sync
+description: Still Sync Client Protocol v1 — OIDC PKCE authorization, incremental cursors, synced/excluded entities, device revocation, export, and deletion.
+---
+
+Still remains local-first: authentication, incremental journals, and device identity stay strictly outside the local wallpaper application path. Signing out or disconnecting never disables local library, history, automatic wallpapers, or platform drivers.
+
+## Service Configuration & Transport
+
+Official builds inject public service settings at build time (copied to `StillData/sync/service.json` on first use); self-hosted users enter them directly in **Account & Sync**:
+
+| Dart Define / Field | Description |
+| --- | --- |
+| `STILL_CLOUD_BASE_URL` / `cloudBaseUrl` | Origin serving Still Cloud `/v1` endpoints |
+| `STILL_OIDC_ISSUER` / `issuer` | OIDC discovery issuer URL |
+| `STILL_OIDC_CLIENT_ID` / `clientId` | Public native-app client ID (never a client secret) |
+
+HTTPS is mandatory for public hosts. Plain HTTP is accepted for loopback (`localhost`, `127.0.0.1`, `::1`) and via explicit opt-in for RFC1918 LAN, Tailscale (`100.64.0.0/10`), and `.local` self-hosted servers.
+
+## Portable Sync Files
+
+| Path | Contents | Backup / Diagnostics |
+| --- | --- | --- |
+| `StillData/sync/service.json` | Public service configuration (schema 1) | Backed up; excluded from diagnostics |
+| `StillData/sync/state.json` | Cursor, pending journal, merge baseline, deferred categories | Backed up; excluded from diagnostics |
+| `StillData/permissions/sync-session.json` | Refreshable grant and account summary | Excluded from default backups & diagnostics |
+| `StillData/permissions/sync-device.json` | Stable random device UUID | Excluded from default backups & diagnostics |
+| `StillData/exports/still-cloud-account-*.json` | Atomic user-requested account snapshots | Backed up; excluded from diagnostics |
+
+## Authorization & Device Revocation
+
+Hosted deployments use **OIDC Authorization Code + PKCE (`S256`)** with an ephemeral IPv4 loopback callback (`still://oauth/callback` fallback). Access tokens refresh silently; temporary network failures never clear valid refresh grants.
+
+Every push and pull verifies the active `deviceId`:
+- Revoking a device via `DELETE /v1/devices/{deviceId}` blocks subsequent sync immediately without waiting for OIDC token expiry.
+- Revoked device IDs cannot reactivate; signing in again requires interactive login and generates a new device UUID.
+
+## Synced Scope & Privacy Boundary
+
+Account sync is strictly **metadata-only** by default:
+
+| Entity | Synced | Excluded |
+| --- | --- | --- |
+| `favorite` | Stable wallpaper ID & non-local source metadata | Local paths & `file:` URIs |
+| `history` | Event ID, action, timestamp, result & safe source URL | Local paths, platform errors, display topology |
+| `rotation_rule` | Portable rule fields, stable ID & update timestamp | Platform-only paths & opaque extensions |
+| `source` | Plugin ID & plugin master switch | Instance/content switches, generic settings & all secrets |
+| `preference` | Locale, download policy, shared rotation prefs, widget settings/subscriptions/imports | Cache size, display layout, driver selection, launch-at-startup |
+
+- Conflicts: scalar fields use LWW by changed time; favorites use explicit tombstones; history is append-only deduplicated by event ID.
+- Durability: pending changes flush to disk before network transfer and clear only after `clientChangeId` acknowledgment; pull cursors advance only after local persistence succeeds. Disabled categories defer remote updates without discarding them.
+
+## Account Export & Permanent Deletion
+
+- **Export:** Streams a consistent snapshot bounded by `throughCursor` into `StillData/exports/` via atomic rename.
+- **Delete:** Requires typing `DELETE` to call `DELETE /v1/account?confirm=DELETE`, removing all hosted sync data, devices, subscription metadata, and wallpaper relay blobs while **preserving all local Still data**.

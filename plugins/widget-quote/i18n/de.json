@@ -1,0 +1,42 @@
+{
+  "name": "Tageszitat-Widget",
+  "description": "Bildgeschichten, abonnierte Texte, importierte Sammlungen sowie ausgewählte oder eigene Zitate lesen.",
+  "fields": {
+    "collection": {
+      "label": "Inhaltssammlung",
+      "description": "Bildgeschichten, Abonnements, importierte Dateien, mitgelieferte Zitate oder eigene Texte auswählen.",
+      "options": {
+        "curated": "Kuratierte gemeinfreie Zitate",
+        "custom": "Nur eigene Zitate",
+        "both": "Kuratierte und eigene",
+        "story": "Bildgeschichte",
+        "feed": "Abonnierte Quellen",
+        "imported": "Importierte Sammlungen",
+        "all": "Alle verfügbaren Inhalte"
+      }
+    },
+    "custom_quotes": {
+      "label": "Eigene Zitate",
+      "description": "Ein Zitat pro Zeile: Zitat — Autor | Quelle"
+    },
+    "cadence": {
+      "label": "Wechselintervall",
+      "description": "Wie oft das Zitat automatisch wechselt.",
+      "options": {
+        "manual": "Nur manuell",
+        "hourly": "Stündlich",
+        "daily": "Täglich",
+        "custom_minutes": "Eigene Minuten"
+      }
+    },
+    "interval_minutes": {
+      "label": "Intervall (Minuten)",
+      "description": "Aktualisierungsintervall in Minuten (1 bis 1440)."
+    },
+    "show_attribution": {
+      "label": "Quelle anzeigen",
+      "description": "Autor und Quelle anzeigen, wenn verfügbar."
+    }
+  },
+  "strings": {}
+}

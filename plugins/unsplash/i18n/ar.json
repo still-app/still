@@ -1,0 +1,32 @@
+{
+  "name": "Unsplash",
+  "description": "صور من كتالوج Lorem Picsum المستقل دون مفتاح، أو من واجهة Unsplash الرسمية بتفويض منفصل لهذا الاستخدام.",
+  "fields": {
+    "mode": {
+      "label": "وضع المصدر",
+      "description": "دون مفتاح: كتالوج Picsum أو عشوائي فقط. البحث والموارد الأخرى تتطلب مفتاحاً رسمياً مصرحاً لهذا الاستخدام.",
+      "options": {
+        "latest": "كتالوج Picsum / الأحدث رسمياً",
+        "random": "عشوائي",
+        "search": "بحث رسمي",
+        "user": "مستخدم رسمي",
+        "collection": "مجموعة رسمية",
+        "topic": "موضوع رسمي"
+      }
+    },
+    "identifier": {
+      "label": "استعلام أو معرّف"
+    },
+    "content_filter": {
+      "label": "تصفية المحتوى",
+      "options": {
+        "high": "مرتفع",
+        "low": "منخفض"
+      }
+    },
+    "access_key": {
+      "label": "مفتاح وصول Unsplash (اختياري)"
+    }
+  },
+  "strings": {}
+}

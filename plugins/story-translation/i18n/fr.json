@@ -1,0 +1,23 @@
+{
+  "name": "Traduction des récits",
+  "description": "Traduisez les récits de fonds d'écran grâce à un service local ou compatible OpenAI.",
+  "fields": {
+    "execution": {
+      "label": "Lieu d'exécution",
+      "options": {
+        "local_service": "Cet ordinateur · service de modèle local",
+        "api": "API · service LAN ou distant"
+      }
+    },
+    "endpoint": {
+      "label": "URL de base compatible OpenAI"
+    },
+    "model": {
+      "label": "Identifiant du modèle"
+    },
+    "api_key": {
+      "label": "Clé API (facultatif)"
+    }
+  },
+  "strings": {}
+}

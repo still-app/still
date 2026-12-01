@@ -1,0 +1,6 @@
+{
+  "name": "Amélioration des images",
+  "description": "Amélioration spatiale sur CPU, restauration neuronale NCNN facultative et extension générative via une API choisie explicitement.",
+  "fields": {},
+  "strings": {}
+}

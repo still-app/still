@@ -1,0 +1,111 @@
+import 'dart:io';
+import 'dart:ui' show Color;
+
+import '../models/wallpaper_asset.dart';
+
+String localPathKey(String value) {
+  if (!Platform.isWindows) return value;
+  var path = value.replaceAll('/', r'\');
+  if (path.startsWith(r'\\?\UNC\')) {
+    path = r'\\' + path.substring(8);
+  } else if (path.startsWith(r'\\?\')) {
+    path = path.substring(4);
+  }
+  return path.toLowerCase();
+}
+
+/// Stable connected groups, including identities linked through another copy.
+/// Local/core projection uses ID and path; the feed additionally folds hashes.
+List<List<WallpaperAsset>> assetIdentityGroups(
+  Iterable<WallpaperAsset> assets, {
+  bool includeContentHash = false,
+}) {
+  final records = assets.toList();
+  final parents = List.generate(records.length, (index) => index);
+  int root(int index) {
+    while (parents[index] != index) {
+      parents[index] = parents[parents[index]];
+      index = parents[index];
+    }
+    return index;
+  }
+
+  final identities = <String, int>{};
+  for (var index = 0; index < records.length; index++) {
+    final asset = records[index];
+    final path = localPathKey(asset.assetPath);
+    final hash = asset.contentHash?.trim().toLowerCase();
+    for (final key in [
+      'id:${asset.id}',
+      if (path.isNotEmpty) 'path:$path',
+      if (includeContentHash && hash != null && hash.isNotEmpty) 'hash:$hash',
+    ]) {
+      final previous = identities.putIfAbsent(key, () => index);
+      final left = root(previous), right = root(index);
+      if (left != right) {
+        parents[left > right ? left : right] = left < right ? left : right;
+      }
+    }
+  }
+  final groups = <int, List<WallpaperAsset>>{};
+  for (var index = 0; index < records.length; index++) {
+    (groups[root(index)] ??= []).add(records[index]);
+  }
+  return groups.values.toList();
+}
+
+WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
+  final path = json['local_path']! as String;
+  final pluginId = json['source_plugin_id'] as String?;
+  final attribution = json['attribution'] as Map?;
+  final metadata = json['metadata'] as Map?;
+  final sourceInstanceId = metadata?['source_instance_id'] as String?;
+  final bytes = (metadata?['download.bytes'] as num?)?.toInt();
+  final width = (json['width']! as num).toInt();
+  final height = (json['height']! as num).toInt();
+  return WallpaperAsset(
+    id: json['id']! as String,
+    title: json['title'] as String? ?? File(path).uri.pathSegments.last,
+    assetPath: path,
+    sourceUri: json['source_page_url'] as String? ?? File(path).uri.toString(),
+    source: pluginId == null
+        ? WallpaperSource.local
+        : WallpaperSource(pluginId, pluginName ?? pluginId),
+    sourcePluginId: pluginId,
+    sourceInstanceId: sourceInstanceId,
+    sourceInstanceIds: [
+      if (sourceInstanceId != null && sourceInstanceId.isNotEmpty)
+        sourceInstanceId,
+    ],
+    contentHash: json['content_hash'] as String?,
+    sourceDetail: pluginName ?? 'localLibrary',
+    width: width,
+    height: height,
+    fileSize: bytes == null ? '' : WallpaperAsset.formatFileSize(bytes),
+    author: attribution?['author'] as String? ?? '',
+    license: attribution?['license'] as String? ?? '',
+    description: json['description'] as String?,
+    attributionText: attribution?['text'] as String?,
+    palette: _parsePalette(metadata?['palette']),
+    tileAspectRatio: height == 0
+        ? 1.4
+        : (width / height).clamp(.72, 1.9).toDouble(),
+  );
+}
+
+List<Color> _parsePalette(Object? raw) {
+  if (raw is! List) return const [];
+  final colors = <Color>[];
+  for (final entry in raw) {
+    if (entry is int) {
+      colors.add(Color(entry));
+    } else if (entry is String) {
+      final hex = entry.trim().replaceFirst('#', '');
+      if (hex.length == 6 || hex.length == 8) {
+        final value = int.tryParse(hex.length == 6 ? 'FF$hex' : hex, radix: 16);
+        if (value != null) colors.add(Color(value));
+      }
+    }
+  }
+  return colors;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Text Formatter Example",
+  "description": "Developer reference utility demonstrating bounded Wasm text formatting and native UI actions.",
+  "fields": {},
+  "strings": {}
+}

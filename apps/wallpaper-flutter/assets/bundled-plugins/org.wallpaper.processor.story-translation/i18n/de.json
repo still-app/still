@@ -1,0 +1,23 @@
+{
+  "name": "Story-Übersetzung",
+  "description": "Übersetze Bildgeschichten mit einem lokalen oder OpenAI-kompatiblen Modelldienst in deine Sprache.",
+  "fields": {
+    "execution": {
+      "label": "Ausführungsort",
+      "options": {
+        "local_service": "Dieser Computer · lokaler Modelldienst",
+        "api": "API · LAN- oder Remote-Dienst"
+      }
+    },
+    "endpoint": {
+      "label": "OpenAI-kompatible Basis-URL"
+    },
+    "model": {
+      "label": "Modellkennung"
+    },
+    "api_key": {
+      "label": "API-Schlüssel (optional)"
+    }
+  },
+  "strings": {}
+}

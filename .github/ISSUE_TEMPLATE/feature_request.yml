@@ -1,0 +1,22 @@
+name: Feature Request
+description: Suggest an improvement to Still Desktop, drivers, super-resolution, or sync
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: User Problem / Motivation
+      description: Describe the real-world desktop workflow you want to improve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Should this live in the core host or as an optional plugin?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered

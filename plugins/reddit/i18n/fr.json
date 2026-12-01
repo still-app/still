@@ -1,0 +1,49 @@
+{
+  "name": "Reddit",
+  "description": "Publications chronologiques des archives indépendantes Arctic Shift ou via Reddit OAuth officiel autorisé ; les archives peuvent être indisponibles.",
+  "fields": {
+    "source_type": {
+      "label": "Type de source",
+      "options": {
+        "subreddit": "Subreddit",
+        "user": "Publications d'utilisateur"
+      }
+    },
+    "name": {
+      "label": "Subreddit ou nom d'utilisateur"
+    },
+    "sort": {
+      "label": "Tri"
+    },
+    "period": {
+      "label": "Période (Top)",
+      "options": {
+        "day": "Jour",
+        "week": "Semaine",
+        "month": "Mois",
+        "year": "Année",
+        "all": "Tout"
+      }
+    },
+    "allow_nsfw": {
+      "label": "Autoriser le contenu NSFW"
+    },
+    "oauth_token": {
+      "label": "Jeton d'accès OAuth (facultatif)",
+      "description": "Laissez vide pour la navigation publique sans configuration, ou indiquez un jeton pour oauth.reddit.com."
+    },
+    "client_id": {
+      "label": "Identifiant client OAuth",
+      "description": "ID client d'application facultatif à associer au secret client pour renouveler le jeton OAuth."
+    },
+    "client_secret": {
+      "label": "Secret client OAuth",
+      "description": "Stocké de manière sécurisée uniquement dans cette instance de source."
+    },
+    "oauth_refresh_token": {
+      "label": "Jeton d'actualisation OAuth",
+      "description": "Facultatif pour les jetons utilisateur ; inutile pour l'autorisation applicative."
+    }
+  },
+  "strings": {}
+}

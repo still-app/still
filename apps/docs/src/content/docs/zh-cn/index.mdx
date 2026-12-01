@@ -1,0 +1,59 @@
+---
+title: Still 文档
+description: 跨平台本地优先桌面壁纸管理工具（Windows / Linux / macOS）官方文档。
+template: splash
+hero:
+  title: Still 文档
+  tagline: 面向 Windows、Linux 与 macOS 的本地优先桌面壁纸管理工具。支持原生平台驱动、Wasm 沙箱插件、多屏画面适配、可选自托管同步与命令行接口。
+  image:
+    light: ../../../assets/still-app-icon.png
+    dark: ../../../assets/still-app-icon.png
+    alt: Still
+  actions:
+    - text: 安装
+      link: /zh-cn/getting-started/installation/
+      icon: right-arrow
+      variant: primary
+    - text: 快速开始
+      link: /zh-cn/getting-started/quick-start/
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/still-app/still
+      icon: external
+      variant: minimal
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <LinkCard
+    title="安装与快速开始"
+    description="Windows、Linux、macOS 安装方式、校验下载、启动参数与首次配置。"
+    href="/zh-cn/getting-started/installation/"
+  />
+  <LinkCard
+    title="使用指南"
+    description="图库与详情卡、来源管理、每屏画面适配、自动壁纸、画质增强、小组件与加密备份。"
+    href="/zh-cn/guides/library/"
+  />
+  <LinkCard
+    title="平台支持"
+    description="Windows、macOS 及 Linux（桌面环境、Wayland 合成器、X11 WM 与自定义命令）。"
+    href="/zh-cn/platforms/linux/"
+  />
+  <LinkCard
+    title="同步与自托管"
+    description="账户元数据同步、局域网与云端壁纸同步，以及 Docker 自托管 Still Cloud。"
+    href="/zh-cn/sync/account-sync/"
+  />
+  <LinkCard
+    title="插件与开发者"
+    description="17 个官方插件、更新频道、Wasm 插件 SDK、小组件协议（API 1.12 / 1.13）与平台驱动（API 2）。"
+    href="/zh-cn/plugins/catalog/"
+  />
+  <LinkCard
+    title="命令行与故障排查"
+    description="wallpaper CLI 完整子命令参考与常见平台、网络、存储故障排查。"
+    href="/zh-cn/reference/cli/"
+  />
+</CardGrid>

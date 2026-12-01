@@ -1,0 +1,14 @@
+{
+  "name": "ArtStation",
+  "description": "开箱即用浏览热门场景概念艺术趋势，也可通过公开作品集动态追踪任意画师作品。",
+  "fields": {
+    "artist": {
+      "label": "艺术家用户名或主页链接（可选）",
+      "description": "留空以订阅社区精选动态，或填写特定艺术家的用户名与主页链接。"
+    },
+    "allow_nsfw": {
+      "label": "允许成人分级作品"
+    }
+  },
+  "strings": {}
+}

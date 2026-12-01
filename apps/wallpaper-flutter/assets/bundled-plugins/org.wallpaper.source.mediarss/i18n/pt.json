@@ -1,0 +1,19 @@
+{
+  "name": "MediaRSS",
+  "description": "Assine imagens de qualquer feed HTTPS compatível com Media RSS.",
+  "fields": {
+    "preset": {
+      "label": "Feed predefinido",
+      "options": {
+        "nasa_iotd": "Imagem do Dia da NASA",
+        "wikimedia_potd": "Imagem do Dia do Wikimedia Commons",
+        "artstation": "ArtStation",
+        "custom": "URL de feed personalizada"
+      }
+    },
+    "feed_url": {
+      "label": "URL de feed personalizada"
+    }
+  },
+  "strings": {}
+}

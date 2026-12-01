@@ -1,0 +1,59 @@
+---
+title: Still Documentation
+description: Official documentation for Still — local-first desktop wallpaper manager for Windows, Linux, and macOS.
+template: splash
+hero:
+  title: Still Documentation
+  tagline: Local-first desktop wallpaper manager for Windows, Linux, and macOS with native platform drivers, zero-WASI WebAssembly plugins, per-display image fitting, optional self-hosted sync, and a Rust CLI.
+  image:
+    light: ../../assets/still-app-icon.png
+    dark: ../../assets/still-app-icon.png
+    alt: Still
+  actions:
+    - text: Installation
+      link: /getting-started/installation/
+      icon: right-arrow
+      variant: primary
+    - text: Quick Start
+      link: /getting-started/quick-start/
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/still-app/still
+      icon: external
+      variant: minimal
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <LinkCard
+    title="Getting Started"
+    description="Install packages on Windows, Linux, and macOS, verify SHA-256 checksums, and configure your first source."
+    href="/getting-started/installation/"
+  />
+  <LinkCard
+    title="Using Still"
+    description="Library & detail panel, sources, per-display fit, automatic wallpapers, super resolution, widgets, and backups."
+    href="/guides/library/"
+  />
+  <LinkCard
+    title="Platforms"
+    description="Native driver behavior on Windows, macOS, and Linux (DEs, Wayland compositors, X11 WMs, custom commands)."
+    href="/platforms/linux/"
+  />
+  <LinkCard
+    title="Sync & Self-Hosting"
+    description="Metadata account sync, LAN/cloud wallpaper relay, and self-hosting Still Cloud with Docker Compose."
+    href="/sync/account-sync/"
+  />
+  <LinkCard
+    title="Plugins & Developers"
+    description="17 built-in plugins, HTTPS channels, Wasm Plugin SDK, Widget API 1.12/1.13, and Platform Drivers API 2."
+    href="/plugins/catalog/"
+  />
+  <LinkCard
+    title="CLI & Troubleshooting"
+    description="Complete wallpaper CLI subcommand reference and targeted troubleshooting for known platform/network issues."
+    href="/reference/cli/"
+  />
+</CardGrid>

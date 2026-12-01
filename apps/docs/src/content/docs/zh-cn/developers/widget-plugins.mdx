@@ -1,0 +1,56 @@
+---
+title: 小组件插件开发
+description: Still 小组件插件协议（API 1.12.0 与 API 1.13.0 有界文本输入）：清单、语义内容块、更新策略与硬性校验上限。
+---
+
+小组件插件沿用四文件便携包与 `export_source_plugin!` Wasm JSON ABI，运行在零 WASI、无文件/网络/进程权限的沙箱中，仅负责生成结构化内容块。参考模板 `plugins/_widget-template/` 及官方实现 `plugins/widget-story/`、`plugins/widget-quote/`。
+
+## 清单与 Trait 要求
+
+- `plugin.toml`：`kind = "widget"`、`api_version = "1.12.0"`（使用文本输入时为 `"1.13.0"`）、`module = "plugin.wasm"`、`logo = "logo.png"`（64×64 PNG，`<= 256 KiB`）。
+- `manifest()`：`allowed_hosts = []`；`capabilities()` 返回 `SourceCapabilities::default()`（全 `false`）。
+- `widget()` 返回 `Some(WidgetDescription)`；`render_widget(&self, req: &WidgetContentRequest)` 返回 `Result<WidgetContentResult, PluginError>`。
+
+## `WidgetDescription` 字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `default_title` | `BTreeMap<String, String>` | 多语言默认标题（至少一个非空，`<= 200 bytes`） |
+| `supported_surfaces` | `Vec<WidgetSurface>` | 非空，可选 `in_app`、`desktop` |
+| `supported_bindings` | `Vec<WidgetBindingKind>` | 非空，可选 `none`、`current_wallpaper`、`selected_wallpaper` |
+| `update_policy` | `WidgetUpdatePolicy` | `static` / `on_wallpaper_change` / `on_selection_change` / `interval` / `daily` |
+| `default_size` | `WidgetSize` | 宽 `120..=1920`，高 `64..=1200`（逻辑像素） |
+| `supports_manual_refresh` | `bool` | 允许用户手动触发刷新（递增 `refresh_nonce`） |
+| `max_blocks` | `u8` | 允许输出的最大块数（`1..=16`，默认 `8`） |
+
+## `WidgetBlock` 与空状态
+
+`render_widget` 返回的 JSON 上限 `64 KiB`，支持 6 种块类型（`#[serde(tag = "type", rename_all = "snake_case")]`）：
+
+- `heading { text }`
+- `body { text, max_lines? }`
+- `quote { text, attribution? }`
+- `caption { text }`
+- `metadata { label, value }`
+- `divider`
+
+缺少必要上下文或内容时，必须返回 `blocks: []` 与本地化 `empty_state: Some({ title, detail })`，严禁编造数据；同时返回非空 `blocks` 与 `empty_state` 属于协议错误。
+
+因 Wasm 无时钟与随机源，轮换计算须基于 `request.now_unix_seconds`、`request.instance_id` 与 `request.refresh_nonce` 确定性推导。`WidgetUpdatePolicy::Interval` 限制 `min_seconds >= 60` 且 `min_seconds <= default_seconds <= 86400`。
+
+## 有界文本输入（API 1.13.0）
+
+声明 `api_version = "1.13.0"` 与 `WidgetDescription.text_inputs` 后，宿主替小组件安全抓取公开订阅或读取导入文本，并规范化填充到 `WidgetContentRequest.inputs`（条目含 `text` 及可选 `author`、`source`、`source_url`）：
+
+- 支持格式：`rss`、`atom`、`json`、`text`。
+- 单个声明上限 `256 KiB`、`256` 条；实例全部设置合计上限 `512 KiB`（插件可进一步收紧）。
+- 仅解析已启用实例中满足 `active_when` 条件的声明；拒绝包含凭据或认证查询参数的 URL；刷新失败保留缓存并显示过期状态。
+- 导入内容仅复制规范化条目，不记录原文件绝对路径。
+
+## 测试与打包
+
+```bash
+cargo test -p wallpaper-plugin-widget-quote
+python scripts/check_plugins.py
+python scripts/package_plugins.py widget-quote
+```

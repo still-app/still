@@ -1,0 +1,6 @@
+{
+  "name": "Exemplo de formatador de texto",
+  "description": "Utilitário de referência que demonstra formatação de texto em Wasm e ações de interface nativa.",
+  "fields": {},
+  "strings": {}
+}

@@ -1,0 +1,10 @@
+{
+  "name": "NASA 每日天文一圖",
+  "description": "瀏覽 NASA 每日天文攝影歸檔，完整保留科普解說與署名資訊。",
+  "fields": {
+    "history_days": {
+      "label": "回溯天數"
+    }
+  },
+  "strings": {}
+}

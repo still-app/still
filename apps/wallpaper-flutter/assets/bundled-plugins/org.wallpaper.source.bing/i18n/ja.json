@@ -1,0 +1,18 @@
+{
+  "name": "Bing",
+  "description": "地域のストーリーと UHD 版を備えた Bing の毎日厳選フォトをお届けします。",
+  "fields": {
+    "market": {
+      "label": "地域マーケット",
+      "description": "ja-JP や en-US などの Bing ロケール"
+    },
+    "quality": {
+      "label": "画質",
+      "options": {
+        "uhd": "UHD (ウルトラ HD)",
+        "1920x1080": "1920 × 1080"
+      }
+    }
+  },
+  "strings": {}
+}

@@ -1,0 +1,49 @@
+{
+  "name": "Reddit",
+  "description": "Publicações cronológicas do arquivo independente Arctic Shift ou Reddit OAuth oficial autorizado; o arquivo pode ficar indisponível.",
+  "fields": {
+    "source_type": {
+      "label": "Tipo de fonte",
+      "options": {
+        "subreddit": "Subreddit",
+        "user": "Envios de usuário"
+      }
+    },
+    "name": {
+      "label": "Subreddit ou nome de usuário"
+    },
+    "sort": {
+      "label": "Ordenação"
+    },
+    "period": {
+      "label": "Período (Top)",
+      "options": {
+        "day": "Dia",
+        "week": "Semana",
+        "month": "Mês",
+        "year": "Ano",
+        "all": "Todo o período"
+      }
+    },
+    "allow_nsfw": {
+      "label": "Permitir conteúdo NSFW"
+    },
+    "oauth_token": {
+      "label": "Token de acesso OAuth (opcional)",
+      "description": "Deixe vazio para navegar pelo arquivo público sem configuração ou forneça um token para oauth.reddit.com."
+    },
+    "client_id": {
+      "label": "ID do cliente OAuth",
+      "description": "ID do aplicativo opcional; use com o segredo do cliente para obter e renovar o token OAuth."
+    },
+    "client_secret": {
+      "label": "Segredo do cliente OAuth",
+      "description": "Armazenado com segurança apenas nesta instância de fonte."
+    },
+    "oauth_refresh_token": {
+      "label": "Token de atualização OAuth",
+      "description": "Opcional para tokens de usuário; autorização somente de aplicativo não precisa dele."
+    }
+  },
+  "strings": {}
+}

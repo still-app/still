@@ -1,0 +1,31 @@
+{
+  "name": "壁紙ストーリーウィジェット",
+  "description": "現在の壁紙のタイトル、ストーリー、翻訳、クレジットをデスクトップに表示します。",
+  "fields": {
+    "show_title": {
+      "label": "タイトルを表示",
+      "description": "壁紙のタイトルを見出しとして表示します。"
+    },
+    "show_story": {
+      "label": "ストーリーを表示",
+      "description": "壁紙の説明やストーリーを表示します。"
+    },
+    "prefer_translation": {
+      "label": "翻訳を優先",
+      "description": "翻訳がある場合は翻訳文を優先表示します。"
+    },
+    "show_original_with_translation": {
+      "label": "原文も併記",
+      "description": "翻訳文の下に原文のストーリーを表示します。"
+    },
+    "show_credit": {
+      "label": "クレジットを表示",
+      "description": "作者やソースのクレジット情報を表示します。"
+    },
+    "max_story_lines": {
+      "label": "最大表示行数",
+      "description": "ストーリーの最大表示行数（1〜24）。"
+    }
+  },
+  "strings": {}
+}

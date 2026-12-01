@@ -1,0 +1,1 @@
+{"weights":{"a":4,"b":1},"batch_size":5,"expected_counts":{"a":4,"b":1},"scope":"gallery"}

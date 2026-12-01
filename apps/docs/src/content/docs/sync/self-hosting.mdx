@@ -1,0 +1,77 @@
+---
+title: Self-Hosting Still Cloud
+description: Deploy Still Cloud (AGPL-3.0-only) in self_hosted mode with Docker Compose, environment variables, auth endpoints, and backup commands.
+---
+
+**Still Cloud** (`still-app/still-cloud`, `AGPL-3.0-only`) supports two runtime modes via `STILL_CLOUD_MODE`:
+
+- `hosted` *(default)*: External OIDC identity provider (e.g., Keycloak) + optional Creem one-time Lifetime billing (legacy Paddle also supported).
+- `self_hosted`: Built-in email/password authentication, permanent active entitlements, `4096 MiB` default per-user blob quota, and zero external identity or billing dependencies.
+
+## Containers & Volumes
+
+- `api` (`still-cloud`): Read-only hardened Rust API server.
+- `db` (`postgres:16-alpine`): Stores users, credentials, rotating refresh tokens, devices, sync log, and wallpaper relay events.
+- Named volumes: `still_postgres` (PostgreSQL data) and `still_blobs` (wallpaper relay blobs + auto-generated `.jwt-secret`).
+
+## Docker Compose Deployment
+
+```bash
+git clone https://github.com/still-app/still-cloud.git
+cd still-cloud/deploy/self-hosted
+cp .env.example .env
+```
+
+Edit `.env`:
+
+```dotenv
+STILL_CLOUD_MODE=self_hosted
+DATABASE_PASSWORD=<strong-random-password>
+STILL_ALLOW_REGISTRATION=true
+STILL_REGISTRATION_INVITE_CODE=<optional-invite-code>
+STILL_MAX_USER_BLOB_QUOTA_MB=4096
+```
+
+Start and verify:
+
+```bash
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8080/readyz
+curl -fsS http://127.0.0.1:8080/v1/server-info
+```
+
+In the desktop app, open **Account & Sync → Server Settings**, enter the server URL, and click **Detect** to read `/v1/server-info` and configure login/registration. Public internet hosts require HTTPS (a `Caddyfile` is included); RFC1918 LAN IPs, Tailscale (`100.64.0.0/10`), and `.local` hosts allow explicit HTTP opt-in.
+
+## Environment Variables
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `STILL_CLOUD_MODE` | Yes | `hosted` | Set to `self_hosted` for built-in password auth and permanent entitlements |
+| `DATABASE_URL` or `DATABASE_PASSWORD` / `DATABASE_PASSWORD_FILE` | Yes | — | PostgreSQL connection string or password (with `DATABASE_HOST/PORT/NAME/USER`) |
+| `STILL_JWT_SECRET` or `STILL_JWT_SECRET_FILE` | No | Auto-generated | `>= 32`-byte HS256 JWT secret; auto-persisted to `<STILL_CLOUD_BLOB_DIR>/.jwt-secret` if omitted |
+| `STILL_ALLOW_REGISTRATION` | No | `true` | Set to `false` to disable `/v1/auth/register` |
+| `STILL_REGISTRATION_INVITE_CODE` | No | unset | Require matching `inviteCode` during registration |
+| `STILL_MAX_USER_BLOB_QUOTA_MB` | No | `4096` (`50` hosted, `72h` TTL) | Per-user wallpaper relay blob quota in MiB |
+| `STILL_CLOUD_BLOB_DIR` | No | `./still-cloud-blobs` | Blob and `.jwt-secret` storage directory |
+| `STILL_CLOUD_BIND` | No | `0.0.0.0:8080` | HTTP listener bind address |
+| `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_JWKS_URL`, `OIDC_CLIENT_ID` | No | unset | Optional: allow external OIDC alongside local password auth |
+
+## Authentication & API Endpoints
+
+- Password hashing: PBKDF2-HMAC-SHA256 (`600,000` iterations, 16-byte random salt, constant-time check on blocking worker threads).
+- Tokens: 1-hour HS256 JWT (`iss=still-cloud-local`, `aud=still-api`) + 30-day rotating 256-bit refresh tokens (stored as SHA-256 hashes; reuse revokes the entire token family).
+- Rate limiting: in-memory per-IP limiter (`15 req/min`) on `/v1/auth/*`.
+- Discovery & auth: `GET /v1/server-info`, `POST /v1/auth/register`, `POST /v1/auth/login`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`.
+- Core routes: `GET /healthz`, `GET /readyz`, `GET /v1/account`, `GET /v1/account/export`, `DELETE /v1/account?confirm=DELETE`, `GET /v1/entitlement`, `PUT/GET/DELETE /v1/devices[/{deviceId}]`, `POST /v1/sync/push`, `GET /v1/sync/pull`.
+
+## Backup & Restore
+
+```bash
+# Backup
+docker compose exec -T db pg_dump -U still -Fc still > still-backup.dump
+
+# Restore
+docker compose exec -T db pg_restore --clean --if-exists --no-owner -U still -d still < still-backup.dump
+```
+
+If relying on the auto-generated `.jwt-secret`, back up the `still_blobs` volume (or pin `STILL_JWT_SECRET` in `.env`) to keep active sessions valid across migrations.

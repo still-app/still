@@ -1,0 +1,13 @@
+{
+  "name": "Google 地球視角",
+  "description": "瀏覽 Earth View 衛星地貌精選歸檔，支援接入自訂目錄。",
+  "fields": {
+    "catalog_url": {
+      "label": "授權目錄連結"
+    },
+    "region": {
+      "label": "地區篩選"
+    }
+  },
+  "strings": {}
+}

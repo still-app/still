@@ -1,0 +1,148 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python scripts/check.py contracts
+
+  core:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: python scripts/check.py rust
+
+  cloud-postgres:
+    name: Cloud PostgreSQL integration
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: still_test
+          POSTGRES_PASSWORD: still_ci_disposable_only
+          POSTGRES_DB: still_verification
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U still_test -d still_verification"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      STILL_CLOUD_TEST_DATABASE_URL: postgres://still_test:still_ci_disposable_only@127.0.0.1:5432/still_verification
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p still-cloud -- --ignored --test-threads=1
+
+  desktop:
+    name: Flutter (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    env:
+      STILL_FLUTTER_LINUX_OVERLAY: ${{ github.workspace }}/.tools/flutter-linux-overlay
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install macOS universal Rust targets
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Prepare pinned Flutter framework
+        shell: bash
+        run: |
+          flutter precache --${{ matrix.target }}
+          python scripts/prepare_flutter_sdk.py --sdk "$FLUTTER_ROOT" --output "$RUNNER_TEMP/still-flutter-sdk"
+          echo "$RUNNER_TEMP/still-flutter-sdk/bin" >> "$GITHUB_PATH"
+          echo "FLUTTER_ROOT=$RUNNER_TEMP/still-flutter-sdk" >> "$GITHUB_ENV"
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libxrandr-dev libwayland-dev wayland-protocols
+      - name: Cache pinned Linux engine
+        if: runner.os == 'Linux'
+        id: linux-engine-cache
+        uses: actions/cache@v4
+        with:
+          path: .tools/flutter-linux-overlay
+          key: flutter-linux-${{ runner.arch }}-${{ hashFiles('dependencies/flutter-linux/*.json', 'dependencies/flutter-linux/lifecycle.patch', 'scripts/build_linux_flutter.py') }}
+      - name: Build pinned Linux engine
+        if: runner.os == 'Linux' && steps.linux-engine-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          python3 scripts/build_linux_flutter.py --sdk "$FLUTTER_ROOT" --output "$RUNNER_TEMP/still-flutter-linux" --jobs 4
+          mkdir -p "$STILL_FLUTTER_LINUX_OVERLAY"
+          cp -a "$RUNNER_TEMP/still-flutter-linux/overlay/." "$STILL_FLUTTER_LINUX_OVERLAY/"
+      - name: Verify pinned Linux engine
+        if: runner.os == 'Linux'
+        run: python3 scripts/build_linux_flutter.py --verify-overlay "$STILL_FLUTTER_LINUX_OVERLAY"
+      - name: Build system driver
+        if: runner.os != 'macOS'
+        run: |
+          cmake -S platform-drivers -B driver-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build driver-build --config Release
+      - name: Stage Windows driver
+        if: runner.os == 'Windows'
+        run: python scripts/package_drivers.py --platform windows --windows driver-build/Release/still-platform-driver.exe
+      - name: Stage Linux driver
+        if: runner.os == 'Linux'
+        run: python scripts/package_drivers.py --platform linux --linux driver-build/still-platform-driver
+      - name: Stage macOS driver
+        if: runner.os == 'macOS'
+        run: python scripts/package_drivers.py --platform macos
+      - name: Check native macOS driver startup and stable display identity
+        if: runner.os == 'macOS'
+        run: python3 platform-drivers/macos/test_driver.py
+      - name: Test Flutter semantics updates
+        shell: bash
+        run: |
+          task_sdk_lock="$RUNNER_TEMP/still-sdk-test-pubspec.lock"
+          cp "$FLUTTER_ROOT/pubspec.lock" "$task_sdk_lock"
+          trap 'cp "$task_sdk_lock" "$FLUTTER_ROOT/pubspec.lock"' EXIT
+          cd "$FLUTTER_ROOT/packages/flutter"
+          flutter test test/semantics/semantics_update_test.dart --reporter expanded
+      - run: python scripts/check.py flutter
+      - run: flutter build ${{ matrix.target }} --release
+        working-directory: apps/wallpaper-flutter
+      - name: Verify pinned Flutter framework
+        shell: bash
+        run: python scripts/prepare_flutter_sdk.py --verify "$FLUTTER_ROOT"

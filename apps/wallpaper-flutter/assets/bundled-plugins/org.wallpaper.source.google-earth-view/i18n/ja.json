@@ -1,0 +1,13 @@
+{
+  "name": "Google Earth View",
+  "description": "Earth View アーカイブやカスタム JSON カタログから衛星景観写真を取得します。",
+  "fields": {
+    "catalog_url": {
+      "label": "認可カタログ URL"
+    },
+    "region": {
+      "label": "地域フィルター"
+    }
+  },
+  "strings": {}
+}

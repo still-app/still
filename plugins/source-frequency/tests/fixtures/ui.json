@@ -1,0 +1,37 @@
+{
+  "pages": [
+    {
+      "id": "frequency_setup",
+      "title": {"en": "Source frequency", "zh": "来源出现频率"},
+      "icon": "settings",
+      "placement": "settings",
+      "body": {
+        "type": "column",
+        "children": [
+          {"type": "text", "text": {"en": "Mix your sources", "zh": "按你的喜好混排来源"}, "role": "title"},
+          {"type": "text", "text": {"en": "Higher weights show a source more often. A 4:1 balance gives about four pictures from one source for each from the other, while both have pictures available.", "zh": "权重越大，出现越多。例如 4:1 表示两边都有图片可用时，大约每四张前者搭配一张后者。"}},
+          {"type": "collection_number", "key": "weights", "context": "source_instances", "label": {"en": "Relative frequency", "zh": "相对出现频率"}},
+          {"type": "text", "text": {"en": "This affects pictures loaded next in the mixed home gallery. Displayed pictures stay in place. Downloads, source requests and wallpaper rotation are unchanged.", "zh": "仅影响首页接下来加载的图片，已显示的顺序保持不变；不影响下载、请求频率或壁纸轮换。"}, "role": "caption"},
+          {"type": "button", "label": {"en": "Save frequency", "zh": "保存出现频率"}, "intent": {"type": "save"}, "primary": true}
+        ]
+      }
+    },
+    {
+      "id": "source_frequency",
+      "title": {"en": "Source frequency", "zh": "来源出现频率"},
+      "icon": "settings",
+      "placement": "region",
+      "region": "sources",
+      "order": 200,
+      "body": {
+        "type": "column",
+        "children": [
+          {"type": "text", "text": {"en": "Higher weights show a source more often. A 4:1 balance gives about four pictures from one source for each from the other, while both have pictures available.", "zh": "权重越大，出现越多。例如 4:1 表示两边都有图片可用时，大约每四张前者搭配一张后者。"}},
+          {"type": "collection_number", "key": "weights", "context": "source_instances", "label": {"en": "Relative frequency", "zh": "相对出现频率"}},
+          {"type": "text", "text": {"en": "Only future pictures in the mixed home gallery change. Unavailable sources are skipped without duplicate pictures or extra downloads. Disabled sources keep their weights.", "zh": "仅影响首页之后加载的图片。暂时没有可用图片的来源会跳过，不重复塞图或追加下载；停用的来源保留权重。"}, "role": "caption"},
+          {"type": "button", "label": {"en": "Save frequency", "zh": "保存出现频率"}, "intent": {"type": "save"}, "primary": true}
+        ]
+      }
+    }
+  ]
+}

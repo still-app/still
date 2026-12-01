@@ -1,0 +1,14 @@
+# {{display_name}} source plugin
+
+Generated from the repository source-plugin template.
+
+Before submitting:
+
+- replace all `example.com` values;
+- document the official API, terms, attribution, caching and rate limits in `plugin.toml`;
+- replace `logo.png` with a 64×64 source mark and keep `logo = "logo.png"`;
+- add normal, empty, pagination and error fixtures under `tests/fixtures/`;
+- validate every URL and never place a secret value in a request URL or log;
+- keep instance fields, repeatable content fields and both card layouts explicit;
+- declare OAuth refresh hooks when authorization expires;
+- run `python3 scripts/check_plugins.py` and `cargo test --workspace`.

@@ -1,0 +1,13 @@
+{
+  "name": "Google Earth View",
+  "description": "صور مناظر طبيعية بالأقمار الصناعية من أرشيف Earth View وكتالوجات JSON المخصصة.",
+  "fields": {
+    "catalog_url": {
+      "label": "رابط الكتالوج المصرح به"
+    },
+    "region": {
+      "label": "تصفية المنطقة"
+    }
+  },
+  "strings": {}
+}

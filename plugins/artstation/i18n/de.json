@@ -1,0 +1,14 @@
+{
+  "name": "ArtStation",
+  "description": "Entdecke angesagte Environment Concept Art direkt ohne Einrichtung oder folge ArtStation-Künstlerportfolios über öffentliche JSON-Feeds.",
+  "fields": {
+    "artist": {
+      "label": "Künstlername oder Portfolio-URL (optional)",
+      "description": "Leer lassen für den Community-Feed oder einen Künstlernamen bzw. eine Portfolio-URL eingeben."
+    },
+    "allow_nsfw": {
+      "label": "Inhalte für Erwachsene erlauben"
+    }
+  },
+  "strings": {}
+}

@@ -1,0 +1,57 @@
+{
+  "name": "Wallhaven",
+  "description": "依分類、分級、解析度與長寬比檢索 Wallhaven 桌布庫。",
+  "fields": {
+    "query": {
+      "label": "關鍵字、標籤或 Wallhaven 搜尋連結",
+      "description": "留空以瀏覽高人氣收藏桌布，或輸入關鍵字、標籤或 wallhaven.cc 搜尋連結。"
+    },
+    "sorting": {
+      "label": "排序方式",
+      "options": {
+        "favorites": "收藏最多",
+        "toplist": "熱門榜單",
+        "date_added": "最新發佈",
+        "random": "隨機",
+        "relevance": "相關度",
+        "views": "瀏覽最多",
+        "hot": "近期熱門"
+      }
+    },
+    "categories": {
+      "label": "內容分類",
+      "options": {
+        "100": "綜合",
+        "111": "全部",
+        "010": "動漫",
+        "001": "人物"
+      }
+    },
+    "purity": {
+      "label": "分級過濾",
+      "options": {
+        "100": "安全 (SFW)",
+        "110": "安全 + 輕度",
+        "111": "全部"
+      }
+    },
+    "ratios": {
+      "label": "長寬比",
+      "description": "依桌面橫向比例篩選（預設橫向）。",
+      "options": {
+        "landscape": "橫向",
+        "16x9,16x10,21x9": "寬螢幕 (16:9 / 16:10 / 21:9)",
+        "all": "全部比例"
+      }
+    },
+    "atleast": {
+      "label": "最低解析度",
+      "description": "最低圖片尺寸，例如 1920x1080 或 3840x2160。"
+    },
+    "api_key": {
+      "label": "API 金鑰",
+      "description": "存取 NSFW 分級結果時必填；將作為安全憑證儲存。"
+    }
+  },
+  "strings": {}
+}

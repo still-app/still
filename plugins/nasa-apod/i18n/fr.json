@@ -1,0 +1,10 @@
+{
+  "name": "NASA APOD",
+  "description": "Parcourez l'archive Astronomy Picture of the Day de la NASA avec notes scientifiques et crédits.",
+  "fields": {
+    "history_days": {
+      "label": "Historique en jours"
+    }
+  },
+  "strings": {}
+}

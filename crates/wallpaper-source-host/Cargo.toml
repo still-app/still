@@ -1,0 +1,27 @@
+[package]
+name = "wallpaper-source-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+hex.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+url.workspace = true
+uuid.workspace = true
+wallpaper-core = { path = "../wallpaper-core" }
+wallpaper-plugin-sdk = { path = "../wallpaper-plugin-sdk" }
+
+[dev-dependencies]
+tempfile.workspace = true
+wallpaper-plugin-bing = { path = "../../plugins/bing" }
+wallpaper-plugin-reddit = { path = "../../plugins/reddit" }
+wallpaper-plugin-unsplash = { path = "../../plugins/unsplash" }

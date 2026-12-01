@@ -1,0 +1,38 @@
+---
+title: Displays & Image Fit
+description: Still Image Fit composition modes, hardware display identification, disconnected monitor retention, and lock screen boundaries.
+---
+
+## Image Fit (`Still Image Fit`)
+
+Image composition is handled offline by the bundled **Still Image Fit** Wasm plugin (`org.wallpaper.processor.image-fit`), which can be toggled or replaced in **Plugins**. The core executes bounded crop, scale, blur, and overlay primitives (up to 4 layers, 32 megapixels).
+
+| Mode | Behavior |
+| --- | --- |
+| **Blur backdrop** *(default)* | Renders the uncropped foreground centered over a blurred backdrop of the same image at native display resolution |
+| **Fill** | Scales proportionally to cover the screen, cropping overflow |
+| **Fit** | Fits the full image inside the display without cropping |
+| **Stretch** | Stretches to match display dimensions |
+| **Original** | Displays at 1:1 native pixel dimensions |
+
+- Original images and source metadata are never modified.
+- Applied desktop renders are written to `library/processed/` (persistent derived storage for OS wallpaper references and Undo). Previews are capped at `1600 px` on the longest edge and stored in disposable thumbnail cache.
+
+## Display Identity & Multi-Monitor Behavior
+
+Displays are labeled with index numbers and names in the UI, but all preferences persist against stable OS hardware IDs:
+
+- **Windows:** Active monitor `IDesktopWallpaper` device path (disconnected ghost monitors are excluded).
+- **Linux:** XRandR or Wayland `xdg-output` connector name (e.g., `DP-1`, `HDMI-A-1`, `eDP-1`); resolved to Plasma screens on KDE, or daemon output IDs directly on `awww`/`swww`.
+- **macOS:** AppKit display identifier and backing scale.
+
+Behavior:
+- **Default image fit by display** in **Displays** binds per hardware ID; rearranging monitors does not swap preferences.
+- Temporarily unplugged monitors keep their bindings, fit defaults, and rotation rules, appearing as **Disconnected display** in summaries.
+- **All displays** renders each connected monitor at its own pixel dimensions. If the active platform driver reports no per-display capability, Still uses all-displays mode.
+
+## Lock Screen Support
+
+Lock screen controls appear only when the active OS session exposes a supported interface:
+- **Linux:** Enabled when the corresponding GNOME/Cinnamon/MATE GSettings schema, Plasma tool, or XDG Wallpaper Portal is available.
+- **Windows & macOS:** Hidden, as neither OS provides a public, non-privileged user-level lock-screen wallpaper API.

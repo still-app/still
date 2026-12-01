@@ -1,0 +1,24 @@
+id = "org.wallpaper.source.google-earth-view"
+name = "Google Earth View"
+description = "Satellite landscape photography from the Earth View archive and custom JSON catalogs."
+version = "0.3.2"
+api_version = "1.4.0"
+config_schema_version = 1
+status = "compatibility"
+source_homepage = "https://chromewebstore.google.com/detail/earth-view-from-google-ea/bhloflhklmhfpedakmangadcdofhnnoh"
+update_channel = "catalog"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "Archived community catalog by default or a user-supplied authorized schema-v1 HTTPS catalog"
+attribution = "Catalog must include attribution, source page and location"
+cache = "Former gallery has no stable public API; do not scrape it"
+
+[i18n.en]
+name = "Google Earth View"
+description = "Satellite landscape photography from the Earth View archive and custom JSON catalogs."
+
+[i18n.zh]
+name = "Google 地球视角"
+description = "浏览 Earth View 卫星地貌精选归档，支持接入自定义目录。"

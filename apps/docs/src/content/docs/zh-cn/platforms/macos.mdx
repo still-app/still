@@ -1,0 +1,23 @@
+---
+title: macOS
+description: macOS 12.0+ 通用应用、AppKit 逐屏精确快照与 LaunchAgent 开机启动。
+---
+
+支持 macOS 12.0（Monterey）及以上版本，官方发布为 Apple Silicon（`arm64`）与 Intel（`x86_64`）双架构通用应用包。
+
+## 原生平台驱动
+
+- **壁纸设置**：采用系统 JXA / AppKit（`NSWorkspace`）执行资源，不要求安装 Swift 工具链，也不增加常驻壁纸进程。
+- **逐屏精确快照**：保存公开 AppKit scaling、clipping 及安全归档的 `NSColor`（保留缺失键），支持逐屏精确撤销。
+- **桌面小组件**：通过 AppKit `NSWindow` 浮层渲染。
+- **锁屏限制**：不提供无授权的系统锁屏壁纸修改。
+
+## 存储与启动
+
+- 默认便携模式下，`StillData/` 位于 `Still.app` 同级旁边，替换新版 `.app` 不会覆盖数据。
+- 若将 `Still.app` 放在 `/Applications` 并希望分离数据目录，可通过 `STILL_DATA_DIR` 或 `--portable-root` 指定。
+- 开机启动通过当前用户 `LaunchAgent` 登记，固定应用路径、`--portable-root` 与 `--background`。
+- 本地 ad-hoc 签名构建若被 Gatekeeper 拦截，可右键 `Still.app` → 打开，或运行：
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/Still.app
+  ```

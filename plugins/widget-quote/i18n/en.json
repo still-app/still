@@ -1,0 +1,42 @@
+{
+  "name": "Daily Quote Widget",
+  "description": "Read picture stories, subscribed text sources, imported collections or curated and custom quotes.",
+  "fields": {
+    "collection": {
+      "label": "Content collection",
+      "description": "Choose picture stories, subscriptions, imported files, bundled quotes or your own lines.",
+      "options": {
+        "curated": "Curated public domain",
+        "custom": "Custom quotes only",
+        "both": "Curated and custom",
+        "story": "Picture story",
+        "feed": "Subscribed sources",
+        "imported": "Imported collections",
+        "all": "All available content"
+      }
+    },
+    "custom_quotes": {
+      "label": "Custom quotes",
+      "description": "One quote per line: Quote — Author | Source"
+    },
+    "cadence": {
+      "label": "Refresh cadence",
+      "description": "How often the displayed content changes automatically.",
+      "options": {
+        "manual": "Manual only",
+        "hourly": "Hourly",
+        "daily": "Daily",
+        "custom_minutes": "Custom minutes"
+      }
+    },
+    "interval_minutes": {
+      "label": "Interval (minutes)",
+      "description": "Refresh interval in minutes (1 to 1440)."
+    },
+    "show_attribution": {
+      "label": "Show attribution",
+      "description": "Display the author and source when available."
+    }
+  },
+  "strings": {}
+}

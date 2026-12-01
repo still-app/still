@@ -1,0 +1,347 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../l10n/l10n.dart';
+import '../../../theme/still_design_system.dart';
+import '../../../widgets/pages/page_components.dart';
+import '../../../widgets/still_glass_switch.dart';
+import '../controller.dart';
+import '../models.dart';
+import 'byos_storage_section.dart';
+import 'lan_peers_section.dart';
+import 'transfer_status_section.dart';
+
+class WallpaperSyncPanel extends StatelessWidget {
+  const WallpaperSyncPanel({super.key, required this.controller});
+
+  final WallpaperSyncController controller;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
+    final l10n = context.l10n;
+    final colorScheme = Theme.of(context).colorScheme;
+    if (!controller.pluginEnabled) {
+      return TonalSection(
+        key: const ValueKey('wallpaper-sync-disabled'),
+        child: ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.sync_disabled_outlined),
+          title: Text(l10n.wallpaperSyncDisabledTitle),
+          subtitle: Text(
+            l10n.wallpaperSyncDisabledSubtitle,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+        ),
+      );
+    }
+
+    final favoriteCount = controller.currentAssets
+        .where((asset) => asset.favorite)
+        .length;
+    final currentDesktop = controller.currentDesktop;
+
+    return Column(
+      key: const ValueKey('wallpaper-sync-panel'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildTransportSwitches(context),
+        const SizedBox(height: 12),
+        ByosStorageSection(controller: controller),
+        const SizedBox(height: 12),
+        LanPeersSection(controller: controller),
+        const SizedBox(height: 12),
+        _buildTargetSelector(context),
+        const SizedBox(height: 12),
+        _buildActionCards(context, currentDesktop?.title, favoriteCount),
+        if (controller.pausedForWifi) ...[
+          const SizedBox(height: 8),
+          Text(
+            l10n.downloadWaitingForWifi,
+            key: const ValueKey('wallpaper-sync-wifi-paused'),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+        ],
+        if (controller.lastError != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            controller.lastError == 'lan_connection_setup_failed'
+                ? l10n.wallpaperSyncV2ConnectionFailed
+                : controller.lastError!,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: colorScheme.error),
+          ),
+        ],
+        const SizedBox(height: 12),
+        SyncTransferStatusSection(controller: controller),
+      ],
+    );
+  }
+
+  Widget _buildTransportSwitches(BuildContext context) {
+    final l10n = context.l10n;
+    final lanSubtitle = controller.lanEnabled
+        ? controller.lanServerRunning
+              ? l10n.wallpaperSyncLanListening(controller.lanPort ?? 0)
+              : l10n.wallpaperSyncLanStarting
+        : l10n.wallpaperSyncLanHint;
+    final cloudSubtitle = controller.cloudSignedIn
+        ? l10n.wallpaperSyncCloudSignedInHint
+        : l10n.wallpaperSyncCloudSignedOutHint;
+    return TonalSection(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l10n.wallpaperSyncTransportsTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          StillGlassSwitchListTile(
+            key: const ValueKey('wallpaper-sync-lan-switch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.lan_outlined),
+            title: Text(l10n.wallpaperSyncLanTitle),
+            subtitle: Text(lanSubtitle),
+            value: controller.lanEnabled,
+            onChanged: controller.setLanEnabled,
+          ),
+          StillGlassSwitchListTile(
+            key: const ValueKey('wallpaper-sync-cloud-switch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.cloud_sync_outlined),
+            title: Text(l10n.wallpaperSyncCloudTitle),
+            subtitle: Text(cloudSubtitle),
+            value: controller.cloudEnabled,
+            onChanged: controller.cloudSignedIn
+                ? controller.setCloudEnabled
+                : null,
+          ),
+          StillGlassSwitchListTile(
+            key: const ValueKey('wallpaper-sync-receive-switch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.download_outlined),
+            title: Text(l10n.wallpaperSyncReceiveTitle),
+            subtitle: Text(l10n.wallpaperSyncReceiveSubtitle),
+            value: controller.receiveEnabled,
+            onChanged: controller.setReceiveEnabled,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTargetSelector(BuildContext context) {
+    final l10n = context.l10n;
+    final authorizedDevices = <({String id, String label})>[
+      for (final p in controller.lanPeers.where((p) => p.paired))
+        (
+          id: p.deviceId,
+          label: '${p.name} (${l10n.wallpaperSyncTransportLan})',
+        ),
+      for (final d in controller.cloudDevices)
+        if (d.id != controller.deviceId)
+          (id: d.id, label: '${d.name} (${l10n.wallpaperSyncTransportCloud})'),
+    ];
+    return TonalSection(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l10n.wallpaperSyncTargetsTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<WallpaperSyncTargetMode>(
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(
+                value: WallpaperSyncTargetMode.allAuthorized,
+                label: Text(
+                  l10n.wallpaperSyncTargetAll,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: WallpaperSyncTargetMode.selectedDevices,
+                label: Text(
+                  l10n.wallpaperSyncTargetSelected,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              ButtonSegment(
+                value: WallpaperSyncTargetMode.deviceGroups,
+                label: Text(
+                  l10n.wallpaperSyncTargetGroups,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            selected: {controller.targetMode},
+            onSelectionChanged: (values) =>
+                controller.setTargetMode(values.first),
+          ),
+          if (controller.targetMode ==
+              WallpaperSyncTargetMode.selectedDevices) ...[
+            const SizedBox(height: 10),
+            if (authorizedDevices.isEmpty)
+              Text(
+                l10n.noSyncDevices,
+                key: const ValueKey('wallpaper-sync-empty-targets'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final device in authorizedDevices)
+                    FilterChip(
+                      avatar: const SizedBox.square(dimension: 20),
+                      avatarBorder: const StillSelectionMarkBorder(),
+                      label: Text(device.label),
+                      selected: controller.selectedDeviceIds.contains(
+                        device.id,
+                      ),
+                      onSelected: (selected) {
+                        final next = Set<String>.of(
+                          controller.selectedDeviceIds,
+                        );
+                        selected ? next.add(device.id) : next.remove(device.id);
+                        controller.setSelectedDeviceIds(next);
+                      },
+                    ),
+                ],
+              ),
+          ],
+          if (controller.targetMode ==
+              WallpaperSyncTargetMode.deviceGroups) ...[
+            const SizedBox(height: 10),
+            if (controller.groups.isEmpty)
+              Text(
+                l10n.noSyncDevices,
+                key: const ValueKey('wallpaper-sync-empty-groups'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final group in controller.groups)
+                    FilterChip(
+                      avatar: const SizedBox.square(dimension: 20),
+                      avatarBorder: const StillSelectionMarkBorder(),
+                      label: Text('${group.name} (${group.deviceIds.length})'),
+                      selected: controller.selectedGroupIds.contains(group.id),
+                      onSelected: (selected) {
+                        final next = Set<String>.of(
+                          controller.selectedGroupIds,
+                        );
+                        selected ? next.add(group.id) : next.remove(group.id);
+                        controller.setSelectedGroupIds(next);
+                      },
+                    ),
+                ],
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActionCards(
+    BuildContext context,
+    String? currentTitle,
+    int favoriteCount,
+  ) {
+    final l10n = context.l10n;
+    final canSend =
+        controller.lanEnabled ||
+        (controller.cloudEnabled && controller.cloudSignedIn);
+    final liveCard = TonalSection(
+      key: const ValueKey('sync-live-wallpaper-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.wallpaperSyncLiveCardTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            currentTitle ?? l10n.wallpaperSyncNoDesktopWallpaper,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const ValueKey('send-live-wallpaper-button'),
+            onPressed: canSend && currentTitle != null
+                ? controller.sendCurrentWallpaper
+                : null,
+            icon: const Icon(Icons.wallpaper),
+            label: Text(l10n.wallpaperSyncSendCurrent),
+          ),
+        ],
+      ),
+    );
+    final favoritesCard = TonalSection(
+      key: const ValueKey('sync-copy-favorites-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.wallpaperSyncCopyFavoritesTitle,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(l10n.wallpaperSyncCopyFavoritesSummary(favoriteCount)),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const ValueKey('copy-favorites-button'),
+            onPressed: canSend && favoriteCount > 0
+                ? () => controller.copyFavoritesToTargets(
+                    controller.currentAssets
+                        .where((a) => a.favorite)
+                        .toList(growable: false),
+                  )
+                : null,
+            icon: const Icon(Icons.favorite_outline),
+            label: Text(l10n.wallpaperSyncCopyFavoritesTitle),
+          ),
+        ],
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 520) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [liveCard, const SizedBox(height: 12), favoritesCard],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: liveCard),
+            const SizedBox(width: 12),
+            Expanded(child: favoritesCard),
+          ],
+        );
+      },
+    );
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "Widget de historia de imagen",
+  "description": "Widget de escritorio que muestra el título, historia, traducción y crédito del fondo actual.",
+  "fields": {
+    "show_title": {
+      "label": "Mostrar título",
+      "description": "Muestra el título del fondo como encabezado."
+    },
+    "show_story": {
+      "label": "Mostrar historia",
+      "description": "Muestra la descripción o historia de la imagen."
+    },
+    "prefer_translation": {
+      "label": "Preferir traducción",
+      "description": "Muestra el texto traducido cuando esté disponible."
+    },
+    "show_original_with_translation": {
+      "label": "Mostrar original con traducción",
+      "description": "Incluye el texto original debajo de la traducción."
+    },
+    "show_credit": {
+      "label": "Mostrar créditos",
+      "description": "Muestra el autor y la atribución de la fuente."
+    },
+    "max_story_lines": {
+      "label": "Líneas máximas",
+      "description": "Número máximo de líneas visibles (1 a 24)."
+    }
+  },
+  "strings": {}
+}

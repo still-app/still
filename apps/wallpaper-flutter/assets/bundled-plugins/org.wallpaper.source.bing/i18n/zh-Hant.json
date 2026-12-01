@@ -1,0 +1,18 @@
+{
+  "name": "Bing 每日桌布",
+  "description": "取得 Bing 每日精選攝影，附帶地區故事與超高畫質版本。",
+  "fields": {
+    "market": {
+      "label": "地區市場",
+      "description": "Bing 地區代碼，例如 zh-TW 或 en-US"
+    },
+    "quality": {
+      "label": "畫質",
+      "options": {
+        "uhd": "UHD 超高畫質",
+        "1920x1080": "1920 × 1080"
+      }
+    }
+  },
+  "strings": {}
+}

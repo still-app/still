@@ -1,0 +1,23 @@
+id = "org.wallpaper.widget.widget-story"
+kind = "widget"
+name = "Picture Story Widget"
+description = "Desktop widget showing the title, story, translation, and credit for your current wallpaper."
+version = "0.1.0"
+api_version = "1.12.0"
+config_schema_version = 1
+status = "stable"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "Pure Wasm widget with no network, filesystem, or process access; reads only host-supplied wallpaper metadata"
+attribution = "Preserves the wallpaper author, credit, and source name supplied by the host without fabricating stories"
+cache = "Stateless content rendering; the host caches rendered block output by content hash"
+
+[i18n.en]
+name = "Picture Story Widget"
+description = "Desktop widget showing the title, story, translation, and credit for your current wallpaper."
+
+[i18n.zh]
+name = "壁纸故事小组件"
+description = "在桌面呈现当前壁纸的标题、背景故事、译文与作者署名。"

@@ -1,0 +1,10 @@
+{
+  "name": "NASA APOD",
+  "description": "과학 해설과 출처 표기가 포함된 NASA 오늘의 천체 사진 아카이브를 탐색합니다.",
+  "fields": {
+    "history_days": {
+      "label": "조회 일수"
+    }
+  },
+  "strings": {}
+}

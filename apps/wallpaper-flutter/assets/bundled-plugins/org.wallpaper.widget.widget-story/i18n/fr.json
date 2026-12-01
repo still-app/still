@@ -1,0 +1,31 @@
+{
+  "name": "Widget Histoire d'image",
+  "description": "Widget de bureau affichant le titre, le récit, la traduction et le crédit du fond d'écran actif.",
+  "fields": {
+    "show_title": {
+      "label": "Afficher le titre",
+      "description": "Afficher le titre du fond d'écran en en-tête."
+    },
+    "show_story": {
+      "label": "Afficher l'histoire",
+      "description": "Afficher la description ou l'histoire du fond d'écran."
+    },
+    "prefer_translation": {
+      "label": "Préférer la traduction",
+      "description": "Afficher la traduction lorsqu'elle est disponible."
+    },
+    "show_original_with_translation": {
+      "label": "Afficher l'original avec la traduction",
+      "description": "Inclure le texte original sous la traduction."
+    },
+    "show_credit": {
+      "label": "Afficher les crédits",
+      "description": "Afficher l'auteur et l'attribution de la source."
+    },
+    "max_story_lines": {
+      "label": "Lignes maximales",
+      "description": "Nombre maximal de lignes visibles (1 à 24)."
+    }
+  },
+  "strings": {}
+}

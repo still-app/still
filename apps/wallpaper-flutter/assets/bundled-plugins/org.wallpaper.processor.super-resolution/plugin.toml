@@ -1,0 +1,26 @@
+id = "org.wallpaper.processor.super-resolution"
+kind = "image_processor"
+name = "Still Super Resolution"
+description = "CPU spatial enhancement with optional Real-ESRGAN NCNN neural restoration or an explicitly selected image API; generative outpainting requires a compatible inpainting service."
+version = "0.2.1"
+api_version = "1.6.0"
+config_schema_version = 1
+status = "experimental"
+builtin = false
+module = "plugin.wasm"
+module_sha256 = "d14085a4868d193916d180be5e9d706b5e09a389b9e6453be0e6d0c251a0be22"
+logo = "logo.png"
+logo_sha256 = "6cf5ca8d8387807eb8972af806c5f9586bf58cfb8191aa64c5e03bf338adabca"
+
+[compliance]
+access = "CPU spatial algorithms work offline on x86_64 and aarch64; optional local neural runtimes (NCNN Vulkan or extensible StillData/runtimes/ Desktop GPU / Apple Silicon / CPU runtimes) or an explicitly selected image API service."
+attribution = "Preserve source image, author and attribution; optional Real-ESRGAN runtime and models retain their upstream licenses"
+cache = "Derived images use the resolved cache directory, runtime/model resources use the resolved data directory; originals remain unchanged"
+
+[i18n.en]
+name = "Still Super Resolution"
+description = "CPU spatial enhancement, optional NCNN neural restoration, and opt-in API generative outpainting."
+
+[i18n.zh]
+name = "画质增强"
+description = "CPU 空间算法增强，可选 NCNN 神经模型；生成式扩图需要主动配置支持的图像 API。"

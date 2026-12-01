@@ -1,0 +1,8 @@
+{
+  "framework_revision": "ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+  "engine_revision": "4d35714800b9266b6693a58e1225ecd7e9e45ed7",
+  "engine_content_hash": "51379e6df48ea8ee7205623b90fe66491cad8df3",
+  "depot_tools_revision": "580b4ff3f5cd0dcaa2eacda28cefe0f45320e8f7",
+  "gn_arguments": ["--runtime-mode", "release", "--no-lto", "--no-stripped"],
+  "ninja_targets": ["flutter_linux_gtk", "publish_headers_linux"]
+}

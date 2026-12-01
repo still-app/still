@@ -1,0 +1,18 @@
+{
+  "name": "必应每日壁纸",
+  "description": "获取必应每日精选摄影，附带地区故事与超清画质版本。",
+  "fields": {
+    "market": {
+      "label": "地区市场",
+      "description": "必应地区代码，例如 zh-CN 或 en-US"
+    },
+    "quality": {
+      "label": "画质",
+      "options": {
+        "uhd": "UHD 超清",
+        "1920x1080": "1920 × 1080"
+      }
+    }
+  },
+  "strings": {}
+}

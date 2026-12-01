@@ -1,0 +1,25 @@
+id = "org.wallpaper.source.artstation"
+name = "ArtStation"
+description = "Browse trending Environment Concept Art out of the box, or follow any ArtStation artist portfolio via public JSON feeds."
+version = "0.3.2"
+api_version = "1.4.0"
+config_schema_version = 2
+status = "stable"
+source_homepage = "https://www.artstation.com/"
+terms = "https://www.artstation.com/tos"
+update_channel = "catalog"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "Zero-config public Environment Concept Art trending channel and artist projects.json feeds; no profile-page scraping"
+attribution = "Preserve artist and project permalink from the feed"
+cache = "Artwork rights remain with the artist"
+
+[i18n.en]
+name = "ArtStation"
+description = "Browse trending Environment Concept Art out of the box, or follow any ArtStation artist portfolio via public JSON feeds."
+
+[i18n.zh]
+name = "ArtStation"
+description = "开箱即用浏览热门场景概念艺术趋势，也可通过公开作品集动态追踪任意画师作品。"

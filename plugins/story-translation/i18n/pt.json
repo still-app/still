@@ -1,0 +1,23 @@
+{
+  "name": "Tradução de histórias",
+  "description": "Traduza histórias dos papéis de parede usando um modelo local ou API compatível com OpenAI.",
+  "fields": {
+    "execution": {
+      "label": "Local de execução",
+      "options": {
+        "local_service": "Este computador · serviço de modelo local",
+        "api": "API · serviço LAN ou remoto"
+      }
+    },
+    "endpoint": {
+      "label": "URL base compatível com OpenAI"
+    },
+    "model": {
+      "label": "Identificador do modelo"
+    },
+    "api_key": {
+      "label": "Chave de API (opcional)"
+    }
+  },
+  "strings": {}
+}

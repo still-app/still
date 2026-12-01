@@ -1,0 +1,63 @@
+---
+title: Plugin Development
+description: Four-file package layout, SourcePlugin and ImageProcessor traits, declarative native UI (API 1.8–1.11), config migration, and channel packaging.
+---
+
+## Package Layout & Scripts
+
+Workspace plugins live under `plugins/<kebab-name>/` and are auto-discovered via `plugins/*` in root `Cargo.toml` (never add plugins to main app dependencies):
+
+```text
+plugins/<name>/
+├── Cargo.toml        # Independent SemVer version
+├── plugin.toml       # Manifest, compliance, API version, file digests
+├── logo.png          # 64×64 PNG, <= 256 KiB
+├── README.md         # Plugin configuration and limits
+├── src/lib.rs        # Plugin / SourcePlugin implementation
+└── tests/fixtures/   # Offline test fixtures (no live network in unit tests)
+```
+
+Tooling scripts:
+
+```bash
+# Scaffold a new source plugin
+python scripts/new_source_plugin.py my-source
+
+# Bump SemVer across Cargo.toml and plugin.toml
+python scripts/bump_plugin.py my-source 0.2.0
+
+# Validate all plugins against SDK API version
+python scripts/check_plugins.py
+
+# Compile wasm32-unknown-unknown and generate package + catalog.json
+python scripts/package_plugins.py my-source
+
+# Attach corresponding source archive & notices before publishing a public channel
+python scripts/package_channel.py
+```
+
+## Source Plugin Contract
+
+Export your implementation with `export_source_plugin!`:
+
+- **Capabilities:** `SourceCapabilities` (`list`, `search`, `random`, `resolve`, `local_folders`) must match implemented trait methods.
+- **Schemas & layout:** `config_schema()` defines instance fields; `content_schema()` defines per-stream fields (defaults to non-sensitive instance fields). `config_ui_schema()` and `content_ui_schema()` must list every key in `ConfigSchema.fields` exactly once (`CardFieldWidth::Full`, `Half`, or `Third`).
+- **Credentials & OAuth refresh:** Mark secret fields `sensitive: true` with `ConfigFieldKind::SecretReference`. Implement `setup_guide()` for localized credential instructions and alternative `credential_groups`; implement `authorization()`, `build_authorization_refresh_request()`, and `parse_authorization_refresh_response()` for silent host-managed token refresh.
+- **Migrations:** Increment `ConfigSchema.version` on breaking schema changes and implement pure `migrate_config`; failures roll back both the package and stored configs.
+- **Offline fixture tests:** Cover normal items (ID, detail URL, author, attribution, renditions), empty pages, cursors, non-2xx/malformed responses, provider edge cases, and host scope restrictions.
+
+## Image Processor Plugins (API 1.4 / 1.6)
+
+- Declare `kind = "image_processor"` in `plugin.toml` with ID `org.wallpaper.processor.*`.
+- **Geometric composition (API 1.4):** `plan_image` returns `ImageRenderPlan` (max 4 layers, 32 MP, bounded blur); the host executes pixel composition without exposing paths or buffers to Wasm.
+- **On-demand inference (API 1.6):** Declare execution modes, model catalogs, and OS/arch-pinned HTTPS runtime archives with SHA-256 via `ImageProcessorDescription.enhancement`. See `plugins/super-resolution`.
+
+## Declarative Native UI (API 1.8 – 1.12)
+
+Plugins can declare native Flutter UI via `UiExtension` without HTML, CSS, or JavaScript:
+
+- **API 1.8:** `settings`, `navigation`, and `tab` pages built from text, whitelisted icons, schema fields, toggles, buttons, HTTPS links, layout groups, and `visible_when`/`enabled_when`/`required_when` predicates (sensitive fields allow configured-only checks).
+- **API 1.9:** Named regions (`placement: "region"`, `order` `0–1000`) targeting `settings`, `sources`, `displays`, or `history` (API 1.12 adds `account_sync` and `widgets`).
+- **API 1.10:** Bounded `number_map` schema field paired with `{"type":"collection_number","key":"weights","context":"source_instances"}` (see `plugins/source-frequency`).
+- **API 1.11:** Multi-source membership array `source_instance_ids` on content policy candidates.
+- **UI actions:** Buttons trigger save, validate, or pure `RunUiAction` returning bounded config patches validated against field permissions, package fingerprint, and revision before atomic commit. See `plugins/wallpaper-notes` and `plugins/wallpaper-sync`.

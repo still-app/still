@@ -1,0 +1,33 @@
+---
+title: 画质增强
+description: Still Super Resolution 插件的四种执行路径、模型下载与本地导入、硬件发现边界及资源控制。
+---
+
+**画质增强（`org.wallpaper.processor.super-resolution`）** 是可选图像处理插件（API 1.6）。默认不随应用打包模型与神经推理运行时；首次安装保持停用，须在 **插件 → 画质增强** 中配置并运行真实兼容性测试通过后启用。
+
+启用后，其增强模式会出现在图库详情卡适配选项、**每屏默认画面适配** 与 **自动壁纸** 规则中。
+
+## 执行路径与硬件边界
+
+插件启动时会发现本机 CPU、桌面 GPU（NVIDIA / AMD / Intel，通过 Vulkan / DirectML）与 Apple Silicon（Metal / CoreML）设备。在 `Auto` 模式下，优先使用已验证的高能力便携运行时（`GPU → CPU`），不可用时回退至内置多核 CPU 空间引擎。
+
+| 路径 | 平台范围 | 需额外下载 | 说明 |
+| --- | --- | --- | --- |
+| **CPU 空间算法**（默认） | Windows / Linux / macOS（x64 & ARM64） | 否 | 纯 Rust 多核边缘自适应缩放与锐化（空间 / 插画 / 纹理保留），无模型与神经生成 |
+| **便携神经运行时** | `StillData/runtimes/*` | 可选 | 可扩展即插即用运行时接口，面向 NCNN、ONNX Runtime（DirectML / CUDA / CPU）、OpenVINO 与 Apple CoreML，失败自动回退 |
+| **Real-ESRGAN NCNN（Vulkan）** | Windows x64 / Linux x64 / macOS（Intel 及 Rosetta 2） | 约 45–52 MB | 按需下载校验锁定的 Real-ESRGAN 20220424 运行包与 x4 照片/插画模型，需可用 Vulkan GPU 与驱动 |
+| **本地导入 NCNN 模型** | 同上 | 需先准备 NCNN 运行时 | 导入配对的 Real-ESRGAN x4 文本 `.param` 与 `.bin`（不支持 ONNX / PTH / Safetensors） |
+| **AUTOMATIC1111 API** | 任意平台 | 否 | 连接显式配置的本地、局域网（允许 HTTP）或公网 HTTPS 服务，支持远程超分与真实掩码扩图 |
+
+## 功能边界
+
+- **无本地假扩图**：本地 CPU 算法与 NCNN 模型不提供生成式扩图。**增强并生成式扩图** 仅在 API 路径下显式启用且服务端选中声明为 inpainting 的模型时开放，使用 `/sdapi/v1/img2img` 与真实缺失区域掩码。
+- **无静默云端回退**：本地推理或设备探测失败直接报错，不会自动上传图片到远程服务。
+- **自动跳过高分原图**：分辨率已满足目标显示器的原图会自动跳过神经放大。
+- **神经混合强度**：神经路径默认混合 `25%` 神经输出与 `75%` 原图采样，可在配置中调整；设为 `0` 时完全跳过神经放大。
+
+## 资源管理与缓存
+
+- **目录位置**：模型位于解析后数据目录的 `models/<plugin-id>`，原生运行时位于 `runtimes/<plugin-id>/<archive-sha256>`，派生输出缓存位于缓存目录的 `enhanced/<plugin-id>`。
+- **完整性与边界**：下载与执行前均按 SHA-256 校验，通过 `argv` 直接调用无 shell，分块处理；输入/输出上限 `3200 万像素`、单边 `16384 px`，单次最高 `4×` 放大。
+- **进程生命周期**：单工作队列、限制 OpenMP 线程并在 Windows 下使用低于普通优先级；任务结束、取消或停用插件时子进程立即退出并释放全部显存与内存。

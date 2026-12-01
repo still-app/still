@@ -1,0 +1,45 @@
+---
+title: 跨设备壁纸同步
+description: 通过可选插件 org.wallpaper.utility.wallpaper-sync 在多台设备间经局域网或 Still Cloud 中继同步桌面壁纸。
+---
+
+默认账户同步不上传任何壁纸图片字节。如需同步实际桌面壁纸，须在 **插件** 页显式安装并启用 **跨设备壁纸同步（`org.wallpaper.utility.wallpaper-sync`）**，并在 **账户与同步** 中启用至少一种传输通道。
+
+该插件本身运行在零权限 Wasm 沙箱中，仅声明配置 schema 与原生界面；所有节点发现、加密、认证与图片传输均由 Still 宿主完成。
+
+## 两种传输通道
+
+### 1. 局域网直连（LAN，零云端依赖）
+
+- 适用于同一 Wi-Fi、有线局域网或 Tailscale / WireGuard 组网设备，不依赖账户或公网服务器。
+- 使用本地 IPv4 发现或显式 `host:port`，通过接收端显式批准配对建立 **TLS 1.3 双向设备证书**、绑定目标的一次性邀请与精确证书 pin（防匿名、重放与离线枚举）。
+- 已配对节点凭据保存在 `StillData/permissions/wallpaper-sync-peers.json`，默认不进入未加密备份。
+
+### 2. 同账号 Still Cloud 中继
+
+- 复用现有 Still Cloud 会话与已注册的 `deviceId`（`X-Still-Device-Id`），不另存令牌。
+- 支持的服务端端点：
+  - `HEAD /v1/wallpaper-sync/blobs/{sha256}` — 按内容哈希去重探测
+  - `PUT /v1/wallpaper-sync/blobs/{sha256}` — 上传原图（单图上限 `25 MiB`，支持 `image/jpeg`、`image/png`、`image/webp`；托管配额默认 `50 MB` / `72` 小时过期，自托管默认 `4096 MiB`）
+  - `GET /v1/wallpaper-sync/blobs/{sha256}` — 认证下载
+  - `POST / GET /v1/wallpaper-sync/events`、`POST /v1/wallpaper-sync/events/{eventId}/ack` — 定向事件与回执
+  - `GET / PUT / DELETE /v1/wallpaper-sync/groups[/{groupId}]` — 设备分组管理
+
+## 接收端行为
+
+- 接收端按 `SHA-256` 校验并核对图片头，本机已有同哈希文件时直接复用而不重复下载。
+- 剔除发送端本地文件路径，按接收端本机显示器与默认画面适配模式通过 `WallpaperExecutionKind.remoteSync` 应用，不会二次广播回环。
+- 停用插件会立即停止局域网监听、发现与云端轮询，已配对节点、分组与本地已同步图片均保留。
+
+## 配置参数
+
+| 配置键 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `device_alias` | 文本 | 空 | 本机显示别名（最长 80 字符） |
+| `lan_enabled` | 开关 | `false` | 启用局域网点对点壁纸同步 |
+| `lan_port` | 数值 | `0` | 局域网监听端口（`0` 自动选择，或 `1024–65535`） |
+| `cloud_enabled` | 开关 | `false` | 启用 Still Cloud 跨网络中继 |
+| `auto_send_desktop` | 开关 | `true` | 本机应用桌面壁纸时自动发送 |
+| `auto_receive_desktop` | 开关 | `true` | 自动应用收到的远端桌面壁纸 |
+| `respect_manual_override` | 开关 | `true` | 本机手动选图后阻止后台同步立即覆盖 |
+| `target_mode` | 选择 | `all_authorized` | 推送范围：`all_authorized`、`selected_devices` 或 `device_groups` |

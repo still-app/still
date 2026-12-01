@@ -1,0 +1,57 @@
+{
+  "name": "Wallhaven",
+  "description": "Busca fondos de Wallhaven con filtros de categoría, pureza, resolución y relación de aspecto.",
+  "fields": {
+    "query": {
+      "label": "Palabras clave, etiquetas o URL de búsqueda de Wallhaven",
+      "description": "Déjalo vacío para ver favoritos populares o introduce palabras clave o una URL de wallhaven.cc."
+    },
+    "sorting": {
+      "label": "Ordenación",
+      "options": {
+        "favorites": "Favoritos",
+        "toplist": "Destacados",
+        "date_added": "Más recientes",
+        "random": "Aleatorio",
+        "relevance": "Relevancia",
+        "views": "Vistas",
+        "hot": "Tendencia"
+      }
+    },
+    "categories": {
+      "label": "Categorías",
+      "options": {
+        "100": "General",
+        "111": "Todas",
+        "010": "Anime",
+        "001": "Personas"
+      }
+    },
+    "purity": {
+      "label": "Pureza",
+      "options": {
+        "100": "Seguro",
+        "110": "Seguro + Moderado",
+        "111": "Todo"
+      }
+    },
+    "ratios": {
+      "label": "Relación de aspecto",
+      "description": "Filtra la orientación de escritorio (horizontal por defecto).",
+      "options": {
+        "landscape": "Horizontal",
+        "16x9,16x10,21x9": "Panorámica",
+        "all": "Todas"
+      }
+    },
+    "atleast": {
+      "label": "Resolución mínima",
+      "description": "Dimensiones mínimas de la imagen, p. ej. 1920x1080."
+    },
+    "api_key": {
+      "label": "Clave API",
+      "description": "Necesaria para resultados NSFW; se guarda de forma segura como secreto."
+    }
+  },
+  "strings": {}
+}

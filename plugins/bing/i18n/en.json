@@ -1,0 +1,18 @@
+{
+  "name": "Bing",
+  "description": "Daily curated photography from Bing Wallpaper with regional stories and UHD editions.",
+  "fields": {
+    "market": {
+      "label": "Market",
+      "description": "Bing locale such as en-US or zh-CN"
+    },
+    "quality": {
+      "label": "Quality",
+      "options": {
+        "uhd": "UHD (Ultra HD)",
+        "1920x1080": "1920 × 1080"
+      }
+    }
+  },
+  "strings": {}
+}

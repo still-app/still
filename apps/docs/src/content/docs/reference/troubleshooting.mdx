@@ -1,0 +1,41 @@
+---
+title: Troubleshooting
+description: Targeted fixes for Linux Wayland sessions, KDE Mesa crashes, source rate limits, Undo, and backups.
+---
+
+## Linux Wayland: Setting Wallpaper Has No Effect
+
+- **Cause:** Native Wayland compositors have no shared X11 root window, and the driver does not fall back to X11 tools via XWayland.
+- **Fix:**
+  1. Run `wallpaper displays` or check **Displays → Platform Adapter** to inspect the active adapter and reported limitation.
+  2. Verify a supported daemon is running: `hyprpaper` or `awww-daemon`/`swww-daemon` on Hyprland; `awww-daemon`/`swww-daemon`/`wpaperd` or installed `swaybg` on Niri/River/Labwc/Wayfire; XDG Wallpaper Portal or custom command on Weston.
+  3. For custom shells (DMS, Noctalia, Quickshell), switch to Custom Command Mode under **Displays → Platform Adapter** (see [Linux](/platforms/linux/)).
+
+## Linux KDE Wayland: Startup Crash Under Software Rendering
+
+- **Cause:** Mesa 22.3 software rendering has an upstream Flutter EGL buffer-commit crash under KDE Wayland.
+- **Fix:** Upgrade Mesa to `25.0.7+` or enable hardware GPU drivers.
+
+## Online Source Stops Updating
+
+- **Wi-Fi only enabled:** Non-Wi-Fi or unrecognized interfaces pause online fetches and channel downloads quietly, re-checking every 30 seconds.
+- **Provider rate limit (`HTTP 429` / `503 Retry-After`):** Only the throttled plugin pauses until its retry window expires; other sources continue normally.
+- **Invalid or missing credentials:** Run a connection test in **Sources**, or execute `wallpaper source diagnose <plugin-id> --live`.
+
+## Undo Unavailable or Refuses to Restore
+
+- Switching the selected display in the Library detail panel or changing connected displays clears the temporary Undo state.
+- If another application or OS slideshow modified the desktop after Still applied a wallpaper, snapshot comparison rejects Undo to avoid clobbering external changes.
+
+## Backup Restore Failure or Forgotten Password
+
+- Backups with **Include login credentials (requires encryption)** use standard `age` encryption and do not store the password. A forgotten password cannot be recovered; create a new backup from your active `StillData/`.
+- Corrupted archives or wrong passwords abort during verification without altering existing files.
+- If the profile reports busy, ensure no other Still instance or `wallpaper` CLI process holds `.still-root.lock`.
+
+## Reporting Issues
+
+Include your OS, desktop environment/compositor, Still version, and reproduction steps. Diagnostic exports from **Settings** automatically redact tokens, passwords, and user home paths:
+
+- Issues: [github.com/still-app/still/issues](https://github.com/still-app/still/issues)
+- Private security reports: [github.com/still-app/still/security/advisories](https://github.com/still-app/still/security/advisories) or `security@numolen.com`

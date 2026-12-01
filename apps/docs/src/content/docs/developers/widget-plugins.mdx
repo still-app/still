@@ -1,0 +1,56 @@
+---
+title: Widget Plugins (API 1.12 / 1.13)
+description: Contract for zero-WASI widget plugins — WidgetDescription, semantic WidgetBlock types, update policies, validation bounds, and API 1.13 text inputs.
+---
+
+Widget plugins use the standard four-file portable package and `export_source_plugin!` Wasm JSON ABI with zero WASI, filesystem, process, or network access. Reference template: `plugins/_widget-template/`; official implementations: `plugins/widget-story/` and `plugins/widget-quote/`.
+
+## Manifest & Trait Requirements
+
+- `plugin.toml`: `kind = "widget"`, `api_version = "1.12.0"` (or `"1.13.0"` for text inputs), `module = "plugin.wasm"`, `logo = "logo.png"` (64×64 PNG, `<= 256 KiB`).
+- `manifest()`: `allowed_hosts = []`; `capabilities()` returns `SourceCapabilities::default()` (all `false`).
+- `widget()` returns `Some(WidgetDescription)`; `render_widget(&self, req: &WidgetContentRequest)` returns `Result<WidgetContentResult, PluginError>`.
+
+## `WidgetDescription` Fields
+
+| Field | Type | Constraints |
+| --- | --- | --- |
+| `default_title` | `BTreeMap<String, String>` | At least one non-blank locale string, each `<= 200 bytes` |
+| `supported_surfaces` | `Vec<WidgetSurface>` | Non-empty (`in_app`, `desktop`) |
+| `supported_bindings` | `Vec<WidgetBindingKind>` | Non-empty (`none`, `current_wallpaper`, `selected_wallpaper`) |
+| `update_policy` | `WidgetUpdatePolicy` | `static`, `on_wallpaper_change`, `on_selection_change`, `interval`, or `daily` |
+| `default_size` | `WidgetSize` | Width `120..=1920`, height `64..=1200` logical px |
+| `supports_manual_refresh` | `bool` | Enables user refresh (`refresh_nonce` increments) |
+| `max_blocks` | `u8` | `1..=16` (default `8`) |
+
+## `WidgetBlock` & Empty States
+
+Serialized `WidgetContentResult` is bounded to `64 KiB` and supports six block variants (`#[serde(tag = "type", rename_all = "snake_case")]`):
+
+- `heading { text }`
+- `body { text, max_lines? }`
+- `quote { text, attribution? }`
+- `caption { text }`
+- `metadata { label, value }`
+- `divider`
+
+When required context or user content is missing, return `blocks: []` and localized `empty_state: Some({ title, detail })`. Never fabricate stories; returning both non-empty `blocks` and `empty_state` is a protocol error.
+
+Derive time-based rotation deterministically from `request.now_unix_seconds`, `request.instance_id`, and `request.refresh_nonce`. `WidgetUpdatePolicy::Interval` enforces `min_seconds >= 60` and `min_seconds <= default_seconds <= 86400`.
+
+## Bounded Text Inputs (API 1.13.0)
+
+Declare `api_version = "1.13.0"` and `WidgetDescription.text_inputs` to receive host-fetched public feeds or imported text collections via `WidgetContentRequest.inputs` (entries contain `text` plus optional `author`, `source`, `source_url`):
+
+- Supported formats: `rss`, `atom`, `json`, `text`.
+- Per-declaration ceiling: `256 KiB` and `256` entries; combined instance settings ceiling: `512 KiB` (plugins may tighten bounds).
+- Host resolves only active declarations (`active_when`) for enabled instances, rejects URLs with credentials or auth query params, and retains cached content with a stale status if refresh fails.
+- Imports copy normalized entries only, never original absolute file paths.
+
+## Test & Package
+
+```bash
+cargo test -p wallpaper-plugin-widget-quote
+python scripts/check_plugins.py
+python scripts/package_plugins.py widget-quote
+```

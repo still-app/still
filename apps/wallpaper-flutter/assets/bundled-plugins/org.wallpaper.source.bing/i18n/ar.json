@@ -1,0 +1,18 @@
+{
+  "name": "Bing",
+  "description": "صور فوتوغرافية يومية مختارة من Bing مع قصص إقليمية وإصدارات فائقة الدقة UHD.",
+  "fields": {
+    "market": {
+      "label": "المنطقة / السوق",
+      "description": "رمز المنطقة في Bing مثل ar-SA أو en-US"
+    },
+    "quality": {
+      "label": "الجودة",
+      "options": {
+        "uhd": "فائق الدقة UHD",
+        "1920x1080": "1920 × 1080"
+      }
+    }
+  },
+  "strings": {}
+}

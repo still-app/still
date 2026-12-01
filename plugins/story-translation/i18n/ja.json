@@ -1,0 +1,23 @@
+{
+  "name": "壁紙ストーリー翻訳",
+  "description": "ローカルモデルまたは OpenAI 互換サービスを使って壁紙のストーリーを翻訳します。",
+  "fields": {
+    "execution": {
+      "label": "実行場所",
+      "options": {
+        "local_service": "このコンピューター · ローカルモデルサービス",
+        "api": "API · LAN またはリモートサービス"
+      }
+    },
+    "endpoint": {
+      "label": "OpenAI 互換ベース URL"
+    },
+    "model": {
+      "label": "モデル識別子"
+    },
+    "api_key": {
+      "label": "API キー（任意）"
+    }
+  },
+  "strings": {}
+}

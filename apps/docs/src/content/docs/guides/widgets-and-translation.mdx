@@ -1,0 +1,46 @@
+---
+title: Widgets & Story Translation
+description: In-app and desktop overlay widgets, RSS/text inputs, native rendering backends, and OpenAI-compatible story translation.
+---
+
+## Widgets
+
+Widget plugins run inside Still's zero-WASI Wasm sandbox (API 1.12 / 1.13) and emit structured semantic blocks rendered by the host. Installing and enabling any widget plugin adds **Widgets** to the sidebar.
+
+Official widget plugins:
+- **Picture Story Widget (`org.wallpaper.widget.widget-story`):** Binds to **Current desktop wallpaper** or **Selected gallery picture** to display title, story, and attribution (shows an empty state when absent; reflects translations when Story Translation is active).
+- **Daily Quote Widget (`org.wallpaper.widget.widget-quote`):** Supports curated quotes, custom entries, wallpaper stories, public RSS / Atom / JSON feeds, imported local text files, or mixed collections.
+
+### Instance Configuration
+
+Click **Add widget** on **Widgets** to configure three tabs:
+
+- **Content:** Bindings, remote text subscriptions (refresh interval `60–86400 s`; public HTTP(S) URLs without credentials or fragments), or local file imports (stores normalized entries only, never original absolute paths). Failed updates keep cached entries and mark them stale.
+- **Appearance:** Surface presets (**Gallery Paper**, **Minimal Floating**, **Obsidian Glass**, **Warm Stone**), font size, text color, background opacity, corner radius, and shadow. Defaults use flat translucent surfaces and system UI typography without gradients, decorative quotes, or forced italics.
+- **Placement:** Surface (**In-app**, **Desktop**, or **Both**), target display, anchor/drag position, window layer (**Desktop bottom** / **Normal** / **Always on top**), **Lock position**, and **Click-through on desktop**.
+
+Desktop overlays render natively via `win32_layered_gdiplus` (Windows), `linux_gtk_cairo` (Linux), and `macos_nswindow_appkit` (macOS), falling back to **In-app** when a desktop overlay backend is unavailable.
+
+Widget configuration, appearance, placement, enabled state, subscriptions, and imported collections sync under account **preferences** (local monitor bindings, download caches, and credentials are excluded).
+
+---
+
+## Story Translation (`Still Story Translation`)
+
+**Still Story Translation** (`org.wallpaper.processor.story-translation`, API 1.7) is an optional text processor disabled by default. Configure and enable it under **Settings → Story translation**.
+
+### Service Modes
+
+- **This computer:** Connects only to loopback OpenAI-compatible endpoints (`127.0.0.1`, `::1`, `localhost`):
+  - LM Studio: `http://127.0.0.1:1234/v1`
+  - Ollama: `http://127.0.0.1:11434/v1`
+  - llama.cpp server: `http://127.0.0.1:8080/v1`
+  Does not install models/runtimes, use HTTP proxies, or fall back to remote services.
+- **API:** Connects to an explicit LAN (HTTP allowed) or remote HTTPS OpenAI-compatible endpoint with an optional Bearer API key (stored in plugin credentials and omitted from diagnostics and caches).
+
+### Behavior & Limits
+
+- **Connection check:** Calls `GET models` without sending story text.
+- **Translation request:** Non-streaming `POST chat/completions` (`temperature: 0`, `8192` token ceiling); only complete, non-empty plain text is accepted.
+- **Privacy & originals:** Sends existing story text only (`<= 32 KiB` input, `<= 96 KiB` output); never uploads images, alters attribution, or fabricates missing stories. Toggle original/translated text in the Library detail panel.
+- **Caching & cancellation:** Translations cache in `cache/thumbnails/story-translations` keyed by content, languages, verified Wasm SHA-256, config, and credential revision (no key stored). Selection changes debounce and cancel stale requests.

@@ -1,0 +1,19 @@
+{
+  "name": "MediaRSS",
+  "description": "Abonnez-vous aux images de n'importe quel flux Media RSS HTTPS compatible.",
+  "fields": {
+    "preset": {
+      "label": "Flux prédéfini",
+      "options": {
+        "nasa_iotd": "Image du jour de la NASA",
+        "wikimedia_potd": "Image du jour Wikimedia Commons",
+        "artstation": "ArtStation",
+        "custom": "URL de flux personnalisée"
+      }
+    },
+    "feed_url": {
+      "label": "URL de flux personnalisée"
+    }
+  },
+  "strings": {}
+}

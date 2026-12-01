@@ -1,0 +1,6 @@
+{
+  "name": "畫質增強",
+  "description": "CPU 空間演算法增強，可選 NCNN 神經模型；生成式擴圖需要主動設定支援的影像 API。",
+  "fields": {},
+  "strings": {}
+}

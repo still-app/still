@@ -1,0 +1,292 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:still_desktop/features/account_workspace/controller.dart';
+import 'package:still_desktop/features/account_workspace/sync_data.dart';
+import 'package:still_desktop/features/account_workspace/views/workspace_page.dart';
+import 'package:still_desktop/l10n/l10n.dart';
+import 'package:still_desktop/models/app_state_models.dart';
+import 'package:still_desktop/platform/portable_paths.dart';
+import 'package:still_desktop/services/sync_coordinator.dart';
+import 'package:still_desktop/services/sync_service.dart';
+
+import 'support/ui_test_sync.dart';
+
+class _Transport extends FakeSyncService implements ConfigurableSyncService {
+  bool ready = true, denied = false;
+  Completer<void>? pullGate, loginGate;
+  final enteredPull = Completer<void>(), enteredLogin = Completer<void>();
+  final List<SyncChange> sent = [];
+  int configurations = 0, deviceReads = 0;
+  @override
+  bool get available => ready;
+  @override
+  Future<void> configure(SyncServiceConfiguration configuration) async {
+    configurations++;
+    ready = true;
+  }
+
+  @override
+  Future<SyncAccountSession> signIn() async {
+    if (!enteredLogin.isCompleted) enteredLogin.complete();
+    await loginGate?.future;
+    return super.signIn();
+  }
+
+  @override
+  Future<List<SyncDevice>> listDevices() async {
+    deviceReads++;
+    return super.listDevices();
+  }
+
+  @override
+  Future<SyncPushResult> pushChanges(List<SyncChange> changes) async {
+    sent.addAll(changes);
+    return super.pushChanges(changes);
+  }
+
+  @override
+  Future<SyncPullResult> pullChanges({
+    required int cursor,
+    int limit = 200,
+  }) async {
+    if (!enteredPull.isCompleted) enteredPull.complete();
+    await pullGate?.future;
+    if (denied)
+      throw const SyncServiceException(
+        'reauthorization_required',
+        reauthorizationRequired: true,
+      );
+    return super.pullChanges(cursor: cursor, limit: limit);
+  }
+}
+
+class _Data implements AccountSyncData {
+  int commits = 0;
+  @override
+  Future<List<SyncEntity>> readSnapshot() async => const [
+    SyncEntity(type: 'favorite', id: 'picture', payload: {'favorite': true}),
+    SyncEntity(type: 'preference', id: 'general', payload: {'locale': 'en'}),
+  ];
+  @override
+  Future<void> applyRemote(RemoteSyncChange change) async {}
+  @override
+  Future<void> persistRemote() async {
+    commits++;
+  }
+}
+
+class _AccountData extends FakeAccountDataSyncService {
+  bool refuseDeletion = true;
+  @override
+  Future<void> deleteCloudAccount() async {
+    if (refuseDeletion)
+      throw const SyncServiceException('billing_account_in_use');
+    await super.deleteCloudAccount();
+  }
+}
+
+void main() {
+  late Directory root;
+  late _Transport transport;
+  late _Data data;
+  late AccountWorkspaceController owner;
+  late List<AccountSyncPreferences> persisted;
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('still-account-workspace-');
+    transport = _Transport();
+    data = _Data();
+    persisted = [];
+    owner = AccountWorkspaceController(
+      paths: PortablePaths.discover(root: root.path),
+      service: transport,
+      data: data,
+      onPreferencesChanged: persisted.add,
+      onError: (_, __) {},
+    );
+  });
+  tearDown(() async {
+    await owner.suspend();
+    owner.dispose();
+    await root.delete(recursive: true);
+  });
+
+  test('restored intent filters protocol changes and survives reauthorization loss', () async {
+    await transport.signIn();
+    owner.restorePreferences(
+      AccountSyncPreferences(
+        enabled: true,
+        categories: {
+          for (final c in SyncCategory.values) c: c == SyncCategory.favorites,
+        },
+      ),
+    );
+    await owner.initialize();
+    await owner.synchronizeNow();
+    expect(transport.sent.map((change) => change.entityType), ['favorite']);
+    expect(data.commits, greaterThan(0));
+    expect(owner.lastSyncAt, isNotNull);
+    transport.denied = true;
+    await owner.synchronizeNow();
+    expect(owner.signedIn, isFalse);
+    expect(owner.syncEnabled, isFalse);
+    expect(owner.preferences.enabled, isTrue);
+    expect(owner.syncError, 'reauthorization_required');
+    expect(persisted, isEmpty);
+  });
+
+  test('maintenance drains accepted replication and rejects other account commands', () async {
+    await transport.signIn();
+    owner.restorePreferences(AccountSyncPreferences(enabled: true));
+    await owner.initialize();
+    final baseline = transport.deviceReads;
+    final gate = Completer<void>();
+    transport.pullGate = gate;
+    final operation = owner.synchronizeNow();
+    await transport.enteredPull.future;
+    var drained = false;
+    final drain = owner.suspend().then((_) => drained = true);
+    expect(owner.accepting, isFalse);
+    await owner.refreshSyncDevices();
+    expect(
+      await owner.configureSyncService(
+        cloudBaseUrl: 'https://cloud.test',
+        issuer: 'https://issuer.test',
+        clientId: 'client',
+      ),
+      isFalse,
+    );
+    await Future<void>.value();
+    expect(drained, isFalse);
+    gate.complete();
+    await operation;
+    await drain;
+    expect(data.commits, 1);
+    expect(transport.configurations, 0);
+    expect(transport.deviceReads, baseline);
+    owner.resume();
+    expect(owner.accepting, isTrue);
+  });
+
+  test('maintenance includes post-login preference commit before acknowledging drain', () async {
+    final gate = Completer<void>();
+    transport.loginGate = gate;
+    final operation = owner.signIn();
+    await transport.enteredLogin.future;
+    final drain = owner.suspend();
+    gate.complete();
+    await drain;
+    expect(owner.signedIn, isTrue);
+    expect(persisted.single.enabled, isTrue);
+    expect(transport.deviceReads, 0);
+    await operation;
+  });
+
+  test(
+    'explicit sign-out clears replication intent and the old journal',
+    () async {
+      await owner.signIn();
+      await owner.synchronizeNow();
+      final file = File(PortablePaths.discover(root: root.path).syncStateFile);
+      expect(await file.exists(), isTrue);
+      await owner.signOut();
+      expect(owner.signedIn, isFalse);
+      expect(owner.preferences.enabled, isFalse);
+      expect(await file.exists(), isFalse);
+      await owner.synchronizeNow();
+      expect(await file.exists(), isFalse);
+    },
+  );
+
+  test('export and cloud deletion use the account owner and preserve rejected deletion', () async {
+    owner.dispose();
+    final service = _AccountData();
+    owner = AccountWorkspaceController(
+      paths: PortablePaths.discover(root: root.path),
+      service: service,
+      data: data,
+      onPreferencesChanged: persisted.add,
+      onError: (_, __) {},
+    );
+    await owner.signIn();
+    await owner.exportCloudAccountData();
+    expect(owner.accountDataNotice, contains('still-cloud-account.json'));
+    expect(service.exportCalls, 1);
+    expect(await owner.deleteCloudAccount(), isFalse);
+    expect(owner.accountDataError, 'billing_account_in_use');
+    expect(owner.signedIn, isTrue);
+    expect(owner.preferences.enabled, isTrue);
+    service.refuseDeletion = false;
+    expect(await owner.deleteCloudAccount(), isTrue);
+    expect(service.deleteCalls, 1);
+    expect(owner.accountDataNotice, 'deleted');
+    expect(owner.signedIn, isFalse);
+    expect(owner.preferences.enabled, isFalse);
+    expect(data.commits, 0);
+  });
+
+  testWidgets(
+    'service configuration draft survives cancel and page remount without submitting',
+    (tester) async {
+      transport.ready = false;
+      await tester.binding.setSurfaceSize(const Size(1200, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      Widget page() => MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: AccountWorkspacePage(controller: owner)),
+      );
+      await tester.pumpWidget(page());
+      await tester.tap(find.byKey(const ValueKey('configure-sync-service')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('sync-cloud-url')),
+        'https://cloud.example.test',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('sync-oidc-issuer')),
+        'https://identity.example.test',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('sync-oidc-client-id')),
+        'desktop-client',
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(page());
+      await tester.tap(find.byKey(const ValueKey('configure-sync-service')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextFormField>(find.byKey(const ValueKey('sync-cloud-url')))
+            .controller!
+            .text,
+        'https://cloud.example.test',
+      );
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.byKey(const ValueKey('sync-oidc-issuer')),
+            )
+            .controller!
+            .text,
+        'https://identity.example.test',
+      );
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.byKey(const ValueKey('sync-oidc-client-id')),
+            )
+            .controller!
+            .text,
+        'desktop-client',
+      );
+      expect(transport.configurations, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

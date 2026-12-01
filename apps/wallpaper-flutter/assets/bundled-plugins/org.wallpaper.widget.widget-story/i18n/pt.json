@@ -1,0 +1,31 @@
+{
+  "name": "Widget de história da imagem",
+  "description": "Widget de área de trabalho que exibe o título, história, tradução e crédito do papel de parede atual.",
+  "fields": {
+    "show_title": {
+      "label": "Mostrar título",
+      "description": "Exibir o título do papel de parede como cabeçalho."
+    },
+    "show_story": {
+      "label": "Mostrar história",
+      "description": "Exibir a descrição ou história da imagem."
+    },
+    "prefer_translation": {
+      "label": "Preferir tradução",
+      "description": "Exibir a tradução quando estiver disponível."
+    },
+    "show_original_with_translation": {
+      "label": "Mostrar original com tradução",
+      "description": "Incluir o texto original abaixo da tradução."
+    },
+    "show_credit": {
+      "label": "Mostrar créditos",
+      "description": "Exibir autor e atribuição da fonte."
+    },
+    "max_story_lines": {
+      "label": "Máximo de linhas",
+      "description": "Número máximo de linhas visíveis (1 a 24)."
+    }
+  },
+  "strings": {}
+}

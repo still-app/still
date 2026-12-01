@@ -1,0 +1,19 @@
+---
+title: Windows
+description: Windows 原生平台驱动、Per-Monitor V2 DPI、精确桌面快照与便携打包行为。
+---
+
+支持 Windows 10 与 Windows 11（x64）。
+
+## 原生平台驱动
+
+- **壁纸设置**：使用独立静态 CRT 链接的 `still-platform-driver` 调用 Win32 `IDesktopWallpaper` COM 接口，不驻留后台壁纸窗口。
+- **显示器枚举**：仅枚举返回有效桌面矩形的活动显示器，自动过滤系统记住的已断开设备，并支持 Per-Monitor V2 DPI 缩放与原生 DPI 变更事件。
+- **桌面快照与撤销**：捕获各屏壁纸路径、全局桌面 position、背景色与启用状态（`scope: "all"`），撤销时整体还原；Windows 系统幻灯片配置不标作精确恢复。
+- **桌面小组件**：使用 Win32 Layered GDI+ 离屏绘制，按文本语种选择已安装的中日韩 UI 字体。
+- **锁屏限制**：Windows 未提供无特权依赖的公开用户级锁屏壁纸接口，Still 不宣称或展示 Windows 锁屏设置。
+
+## 运行环境与开机启动
+
+- 官方便携 ZIP（`python scripts/package_windows.py` 构建）已包含 Visual C++ 运行库，可整包复制运行。
+- 开启开机启动时，写入当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，参数固定为当前可执行路径、`--portable-root <StillData>` 与 `--background`。

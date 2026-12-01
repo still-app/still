@@ -1,0 +1,25 @@
+id = "org.wallpaper.source.wallhaven"
+name = "Wallhaven"
+description = "Search Wallhaven wallpapers with category, purity, resolution, and aspect-ratio filters."
+version = "0.2.1"
+api_version = "1.4.0"
+config_schema_version = 1
+status = "stable"
+source_homepage = "https://wallhaven.cc/"
+api_docs = "https://wallhaven.cc/help/api"
+update_channel = "catalog"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "Official API v1; 45 requests per minute"
+attribution = "Preserve source page, uploader and content rating"
+cache = "Rights vary by upload; no redistribution permission is inferred"
+
+[i18n.en]
+name = "Wallhaven"
+description = "Search Wallhaven wallpapers with category, purity, resolution, and aspect-ratio filters."
+
+[i18n.zh]
+name = "Wallhaven"
+description = "按分类、分级、分辨率与画幅比例检索 Wallhaven 壁纸库。"

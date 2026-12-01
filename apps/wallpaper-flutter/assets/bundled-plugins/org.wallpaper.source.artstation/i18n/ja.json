@@ -1,0 +1,14 @@
+{
+  "name": "ArtStation",
+  "description": "設定不要で注目の環境コンセプトアートを閲覧でき、任意の ArtStation アーティストのポートフォリオもフォローできます。",
+  "fields": {
+    "artist": {
+      "label": "アーティスト名またはポートフォリオ URL（任意）",
+      "description": "空欄でコミュニティ作品フィードを使用し、特定のアーティスト名や URL も指定できます。"
+    },
+    "allow_nsfw": {
+      "label": "成人向け作品を許可"
+    }
+  },
+  "strings": {}
+}

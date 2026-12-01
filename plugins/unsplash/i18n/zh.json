@@ -1,0 +1,33 @@
+{
+  "name": "Unsplash",
+  "description": "免密钥浏览独立的 Lorem Picsum 照片目录；官方 Unsplash API 需要覆盖壁纸用途的单独授权。",
+  "fields": {
+    "mode": {
+      "label": "获取模式",
+      "description": "免密钥仅支持 Picsum 目录与随机浏览；搜索、用户、合集和主题需要获准的官方 API。",
+      "options": {
+        "latest": "Picsum 目录 / 官方最新",
+        "random": "随机",
+        "search": "官方搜索",
+        "user": "官方用户",
+        "collection": "官方合集",
+        "topic": "官方主题"
+      }
+    },
+    "identifier": {
+      "label": "关键词或标识"
+    },
+    "content_filter": {
+      "label": "内容过滤强度",
+      "options": {
+        "high": "高",
+        "low": "低"
+      },
+      "description": "仅适用于官方搜索与随机；Picsum 不提供内容分级及此过滤能力。"
+    },
+    "access_key": {
+      "label": "Unsplash 访问密钥（可选）"
+    }
+  },
+  "strings": {}
+}

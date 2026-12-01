@@ -1,0 +1,97 @@
+---
+title: 命令行参考
+description: wallpaper CLI（apps/wallpaper-cli）全部全局参数与子命令参考。
+---
+
+`wallpaper` CLI 与桌面客户端共享同一套 Rust 核心、SQLite 数据库、`.still-root.lock` 跨进程租约、Wasm 插件宿主与原生平台驱动。
+
+## 全局参数
+
+| 参数 | 说明 |
+| --- | --- |
+| `--portable-root <PATH>` | 显式指定数据根目录（默认取 `STILL_DATA_DIR` 或程序旁 `StillData/`） |
+| `--storage-mode <portable\|installed>` | 显式指定便携模式或 Linux XDG 安装模式 |
+| `-h`, `--help` | 查看命令帮助 |
+| `-V`, `--version` | 查看版本 |
+
+## 常用子命令
+
+```bash
+# 查看解析后的存储路径（只读 JSON）
+wallpaper paths
+
+# 初始化数据库与便携目录
+wallpaper init
+
+# 扫描本地目录并索引有效图片
+wallpaper scan ~/Pictures/Wallpapers
+
+# 列出已索引图片（--favorites 仅列收藏）
+wallpaper list
+wallpaper list --favorites
+
+# 收藏 / 取消收藏
+wallpaper favorite <ASSET_UUID>
+wallpaper favorite <ASSET_UUID> --remove
+
+# 查看应用历史（默认 20 条）
+wallpaper history --limit 20
+
+# 设置桌面壁纸（placement: fill | fit | stretch | center | tile）
+wallpaper set ~/Pictures/photo.jpg --placement fill
+wallpaper set ~/Pictures/photo.jpg --display DP-1 --placement fit
+
+# 列出当前驱动能力与活动显示器
+wallpaper displays
+```
+
+## 平台驱动管理（`wallpaper driver`）
+
+```bash
+wallpaper driver list
+wallpaper driver install <PACKAGE_DIR>
+wallpaper driver authorize <DRIVER_ID> --fingerprint <SHA256>
+wallpaper driver revoke <DRIVER_ID>
+wallpaper driver select <DRIVER_ID>
+wallpaper driver automatic
+wallpaper driver disable
+wallpaper driver probe
+wallpaper driver current
+wallpaper driver snapshot <OUTPUT_JSON>   # Unix 权限 0600，文件不能已存在
+wallpaper driver restore <SNAPSHOT_JSON>  # 普通非符号链接 JSON，上限 1 MiB
+```
+
+## 插件与来源管理（`wallpaper plugin` / `sources` / `source`）
+
+```bash
+# 列出已安装来源插件
+wallpaper sources
+wallpaper sources --compact
+
+# 安装 Wasm 插件目录 / 查看加载失败的包
+wallpaper plugin install <PACKAGE_DIR>
+wallpaper plugin issues
+
+# 只读预览来源结果（不写入数据库或缓存）
+wallpaper source preview org.wallpaper.source.bing --limit 5 --set market=zh-CN
+
+# 检查配置与凭据，加 --live 执行一次真实在线发现
+wallpaper source diagnose org.wallpaper.source.unsplash --live
+
+# 下载并导入图片到图库
+wallpaper source import org.wallpaper.source.nasa-apod --limit 5 --quality balanced
+```
+
+`source preview / import / diagnose` 支持的公共参数：
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--operation <list\|search\|random>` | `list` | 发现操作类型 |
+| `--query <TEXT>` | 无 | 搜索关键词 |
+| `--cursor <TOKEN>` | 无 | 分页游标 |
+| `--limit <1..100>` | `8` | 单次请求条目数 |
+| `--config <FILE.json>` | 无 | 从 JSON 对象文件读取来源配置 |
+| `--set KEY=VALUE` | 无 | 覆盖单项配置（可重复传入） |
+| `--quality <original\|balanced\|space-saver>` | `original` | 仅 `import`：选择下载画质 |
+| `--max-download-bytes <BYTES>` | `50 MiB` | 仅 `import`：单图最大下载字节数 |
+| `--live` | `false` | 仅 `diagnose`：本地检查通过后发起一次真实请求 |

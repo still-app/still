@@ -1,0 +1,65 @@
+name: still_desktop
+description: Still cross-platform wallpaper manager desktop client.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.14.0 <4.0.0"
+  flutter: ">=3.50.1"
+
+dependencies:
+  collection: ^1.19.1
+  crypto: ^3.0.6
+  ffi: ^2.2.0
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  material_ui: ^1.11.1
+  flutter_staggered_grid_view: ^0.7.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  generate: true
+  uses-material-design: true
+  assets:
+    - assets/brand/
+    - assets/bundled-plugins/catalog.json
+    - assets/bundled-plugins/org.wallpaper.policy.source-frequency/
+    - assets/bundled-plugins/org.wallpaper.policy.source-frequency/i18n/
+    - assets/bundled-plugins/org.wallpaper.processor.image-fit/
+    - assets/bundled-plugins/org.wallpaper.processor.image-fit/i18n/
+    - assets/bundled-plugins/org.wallpaper.processor.story-translation/
+    - assets/bundled-plugins/org.wallpaper.processor.story-translation/i18n/
+    - assets/bundled-plugins/org.wallpaper.processor.super-resolution/
+    - assets/bundled-plugins/org.wallpaper.processor.super-resolution/i18n/
+    - assets/bundled-plugins/org.wallpaper.source.artstation/
+    - assets/bundled-plugins/org.wallpaper.source.artstation/i18n/
+    - assets/bundled-plugins/org.wallpaper.source.bing/
+    - assets/bundled-plugins/org.wallpaper.source.bing/i18n/
+    - assets/bundled-plugins/org.wallpaper.source.google-earth-view/
+    - assets/bundled-plugins/org.wallpaper.source.google-earth-view/i18n/
+    - assets/bundled-plugins/org.wallpaper.source.local-folders/
+    - assets/bundled-plugins/org.wallpaper.source.local-folders/i18n/
+    - assets/bundled-plugins/org.wallpaper.source.mediarss/
+    - assets/bundled-plugins/org.wallpaper.source.mediarss/i18n/
+    - assets/bundled-plugins/org.wallpaper.source.nasa-apod/
+    - assets/bundled-plugins/org.wallpaper.source.nasa-apod/i18n/
+    - assets/bundled-plugins/org.wallpaper.source.reddit/
+    - assets/bundled-plugins/org.wallpaper.source.reddit/i18n/
+    - assets/bundled-plugins/org.wallpaper.source.unsplash/
+    - assets/bundled-plugins/org.wallpaper.source.unsplash/i18n/
+    - assets/bundled-plugins/org.wallpaper.source.wallhaven/
+    - assets/bundled-plugins/org.wallpaper.source.wallhaven/i18n/
+    - assets/bundled-plugins/org.wallpaper.utility.wallpaper-sync/
+    - assets/bundled-plugins/org.wallpaper.utility.wallpaper-sync/i18n/
+    - assets/bundled-plugins/org.wallpaper.widget.widget-quote/
+    - assets/bundled-plugins/org.wallpaper.widget.widget-quote/i18n/
+    - assets/bundled-plugins/org.wallpaper.widget.widget-story/
+    - assets/bundled-plugins/org.wallpaper.widget.widget-story/i18n/
+    - assets/bundled-drivers/catalog.json
+    - assets/bundled-drivers/packages/

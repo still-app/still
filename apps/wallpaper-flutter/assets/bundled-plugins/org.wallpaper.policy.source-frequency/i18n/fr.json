@@ -1,0 +1,10 @@
+{
+  "name": "Fréquence des sources",
+  "description": "Équilibrez la fréquence d'apparition de chaque source dans votre galerie mixte.",
+  "fields": {
+    "weights": {
+      "label": "Fréquence des sources"
+    }
+  },
+  "strings": {}
+}

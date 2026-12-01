@@ -1,0 +1,57 @@
+{
+  "name": "Wallhaven",
+  "description": "Search Wallhaven wallpapers with category, purity, resolution, and aspect-ratio filters.",
+  "fields": {
+    "query": {
+      "label": "Keywords, tag query or Wallhaven search URL",
+      "description": "Leave empty to browse top favorites, or enter keywords, tags, or a wallhaven.cc search URL."
+    },
+    "sorting": {
+      "label": "Sorting",
+      "options": {
+        "favorites": "Favorites",
+        "toplist": "Top",
+        "date_added": "Latest",
+        "random": "Random",
+        "relevance": "Relevance",
+        "views": "Views",
+        "hot": "Hot"
+      }
+    },
+    "categories": {
+      "label": "Categories",
+      "options": {
+        "100": "General",
+        "111": "All",
+        "010": "Anime",
+        "001": "People"
+      }
+    },
+    "purity": {
+      "label": "Purity",
+      "options": {
+        "100": "Safe",
+        "110": "Safe + Sketchy",
+        "111": "All"
+      }
+    },
+    "ratios": {
+      "label": "Aspect ratio",
+      "description": "Filter desktop orientation (defaults to landscape).",
+      "options": {
+        "landscape": "Landscape",
+        "16x9,16x10,21x9": "Widescreen",
+        "all": "All"
+      }
+    },
+    "atleast": {
+      "label": "Minimum resolution",
+      "description": "Minimum image dimensions, e.g. 1920x1080 or 3840x2160."
+    },
+    "api_key": {
+      "label": "API key",
+      "description": "Required for NSFW results; stored securely as a secret reference."
+    }
+  },
+  "strings": {}
+}

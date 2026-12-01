@@ -1,0 +1,13 @@
+{
+  "name": "Google Earth View",
+  "description": "Earth View 아카이브와 사용자 지정 JSON 카탈로그에서 위성 지형 사진을 탐색합니다.",
+  "fields": {
+    "catalog_url": {
+      "label": "승인된 카탈로그 URL"
+    },
+    "region": {
+      "label": "지역 필터"
+    }
+  },
+  "strings": {}
+}

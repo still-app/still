@@ -1,0 +1,24 @@
+id = "org.wallpaper.source.local-folders"
+name = "Local folders"
+description = "Index and rotate wallpapers directly from your own local image folders."
+version = "0.1.1"
+api_version = "1.4.0"
+config_schema_version = 1
+status = "stable"
+builtin = true
+update_channel = "catalog"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "User-selected folders through the host scanner capability"
+attribution = "Local files keep embedded and indexed metadata"
+cache = "Files remain in their original folders; only metadata enters the portable database"
+
+[i18n.en]
+name = "Local Folders"
+description = "Index and rotate wallpapers directly from your own local image folders."
+
+[i18n.zh]
+name = "本地文件夹"
+description = "直接索引并轮换本地图片目录中的壁纸，文件保留在原位。"

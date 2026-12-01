@@ -1,0 +1,1431 @@
+{
+  "@@locale": "zh",
+  "appName": "Still",
+  "navLibrary": "首页",
+  "navFavorites": "收藏",
+  "navHistory": "历史",
+  "navRotation": "自动壁纸",
+  "navDisplays": "显示器",
+  "navSources": "来源",
+  "navAccountSync": "账户与同步",
+  "navSettings": "设置",
+  "openMenu": "打开菜单",
+  "minimizeWindow": "最小化",
+  "maximizeRestoreWindow": "最大化或还原",
+  "closeWindow": "关闭",
+  "importLocalImages": "导入本地图片",
+  "allSources": "全部来源",
+  "selectedSourceCount": "{count} 个来源",
+  "@selectedSourceCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "addSource": "添加来源",
+  "detailIdleSemantics": "Still，选择一张壁纸查看详情",
+  "platformDefaultHint": "静态应用可指定显示器；轮换时全部显示器同步。",
+  "rotationPlayback": "自动壁纸",
+  "allDisplaysSynchronized": "全部显示器同步",
+  "applying": "正在应用",
+  "undoAction": "撤销",
+  "undoDesktopAppearance": "恢复之前的图片与系统显示选项",
+  "undoDesktopConflict": "桌面已被其它操作更改，已保留当前状态。",
+  "undoDesktopImageOnly": "仅恢复图片；当前适配器无法恢复系统显示选项",
+  "undoSeconds": "撤销 · {seconds} 秒",
+  "@undoSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "setDesktop": "设为桌面",
+  "setLockScreen": "设为锁屏",
+  "goToSource": "前往来源",
+  "allDisplays": "全部显示器",
+  "disconnectedDisplay": "未连接的显示器",
+  "localSource": "本地",
+  "localLibrary": "本地图库",
+  "localFile": "本地文件",
+  "userManagedLicense": "由用户管理",
+  "emptyLibrary": "还没有内容",
+  "cancelSelection": "取消选择",
+  "favorite": "收藏",
+  "removeFavorite": "取消收藏",
+  "historyDescription": "这里只记录真正应用到桌面或锁屏的操作。",
+  "historyEmptyTitle": "还没有应用记录",
+  "historyEmptyMessage": "从图库设为桌面、锁屏，或开启轮换后，记录会出现在这里。",
+  "targetLockScreen": "锁屏",
+  "targetDisplay": "显示器 {number}",
+  "@targetDisplay": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "timeJustNow": "刚刚",
+  "minutesAgo": "{minutes} 分钟前",
+  "hoursAgo": "{hours} 小时前",
+  "@hoursAgo": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "daysAgo": "{days} 天前",
+  "@daysAgo": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "@minutesAgo": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "historyDesktop": "设为桌面",
+  "historyLockScreen": "设为锁屏",
+  "historyRotation": "轮换",
+  "historyFailed": "应用失败",
+  "historyAssetUnavailable": "原图已不可用",
+  "clearHistory": "清空历史",
+  "clearHistoryConfirm": "清空所有本地应用记录？此操作不会删除壁纸文件。",
+  "clear": "清空",
+  "automationTitle": "自动壁纸",
+  "automationDescription": "设置更换时间、图片范围和目标屏幕；所有安排共用一个运行开关。",
+  "automationPolicyDetails": "详细设置",
+  "playRotation": "开启自动壁纸",
+  "rotationEnabledInterval": "正在按 {interval}更换",
+  "@rotationEnabledInterval": {
+    "placeholders": {
+      "interval": {
+        "type": "String"
+      }
+    }
+  },
+  "rotationDisabled": "当前已停止",
+  "changeInterval": "更换间隔",
+  "customTime": "自定义时间",
+  "unit": "单位",
+  "apply": "应用",
+  "currentInterval": "当前间隔：{interval}",
+  "@currentInterval": {
+    "placeholders": {
+      "interval": {
+        "type": "String"
+      }
+    }
+  },
+  "favoritesOnly": "只播放收藏",
+  "favoritesPoolHint": "候选池随收藏页实时变化",
+  "shuffle": "打乱顺序",
+  "rotateNow": "立即换一张",
+  "secondsValue": "{value} 秒",
+  "@secondsValue": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      }
+    }
+  },
+  "minutesValue": "{value} 分钟",
+  "@minutesValue": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      }
+    }
+  },
+  "hoursValue": "{value} 小时",
+  "@hoursValue": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      }
+    }
+  },
+  "secondsUnit": "秒",
+  "minutesUnit": "分钟",
+  "hoursUnit": "小时",
+  "displaysDescription": "查看本机屏幕和当前壁纸；静态目标在图库详情卡选择。",
+  "displaySizeManaged": "尺寸由系统管理",
+  "newRule": "添加安排",
+  "noRules": "还没有更换安排",
+  "noRulesHint": "添加安排，选择更换时间、图片范围和目标屏幕。",
+  "coreUnavailable": "本机核心未加载",
+  "coreUnavailableHint": "自动更换需要与 Still 同目录的核心动态库；本地图库仍可用。",
+  "rulesOperationFailed": "未能保存更换安排",
+  "ruleChangedElsewhere": "这项安排已在别处修改。你的输入仍保留在这里；请重新打开，核对最新内容后再保存。",
+  "ruleRemovedElsewhere": "这项安排已在别处删除。你的输入仍保留在这里，尚未保存。",
+  "ruleAlreadyExists": "已存在相同标识的安排。请返回列表添加新安排。",
+  "refresh": "刷新",
+  "edit": "编辑",
+  "delete": "删除",
+  "deleteRuleConfirm": "删除安排“{name}”？历史记录不会被删除。",
+  "@deleteRuleConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "ruleName": "安排名称",
+  "ruleEnabled": "启用此安排",
+  "trigger": "触发条件",
+  "triggerInterval": "固定间隔",
+  "triggerDaily": "每日时间",
+  "triggerStartup": "应用启动时",
+  "triggerWake": "系统唤醒时",
+  "triggerDisplay": "显示器连接时",
+  "intervalSeconds": "间隔（秒）",
+  "dailyTime": "时间（HH:mm）",
+  "candidateRange": "候选范围",
+  "candidateLocal": "全部图库",
+  "candidateFavorites": "收藏",
+  "targetDisplays": "目标显示器",
+  "allConnectedDisplays": "不勾选时作用于全部已连接显示器",
+  "priority": "优先级",
+  "selectionOrder": "选图方式",
+  "random": "随机",
+  "sequential": "顺序",
+  "avoidRecent": "避开最近 {count} 张",
+  "@avoidRecent": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "placement": "显示方式",
+  "saveRule": "保存安排",
+  "backToRules": "返回安排",
+  "primaryDisplay": "主显示器",
+  "displayScale": "{scale}×",
+  "@displayScale": {
+    "placeholders": {
+      "scale": {
+        "type": "String"
+      }
+    }
+  },
+  "displayFallback": "显示器 {number}",
+  "@displayFallback": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "fitMode": "适配方式",
+  "fitFill": "填充",
+  "fitContain": "适应",
+  "fitCenter": "居中",
+  "fitStretch": "拉伸",
+  "fitTile": "平铺",
+  "selectWallpaper": "选择壁纸",
+  "changeWallpaper": "更换壁纸",
+  "platformAdapter": "平台适配",
+  "platformAdapterDescription": "连接本机系统与桌面环境，与在线内容来源分别管理。",
+  "rescanDrivers": "重新扫描驱动",
+  "installDriver": "安装驱动",
+  "detectingDesktop": "正在检测桌面环境",
+  "nativeAdapter": "自动选择适配器",
+  "driverInstallHint": "选择含 driver.json 的驱动文件夹，或手动放入 data/drivers/<driver-id>/。",
+  "driverUnsupportedPlatform": "此驱动不支持当前系统",
+  "driverInvalidPackage": "驱动包无效或内容不完整",
+  "driverChangedReauthorize": "驱动文件已变化，请重新审查并授权",
+  "driverUnavailable": "驱动当前不可用",
+  "platformOperationFailed": "平台适配器未能完成操作",
+  "revokeAuthorization": "撤销授权",
+  "inUse": "使用中",
+  "enable": "启用",
+  "reviewAuthorize": "审查并授权",
+  "useNative": "自动选择",
+  "authorizeDriver": "授权 {name}",
+  "@authorizeDriver": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "authorizationMemoryHint": "请仅授权可信的本机程序。授权保存在便携数据目录，包内文件变化后需重新检查。",
+  "identifier": "ID",
+  "location": "位置",
+  "fingerprint": "指纹",
+  "capabilities": "能力",
+  "desktopWallpaperCapability": "桌面壁纸",
+  "lockScreenWallpaperCapability": "锁屏壁纸",
+  "perDisplayCapability": "按显示器",
+  "cancel": "取消",
+  "authorizeEnable": "授权并启用",
+  "accountSyncDescription": "登录官方或自托管 Still Cloud，跨设备同步收藏、备注、轮换方案与配置。",
+  "notSignedIn": "尚未登录",
+  "syncServiceUnavailable": "同步服务未配置",
+  "syncServiceUnavailableHint": "本地图库、收藏、历史和轮换不受影响",
+  "configureSync": "配置服务",
+  "configureSyncTitle": "同步服务",
+  "configureSyncHint": "支持自托管 Still Cloud（填写服务地址后一键检测并登录）或 OIDC 认证服务；配置保存在便携数据目录内。",
+  "cloudServiceUrl": "云服务地址",
+  "oidcIssuer": "OIDC 签发方",
+  "oidcClientId": "OIDC 客户端 ID",
+  "saveConfiguration": "保存配置",
+  "authorizing": "正在授权",
+  "syncBasicPlan": "Still Sync · 基础方案",
+  "signInSyncHint": "登录后同步收藏、历史和配置",
+  "signOut": "退出",
+  "signInOrCreate": "登录或创建账户",
+  "cloudSync": "云同步",
+  "signInRequired": "需要先登录",
+  "syncChangesHint": "所有变更将在设备间同步",
+  "localDataOnlyHint": "本机数据不会上传",
+  "syncItems": "同步项目",
+  "syncFavorites": "收藏",
+  "syncHistory": "历史",
+  "syncRotation": "轮换方案",
+  "syncSources": "来源配置",
+  "syncPreferences": "通用偏好",
+  "syncPreferencesHint": "不包含显示器拓扑、缓存和开机启动",
+  "syncHealthy": "同步正常",
+  "syncDeviceStatus": "此设备 · 刚刚完成 · 共 1 台设备",
+  "syncNow": "立即同步",
+  "syncNeverRun": "尚未完成同步",
+  "syncLastRun": "上次同步：{time} · 共 {count} 台设备",
+  "@syncLastRun": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncDevicesTitle": "已授权设备",
+  "syncDevicesHint": "查看可以访问 Still 同步数据的设备",
+  "refreshSyncDevices": "刷新设备",
+  "noSyncDevices": "未返回已授权设备",
+  "currentDevice": "此设备",
+  "revokeDevice": "撤销",
+  "revokeDeviceTitle": "撤销 {name} 的授权？",
+  "@revokeDeviceTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "revokeDeviceBody": "该设备将无法继续访问同步数据，再次使用时需重新登录。",
+  "devicePlatformVersion": "{platform} · Still {version}",
+  "@devicePlatformVersion": {
+    "placeholders": {
+      "platform": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceLastSeen": "{time} 活跃",
+  "@deviceLastSeen": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "syncDevicesError": "未能读取或更改已授权设备",
+  "syncErrorBrowser": "无法打开系统浏览器",
+  "syncErrorTimeout": "登录等待超时",
+  "syncErrorAuthorization": "授权响应未通过校验",
+  "syncErrorConfiguration": "同步服务配置无效",
+  "syncErrorReauthorization": "登录状态已过期，请重新登录",
+  "syncErrorEntitlement": "需要有效的 Still Sync 方案",
+  "syncErrorJournal": "本地同步日志需要处理",
+  "syncErrorGeneric": "未能完成同步",
+  "accountDataTitle": "账户数据",
+  "accountDataDescription": "可导出托管账户的完整快照，或永久删除托管数据。本地壁纸、历史、规则和设置不会被删除。",
+  "exportAccountData": "导出账户数据",
+  "exportingAccountData": "正在导出…",
+  "deleteCloudAccount": "删除云端账户",
+  "deleteCloudAccountTitle": "永久删除托管账户？",
+  "deleteCloudAccountDescription": "永久删除托管 Still Cloud 账户、已注册设备、同步历史和权益/账单元数据。不会影响本地图库。",
+  "deleteCloudAccountInstruction": "输入 DELETE 以确认",
+  "deleteCloudAccountConfirmation": "DELETE",
+  "deleteCloudAccountConfirmAction": "永久删除",
+  "accountDataOperationFailed": "Still 无法完成账户数据操作。",
+  "accountExportComplete": "账户数据已导出",
+  "accountDeleted": "已删除托管账户数据，本地数据已保留。",
+  "settingsDescription": "只管理这台设备上的应用行为、下载和缓存。",
+  "launchAtStartup": "开机启动",
+  "launchAtStartupDescription": "登录系统后静默启动到托盘，不主动打开主窗口。",
+  "startupOperationFailed": "Still 无法更新系统开机启动项。",
+  "wifiOnly": "仅在 Wi-Fi 下下载",
+  "downloadQuality": "下载质量",
+  "qualityOriginal": "原图优先",
+  "qualityBalanced": "平衡",
+  "qualitySpaceSaver": "节省空间",
+  "cacheLimit": "缓存上限  {size} GB",
+  "@cacheLimit": {
+    "placeholders": {
+      "size": {
+        "type": "int"
+      }
+    }
+  },
+  "cacheUsage": "已使用 {size} · {count} 个缩略图",
+  "@cacheUsage": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "clearCache": "清理缓存",
+  "clearingCache": "正在清理",
+  "coreCacheHint": "这里只管理 Still 核心生成的缩略图；来源缓存由各来源独立管理。",
+  "cacheOperationFailed": "本地缓存操作未能完成",
+  "language": "语言",
+  "languageSystem": "跟随系统",
+  "languageChinese": "简体中文",
+  "languageChineseTraditional": "繁體中文",
+  "languageEnglish": "English",
+  "languageJapanese": "日本語",
+  "languageKorean": "한국어",
+  "languageGerman": "Deutsch",
+  "languageFrench": "Français",
+  "languageSpanish": "Español",
+  "languagePortuguese": "Português",
+  "languageItalian": "Italiano",
+  "languageRussian": "Русский",
+  "languageArabic": "العربية",
+  "portableData": "便携数据",
+  "portableDataDescription": "图库、规则、历史、授权与插件数据均保存在 Still 目录内。缓存、日志和临时文件不会进入备份。",
+  "portableDataRoot": "数据目录",
+  "createBackup": "创建备份",
+  "creatingBackup": "正在备份",
+  "noBackups": "尚无便携备份",
+  "backupSummary": "{date} · {count} 个文件 · {size}",
+  "@backupSummary": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "restoreBackup": "恢复",
+  "restoreBackupTitle": "恢复此便携备份？",
+  "restoreBackupBody": "当前图库、规则、历史、设置、授权及插件数据将被备份内容替换。恢复前会完整校验，失败时自动回滚。",
+  "deleteBackupTitle": "删除此备份？",
+  "deleteBackupBody": "此操作只删除备份文件，不影响当前数据。",
+  "deleteBackup": "删除",
+  "diagnostics": "诊断报告",
+  "diagnosticsHint": "生成不含凭据、插件设置和壁纸路径的本地 JSON 报告。报告不会自动上传。",
+  "createDiagnostics": "生成报告",
+  "savedToPath": "已保存至 {path}",
+  "@savedToPath": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "backupRestoreComplete": "备份恢复完成",
+  "restartRequired": "磁盘中的数据已替换。请关闭并重新打开 Still，以加载恢复后的数据。",
+  "closeStill": "关闭 Still",
+  "portableDataOperationFailed": "便携数据操作未能完成",
+  "portableBackupInvalid": "所选便携备份无效或内容不完整",
+  "portableDataUnwritable": "Still 无法写入便携数据目录",
+  "localLibraryMonitor": "本地图库监视",
+  "localLibraryWatching": "正在监视 {count} 张图片 · {time} 已检查",
+  "@localLibraryWatching": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "localLibraryScanning": "正在检查便携图库…",
+  "localLibraryRecovering": "图库目录已变更或暂时不可用，Still 正在自动重连。",
+  "localLibraryUnreadable": "{count} 张无法读取的图片仍保留在磁盘中，未显示在图库。",
+  "@localLibraryUnreadable": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "refreshLocalLibrary": "立即检查图库",
+  "libraryImportComplete": "已添加 {count} 张图片",
+  "@libraryImportComplete": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryImportConflicts": "已添加 {imported} 张 · 跳过 {duplicates} 张重复图片 · 重命名 {renamed} 个同名冲突 · 拒绝 {rejected} 个无效文件",
+  "@libraryImportConflicts": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "duplicates": {
+        "type": "int"
+      },
+      "renamed": {
+        "type": "int"
+      },
+      "rejected": {
+        "type": "int"
+      }
+    }
+  },
+  "syncErrorVerifyEmail": "请先验证邮箱，再重新登录。",
+  "sourceDescription": "在这里安装、配置和启用插件；来源取图与画面适配都在首页完成。",
+  "sourceProxySettings": "代理设置",
+  "sourceInstallPlugin": "安装插件",
+  "pluginDiscover": "发现插件",
+  "pluginDiscoverHint": "从订阅频道或随应用附带的包中安装插件。安装后配置来源，回到首页即可获取壁纸。",
+  "pluginInstallLocal": "本地安装",
+  "pluginSearch": "搜索插件",
+  "pluginInstalled": "已安装",
+  "pluginSourceCategory": "壁纸来源",
+  "pluginApplicationPackages": "随 Still 附带 · 可离线安装",
+  "pluginCatalogEmpty": "暂无可用插件。可在更新与频道中添加订阅，或选择本地安装。",
+  "pluginSearchEmpty": "没有匹配的插件。",
+  "pluginCatalogIssues": "部分频道暂时无法读取",
+  "sourceNoPlugins": "尚未安装来源插件。可从订阅频道发现插件，或选择本地安装。",
+  "sourceRemove": "移除来源",
+  "sourceBack": "返回插件",
+  "sourceCreate": "新建来源",
+  "sourceNoInstances": "尚未创建来源。每个来源可独立保存账户、代理和内容配置。",
+  "sourceSettings": "来源配置",
+  "sourceContentSettings": "内容配置",
+  "sourceRescan": "重新扫描",
+  "sourceRemoveFolder": "移除文件夹",
+  "sourceAddFolder": "添加文件夹",
+  "sourceEnabled": "已启用",
+  "sourceDisabled": "已停用",
+  "sourcePreview": "检查预览",
+  "sourcePreviewRetry": "重新加载",
+  "sourceOperationFailed": "此来源操作失败，请检查配置和连接后重试。",
+  "sourceErrorDetails": "查看错误详情",
+  "sourceRemoveContent": "移除内容",
+  "sourceAddContent": "添加内容",
+  "sourceNoContent": "没有找到内容。请调整内容配置。",
+  "sourceNextPage": "下一页",
+  "sourceNewContent": "新内容",
+  "sourceName": "名称",
+  "sourceEnable": "启用",
+  "sourceUseProxy": "使用应用代理",
+  "sourceClearCredential": "清除已保存的凭据",
+  "sourceSave": "保存",
+  "sourceCredentialSaved": "已保存；留空保留现有凭据",
+  "sourceNumberRequired": "请输入数字",
+  "sourceAppProxy": "应用代理",
+  "sourceProxyAddress": "HTTP(S) 代理地址",
+  "sourceUsername": "用户名",
+  "sourcePassword": "密码",
+  "sourcePasswordSaved": "已保存；留空保留现有密码",
+  "sourceClearPassword": "清除已保存的密码",
+  "sourceMissingPlugin": "缺少插件：{id}",
+  "@sourceMissingPlugin": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "sourceInstanceCount": "{count} 个来源",
+  "@sourceInstanceCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sourceIndexed": "已索引 {count} 张图片",
+  "@sourceIndexed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sourceImported": "已导入 {imported} 张，复用 {reused} 张。{failures}",
+  "@sourceImported": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "reused": {
+        "type": "int"
+      },
+      "failures": {
+        "type": "String"
+      }
+    }
+  },
+  "backupPrivacyHint": "默认备份不包含来源密钥、代理密码和登录会话。携带凭据必须设置加密密码；密码不会保存在应用中。",
+  "backupIncludeCredentials": "包含登录凭据（需要密码加密）",
+  "backupPassword": "备份密码",
+  "backupPasswordHint": "可选；至少 12 个字符，建议使用长密码短语。",
+  "backupConfirmPassword": "再次输入密码",
+  "backupPasswordMinimum": "请输入至少 12 个字符的密码。",
+  "backupPasswordMismatch": "两次输入的密码不一致。",
+  "backupEncryptedSummary": "{date} · 密码加密 · {size}",
+  "@backupEncryptedSummary": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudSubscription": "Still Cloud 永久买断",
+  "subscriptionHint": "一次性买断，用于跨设备元数据同步与有限临时壁纸中继（50 MB / 72 小时，非永久图床）。付款后返回此处刷新权限或查看收据。",
+  "subscriptionUnavailable": "Still Cloud 买断暂未开放。",
+  "purchaseSubscription": "永久买断",
+  "manageSubscription": "查看收据与账单",
+  "refreshSubscription": "刷新权益",
+  "subscriptionFailed": "账单服务暂时不可用，请稍后重试。",
+  "deleteAccountSubscriptionHint": "若仍有待处理付款或旧版订阅，请先处理完成后再删除云端数据。",
+  "accountDeletionSubscriptionActive": "仍有未完成的付款或旧版订阅，请先处理后再删除云端账户。",
+  "aboutImage": "关于这张图片",
+  "desktopTargetHint": "设置桌面壁纸：{target}",
+  "@desktopTargetHint": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryUpdate": "更新壁纸",
+  "libraryUpdateFailures": "{count} 项图片或来源更新失败",
+  "@libraryUpdateFailures": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "imageFit": "画面适配",
+  "imageFitCurrentHint": "仅用于当前图片与目标，不修改显示器默认值。",
+  "imageFitPreviewDisplay": "预览：{display}",
+  "@imageFitPreviewDisplay": {
+    "placeholders": {
+      "display": {
+        "type": "String"
+      }
+    }
+  },
+  "useDisplayDefaults": "使用显示器默认值",
+  "displayImageDefaults": "每屏默认画面适配",
+  "displayImageDefaultsHint": "按物理显示器保存，用于后续图片与自动轮换。",
+  "imageFitUnavailable": "尚未获取屏幕尺寸",
+  "imageFitPreviewHint": "效果预览 · 点击设为壁纸后应用",
+  "imageProcessingPlugins": "图像处理插件",
+  "libraryStreamEnd": "已显示这些来源当前可用的全部图片",
+  "pluginAutoUpdates": "自动更新与订阅",
+  "pluginChannelsHint": "按优先级订阅 GitHub 或自建频道；插件更新后保留配置。",
+  "pluginAutoUpdateEnabled": "后台自动更新（每 6 小时检查）",
+  "pluginChannelMoveUp": "提高频道优先级",
+  "pluginChannelsEmpty": "尚未订阅线上频道。随应用交付的官方插件仍会自动升级。",
+  "pluginChannelUrl": "GitHub 文件链接或 HTTPS 目录地址",
+  "pluginChannelSubscribe": "订阅",
+  "pluginChannelInvalid": "请输入以 /catalog.json 结尾的 HTTPS 地址",
+  "pluginNeverChecked": "尚未检查线上更新",
+  "pluginLastChecked": "上次检查：{time}",
+  "pluginCheckUpdates": "检查插件更新",
+  "pluginUpdateIssues": "部分插件未能更新，继续使用已安装版本",
+  "@pluginLastChecked": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "ruleAnyTrigger": "任一条件满足时执行",
+  "ruleAddTrigger": "添加触发条件",
+  "ruleChooseSource": "至少选择一个图片范围或来源",
+  "ruleMissingSource": "未连接的来源：{id}",
+  "@ruleMissingSource": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadWaitingForWifi": "等待 Wi-Fi，连接后自动继续",
+  "wifiOnlyHint": "非 Wi-Fi 或无法识别网络时暂停新的在线获取，本地图片仍可使用。",
+  "downloadQualityHint": "用于新获取的图片。平衡优先选取长边约 2560 像素的来源版本，节省空间选取约 1920 像素；来源仅提供一个尺寸时使用该版本。",
+  "driverBundled": "随 Still 提供",
+  "driverBundledOtherSystem": "已离线搭载，适用于其它系统或架构；当前不会执行。",
+  "disableDrivers": "停用壁纸驱动",
+  "driversDisabled": "壁纸驱动已停用",
+  "driverSessionPermission": "这个本机程序可以访问当前桌面会话的设置与用户目录，不在沙箱中运行。",
+  "automationConfigurationTitle": "配置文件",
+  "automationConfigurationHint": "基础设置和这份 JSON 文档使用同一套策略。",
+  "automationDraftHint": "导入会填入编辑器，导出会另存当前文本；点击保存后才应用修改。",
+  "automationUnsaved": "有未保存的修改",
+  "automationExternalChange": "配置文件已在其它位置改变。草稿已保留，请重新读取后再保存。",
+  "automationReload": "重新读取",
+  "automationReloadDiscard": "重新读取并替换草稿",
+  "automationPreview": "校验并预览",
+  "automationImport": "导入 JSON",
+  "automationExport": "导出文本",
+  "automationCopy": "复制文本",
+  "automationCopied": "已复制配置文本",
+  "automationSaved": "配置已保存",
+  "automationImported": "已导入编辑器，尚未应用",
+  "automationRestore": "恢复有效配置",
+  "automationRestoreHint": "用最后一次通过校验的配置替换文件和当前草稿。",
+  "automationRestored": "已恢复有效配置",
+  "automationEditorLabel": "自动更换 JSON",
+  "automationPreviewEvent": "模拟事件",
+  "automationPreviewNow": "当前本地时间",
+  "automationPreviewTitle": "策略预览",
+  "automationPreviewHint": "预览使用当前草稿，不设置壁纸，也不保存文件。",
+  "automationPreviewEmpty": "没有适用于此事件的策略。",
+  "automationDecisionPaused": "自动更换已暂停",
+  "automationDecisionDisabled": "策略未启用",
+  "automationDecisionNotDue": "尚未满足触发条件",
+  "automationDecisionOverridden": "由优先级更高的策略处理",
+  "automationDecisionDisplayUnavailable": "目标显示器不可用",
+  "automationDecisionNoCandidate": "没有可用的匹配图片",
+  "automationDecisionUnknown": "当前编辑器尚不识别此结果。",
+  "automationFileTooLarge": "JSON 文件不能超过 1 MiB。",
+  "automationJsonObjectRequired": "请使用 UTF-8 编码的 JSON 对象。",
+  "automationCanonicalExportForbidden": "请用保存配置更新当前文件；导出时选择其它文件。",
+  "automationOperationFailed": "配置操作未能完成。",
+  "automationSelectJson": "导入自动更换配置",
+  "automationSaveJson": "导出自动更换配置文本",
+  "automationSelectedImage": "图片：{title}",
+  "automationDecisionSelected": "从 {count} 张匹配图片中选择",
+  "automationSchemaVersion": "配置版本 {version}",
+  "automationExported": "已导出 {name}",
+  "@automationSelectedImage": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "@automationDecisionSelected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@automationSchemaVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@automationExported": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "automaticWallpaperChanges": "自动更换",
+  "basicRotationPolicy": "常规安排",
+  "customPolicySources": "已配置多种图片范围，可在详细设置中调整。",
+  "automationNoDefaultPolicy": "当前配置没有基础轮换策略。",
+  "createDefaultPolicy": "添加基础轮换",
+  "automationEnabledPolicies": "已启用 {count} 条自动策略",
+  "@automationEnabledPolicies": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "automationRevision": "文件修订",
+  "automationPaused": "所有自动更换已暂停。",
+  "rotationMinimumInterval": "更换间隔至少为 5 秒。",
+  "ruleImageAdaptation": "壁纸适配",
+  "ruleDisplayDefaultAdaptation": "遵循各显示器的显示设置",
+  "ruleNativeAdaptation": "系统原生显示方式",
+  "ruleAdaptationHint": "显示器默认项会遵循各屏幕已保存的显示设置；选择插件后，所有目标屏幕使用该处理方式。",
+  "ruleMissingProcessor": "已配置的处理插件不可用。选择其它方式前会保留原设置。",
+  "ruleUnknownAdaptation": "此适配方式需要更新的编辑器。选择其它方式前会保留原设置。",
+  "bootstrapDataUnavailable": "无法打开 Still 数据",
+  "bootstrapChooseRoot": "请选择要使用的数据目录，Still 会记住这次选择。",
+  "bootstrapUseRoot": "使用此目录",
+  "bootstrapRetry": "重试",
+  "bootstrapSessionOnly": "仅本次使用",
+  "bootstrapRememberFailed": "未能记住这次选择。可以仅本次使用此目录，也可以处理错误后重试。",
+  "bootstrapRootHint": "也可以通过 STILL_DATA_DIR 或 --portable-root <路径> 指定数据目录。",
+  "bootstrapLoading": "正在打开 Still 数据…",
+  "sourceMixSettings": "来源比例",
+  "sourceSetupRequired": "请先配置：{fields}",
+  "sourceInheritSettings": "使用来源设置",
+  "enhanceTitle": "画质增强",
+  "enhanceDownload": "在线模型",
+  "enhanceImport": "本地模型",
+  "enhanceApi": "API 服务",
+  "enhancePrepare": "下载运行组件与模型",
+  "enhanceProbe": "测试所选后端",
+  "enhanceSave": "保存配置",
+  "enhanceModel": "增强模型",
+  "enhanceEndpoint": "AUTOMATIC1111 API 地址",
+  "enhanceAuthorization": "Authorization 请求头（选填）",
+  "enhanceSecretHint": "留空保留已保存凭据。例如 Basic … 或 Bearer …",
+  "enhanceClearSecret": "删除已保存凭据",
+  "enhanceUpscaler": "API 神经网络超分模型名称",
+  "enhanceOutpaint": "使用此 API 进行生成式扩图",
+  "enhancePrompt": "扩图提示词（选填）",
+  "enhanceLocalHint": "使用 Vulkan 显卡离线运行，按需下载约 45–52 MB。无需配置 Python 或 CUDA；启用插件前请测试兼容性。",
+  "enhanceUnsupported": "当前架构尚无可下载的本地运行组件，请选择 API 服务。",
+  "enhanceImportedHint": "导入匹配的 Real-ESRGAN x4 NCNN 文本 .param 与 .bin 文件；此后端不支持 ONNX、PTH 或 Safetensors。运行组件需单独准备。",
+  "enhancePickParam": "选择 .param",
+  "enhancePickWeights": "选择 .bin 并导入",
+  "enhanceApiHint": "图片仅发送到你选择的 API 地址。支持 AUTOMATIC1111 extras 超分与 img2img 局部重绘。取消会关闭请求，共享服务器可能继续计算。",
+  "enhanceConfigured": "已保存。请在插件页启用插件，再在画面适配中选择增强模式。",
+  "enhancePrepared": "运行组件与模型已就绪，请测试所选后端。",
+  "enhanceCompatible": "所选本地模型已在当前设备生成有效测试图片。",
+  "enhanceApiAvailable": "API 能力",
+  "enhanceCancel": "取消任务",
+  "enhancePreparing": "正在准备",
+  "enhanceDownloading": "正在下载模型与运行组件",
+  "enhanceExtracting": "正在校验与安装",
+  "enhanceInference": "正在增强图片细节",
+  "enhanceOutpainting": "正在生成缺失画面",
+  "enhanceSaving": "正在保存增强图片",
+  "enhanceSettings": "配置画质增强",
+  "enhanceOriginal": "原图",
+  "enhanceResult": "处理结果",
+  "enhanceCompare": "对比原图与结果",
+  "enhanceNoUpload": "本地处理时图片保留在当前设备。",
+  "sourceTestConnection": "测试连接",
+  "sourceAuthorizationChoice": "请按上方说明完成一种授权方式，然后测试连接。",
+  "sourceConnectionVerified": "连接成功，可以读取公开图片。",
+  "enhanceInpaintModel": "局部重绘模型",
+  "enhanceInpaintHint": "先关闭扩图并测试 API，查看服务返回的可用局部重绘模型。",
+  "enhanceStrength": "细节增强 · 保留原片质感",
+  "storyTranslating": "正在翻译…",
+  "storyShowOriginal": "原文",
+  "storyShowTranslation": "译文",
+  "storyTranslationRetry": "重新翻译",
+  "storyTranslationFailed": "暂时无法翻译，继续显示原文。",
+  "pluginContentPolicyCategory": "图库策略",
+  "pluginTextProcessorCategory": "文本处理",
+  "pluginUtilityCategory": "功能插件",
+  "wallpaperRecoveryTitle": "确认未完成的壁纸操作",
+  "wallpaperRecoveryDescription": "上次操作的结果尚未确认。请查看桌面后选择如何处理记录；这些操作不会再次设置壁纸。",
+  "wallpaperRecoveryApplied": "壁纸已设置成功",
+  "wallpaperRecoveryAbandon": "放弃这次操作记录",
+  "wallpaperRecoveryRetry": "重新检查并保存",
+  "wallpaperRecoveryOpen": "查看待确认的壁纸操作",
+  "wallpaperRecoverySaving": "壁纸已设置，结果记录仍待保存。",
+  "historyDisconnectedDisplay": "已断开的显示器",
+  "navLocalLibrary": "本地图库",
+  "navPlugins": "插件",
+  "localLibrarySearch": "搜索标题、作者、说明或来源",
+  "editImageInformation": "编辑图片信息",
+  "imageMetadataTitle": "标题",
+  "imageMetadataDescription": "故事与备注",
+  "imageMetadataAuthor": "作者",
+  "imageMetadataLicense": "许可说明",
+  "imageMetadataSource": "来源链接",
+  "imageMetadataCredit": "署名与版权",
+  "imageMetadataRestore": "恢复原始信息",
+  "imageMetadataHint": "修改仅保存在本地图库，原图与来源记录保留。",
+  "imageMetadataConflict": "图片信息已在其它地方更新。你的草稿已保留，可载入最新版本后继续保存。",
+  "imageMetadataReload": "载入最新版本，保留草稿",
+  "pluginTabLocal": "本地插件",
+  "pluginTabStore": "插件商店",
+  "pluginActionConfigure": "配置",
+  "pluginActionInstall": "安装",
+  "pluginActionUninstall": "卸载",
+  "pluginStatusInstalled": "已安装",
+  "pluginStatusAvailable": "可安装",
+  "openPluginCenter": "前往插件中心",
+  "closeAction": "关闭",
+  "navWidgets": "小组件",
+  "widgetsDescription": "管理已启用的小组件实例，自定义内容绑定、外观与显示器位置。",
+  "widgetAdd": "添加小组件",
+  "widgetSurfaceStatusAvailable": "桌面浮层：可用（{backend}）· 应用内：可用",
+  "@widgetSurfaceStatusAvailable": {
+    "placeholders": {
+      "backend": {
+        "type": "String"
+      }
+    }
+  },
+  "widgetSurfaceStatusInAppOnly": "应用内：可用 · 桌面浮层：当前平台暂不可用",
+  "widgetsNoPluginsTitle": "尚未启用小组件插件",
+  "widgetsNoPluginsMessage": "前往插件中心安装并启用小组件插件后，即可在此创建与定制实例。",
+  "widgetsEmptyTitle": "还没有小组件实例",
+  "widgetsEmptyMessage": "点击上方“添加小组件”，从已启用的小组件插件创建实例。",
+  "widgetStatusActive": "已启用",
+  "widgetStatusPaused": "已暂停",
+  "widgetStatusPluginDisabled": "插件已停用",
+  "widgetRefresh": "刷新小组件",
+  "widgetDelete": "删除小组件",
+  "widgetContentBinding": "内容绑定",
+  "widgetBindingCurrentWallpaper": "当前桌面壁纸",
+  "widgetBindingSelectedWallpaper": "当前选中图片",
+  "widgetBindingStandalone": "独立内容",
+  "widgetContentSettings": "内容设置",
+  "widgetDisplaySurfaceAndPosition": "显示表面与位置",
+  "widgetSurfaceInApp": "应用内",
+  "widgetSurfaceDesktop": "桌面",
+  "widgetSurfaceBoth": "两者",
+  "widgetTargetDisplay": "目标显示器",
+  "widgetAnchor": "锚点",
+  "widgetAnchorTopLeft": "左上",
+  "widgetAnchorTopCenter": "顶部居中",
+  "widgetAnchorTopRight": "右上",
+  "widgetAnchorCenterLeft": "左侧居中",
+  "widgetAnchorCenter": "屏幕中央",
+  "widgetAnchorCenterRight": "右侧居中",
+  "widgetAnchorBottomLeft": "左下",
+  "widgetAnchorBottomCenter": "底部居中",
+  "widgetAnchorBottomRight": "右下",
+  "widgetLayer": "层级",
+  "widgetLayerDesktopBottom": "贴近桌面底层",
+  "widgetLayerNormal": "普通窗口层",
+  "widgetLayerAlwaysOnTop": "始终置顶",
+  "widgetLockPosition": "锁定位置",
+  "widgetClickThrough": "桌面鼠标穿透",
+  "widgetResetPosition": "重置位置",
+  "widgetAppearance": "外观定制",
+  "widgetAppearanceSubtitle": "一键切换 Still 画廊美学预设，或微调字体、透度与对齐。",
+  "widgetPresetObsidianGlass": "曜石薄雾",
+  "widgetPresetGalleryPaper": "美术馆宣纸",
+  "widgetPresetMinimalFloating": "极简悬浮",
+  "widgetPresetWarmStone": "温润暖石",
+  "widgetFontSize": "字号：{size}",
+  "@widgetFontSize": {
+    "placeholders": {
+      "size": {
+        "type": "int"
+      }
+    }
+  },
+  "widgetBackgroundOpacity": "背景不透明度：{percent}%",
+  "@widgetBackgroundOpacity": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "widgetCornerRadius": "圆角半径：{radius} px",
+  "@widgetCornerRadius": {
+    "placeholders": {
+      "radius": {
+        "type": "int"
+      }
+    }
+  },
+  "widgetTextColor": "文字颜色",
+  "widgetCardSurface": "背景底色",
+  "widgetGlassTint": "玻璃质感",
+  "widgetShadow": "阴影",
+  "widgetAlignLeft": "左对齐",
+  "widgetAlignCenter": "居中",
+  "widgetAlignRight": "右对齐",
+  "wallpaperSyncDisabledTitle": "跨设备壁纸同步已停用",
+  "wallpaperSyncDisabledSubtitle": "局域网发现、本地 HTTP 传输和云端轮询已停止。已配对设备、分组与本地壁纸均会保留。",
+  "wallpaperSyncTransportsTitle": "壁纸同步传输通道",
+  "wallpaperSyncLanTitle": "局域网同步",
+  "wallpaperSyncLanListening": "正在监听本地端口 {port}（不依赖云端）",
+  "@wallpaperSyncLanListening": {
+    "placeholders": {
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "wallpaperSyncLanStarting": "正在启动本地局域网服务…",
+  "wallpaperSyncLanHint": "在本地局域网内进行点对点直接同步。",
+  "wallpaperSyncCloudTitle": "云端同步",
+  "wallpaperSyncCloudSignedInHint": "通过 Still Cloud 跨网络中继加密壁纸事件。",
+  "wallpaperSyncCloudSignedOutHint": "登录 Still Cloud 以启用跨网络壁纸同步。",
+  "wallpaperSyncReceiveTitle": "接收传入壁纸",
+  "wallpaperSyncReceiveSubtitle": "允许已授权设备向本设备发送壁纸。",
+  "wallpaperSyncTargetsTitle": "同步目标",
+  "wallpaperSyncTargetAll": "全部已授权设备",
+  "wallpaperSyncTargetSelected": "选定设备",
+  "wallpaperSyncTargetGroups": "设备分组",
+  "wallpaperSyncTransportLan": "局域网",
+  "wallpaperSyncTransportCloud": "云端",
+  "wallpaperSyncLiveCardTitle": "实时同步当前壁纸",
+  "wallpaperSyncNoDesktopWallpaper": "尚未选择当前桌面壁纸。",
+  "wallpaperSyncSendCurrent": "同步当前壁纸",
+  "wallpaperSyncCopyFavoritesTitle": "复制收藏壁纸",
+  "wallpaperSyncCopyFavoritesSummary": "{count} 张收藏壁纸 · 复制到远端图库，不更改对方桌面。",
+  "@wallpaperSyncCopyFavoritesSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wallpaperSyncPairingRequest": "来自 {name} 的配对请求",
+  "@wallpaperSyncPairingRequest": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wallpaperSyncPairingCodeLine": "{host} · 验证码：{code}",
+  "@wallpaperSyncPairingCodeLine": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      },
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "wallpaperSyncReject": "拒绝",
+  "wallpaperSyncApprove": "同意",
+  "wallpaperSyncApproved": "已同意",
+  "wallpaperSyncLanPeersTitle": "局域网设备",
+  "wallpaperSyncConnectHostPort": "连接主机:端口",
+  "wallpaperSyncNoLanPeers": "尚未发现或配对局域网设备。",
+  "wallpaperSyncPeerPaired": "已配对",
+  "wallpaperSyncPeerDiscovered": "已发现",
+  "wallpaperSyncPeerOnline": "在线",
+  "wallpaperSyncPeerOffline": "离线",
+  "wallpaperSyncUnpair": "取消配对",
+  "wallpaperSyncPair": "配对",
+  "wallpaperSyncTransfersTitle": "传输与应用状态",
+  "wallpaperSyncNoTransfers": "尚无壁纸同步传输记录。",
+  "wallpaperSyncDirectionReceived": "已接收",
+  "wallpaperSyncDirectionSent": "已发送",
+  "wallpaperSyncIntentLiveDesktop": "实时桌面",
+  "wallpaperSyncPhasePending": "等待中",
+  "wallpaperSyncPhaseUploading": "上传中",
+  "wallpaperSyncPhaseDownloading": "下载中",
+  "wallpaperSyncPhaseVerified": "已校验",
+  "wallpaperSyncPhaseReusedLocal": "复用本地",
+  "wallpaperSyncPhaseFailed": "失败",
+  "wallpaperSyncPhaseCancelled": "已取消",
+  "wallpaperSyncApplyLibraryOnly": "仅入库",
+  "wallpaperSyncApplyPending": "待应用",
+  "wallpaperSyncApplyApplied": "已应用",
+  "wallpaperSyncApplySuperseded": "已被覆盖",
+  "wallpaperSyncApplyManualOverride": "手动覆盖",
+  "wallpaperSyncApplyRejectedDisabled": "已关闭接收",
+  "wallpaperSyncApplyFailed": "应用失败",
+  "wallpaperSyncPairDialogTitle": "配对局域网设备",
+  "wallpaperSyncVerifyDialogTitle": "验证 {name}",
+  "@wallpaperSyncVerifyDialogTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wallpaperSyncHostLabel": "主机名或 IP 地址",
+  "wallpaperSyncPortLabel": "局域网同步端口",
+  "wallpaperSyncVerifyInstructions": "请在 {name}（{host}:{port}）上同意此请求，然后输入对方显示的 6 位配对码。",
+  "@wallpaperSyncVerifyInstructions": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "host": {
+        "type": "String"
+      },
+      "port": {
+        "type": "int"
+      }
+    }
+  },
+  "wallpaperSyncCodeLabel": "6 位配对码",
+  "wallpaperSyncRequestPairing": "发起配对",
+  "wallpaperSyncVerifyAndPair": "验证并配对",
+  "wallpaperSyncErrorInvalidHostPort": "请输入有效的局域网主机和端口（1–65535）。",
+  "wallpaperSyncErrorInvalidCode": "请输入 6 位数字配对码。",
+  "wallpaperSyncErrorAwaitingApproval": "请先在 {name} 上同意此配对请求。",
+  "@wallpaperSyncErrorAwaitingApproval": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wallpaperSyncErrorWrongCode": "配对码错误，剩余尝试次数：{attempts}。",
+  "@wallpaperSyncErrorWrongCode": {
+    "placeholders": {
+      "attempts": {
+        "type": "int"
+      }
+    }
+  },
+  "wallpaperSyncErrorRejected": "配对请求已被拒绝。",
+  "wallpaperSyncErrorExpired": "配对码已过期，请重新发起。",
+  "wallpaperSyncErrorRateLimited": "失败次数过多，请重新发起。",
+  "pluginUiPageUnavailable": "此插件页面已不可用",
+  "pluginUiEnablePlugin": "启用插件",
+  "pluginUiReadOnlyNotice": "请使用此功能原有的设置；此扩展页面目前为只读。",
+  "pluginUiReloadConfig": "重新载入已保存配置",
+  "pluginUiCancelAction": "取消操作",
+  "pluginUiDismiss": "关闭提示",
+  "pluginUiNoResultYet": "尚无结果",
+  "pluginUiConfigureInList": "请在插件提供的列表中配置。",
+  "pluginUiSecretWillRemove": "保存配置时删除已存凭据",
+  "pluginUiSecretWillSave": "保存配置时才会私有保存新值",
+  "pluginUiSecretSavedRetain": "已私有保存；留空保留已存值",
+  "pluginUiSecretSavePrivately": "保存配置时私有保存",
+  "pluginUiRemoveSavedCredential": "删除已存凭据",
+  "collectionFindSource": "查找来源",
+  "collectionEmptySources": "添加来源后即可调整出现频率。",
+  "collectionNoMatchingSources": "没有匹配的来源",
+  "collectionShowMore": "显示更多（剩余 {count} 项）",
+  "@collectionShowMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "collectionUnnamedSource": "未命名来源",
+  "collectionDisabledKept": "已停用 · 保留偏好",
+  "collectionIntegerRangeError": "请输入 {min}–{max} 的整数",
+  "@collectionIntegerRangeError": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "contentPolicyTitle": "首页混排",
+  "contentPolicyHint": "权重影响之后加载的图片，已显示顺序保持不变；不影响壁纸轮换。",
+  "contentPolicyEmpty": "安装内容排序插件后可调整来源比例。",
+  "storyTranslationTitle": "故事翻译",
+  "storyTranslationPrivacyHint": "保留原文和署名。只有启用并配置后才向所选服务发送故事文字，不发送壁纸图片。",
+  "storyTranslationPluginLabel": "翻译插件",
+  "storyTranslationAutoTranslate": "自动翻译选中图片的故事",
+  "storyTranslationExecutionLocation": "执行位置",
+  "storyTranslationLocalService": "本机 · 模型服务",
+  "storyTranslationRemoteApi": "API · 局域网或远程服务",
+  "storyTranslationLocalServiceHint": "连接本机已运行的 OpenAI 兼容模型服务（如 LM Studio、llama.cpp 或 Ollama）。不会下载模型，此模式不接受远程地址。请选本地模型，本机服务也可能转发云端模型。",
+  "storyTranslationRemoteApiHint": "故事文字会发送至你选择的 API。远程服务须使用 HTTPS，内网 IP 可使用 HTTP，不会自动切换到云端。",
+  "storyTranslationBaseUrl": "OpenAI 兼容服务地址",
+  "storyTranslationModelId": "模型标识",
+  "storyTranslationReturnedModels": "服务返回的模型",
+  "storyTranslationApiKey": "API 密钥（可选）",
+  "storyTranslationApiKeyHint": "使用私有凭据保存。留空则保留已存密钥。",
+  "storyTranslationRemoveKey": "删除已存密钥",
+  "storyTranslationConfigSaved": "配置已保存",
+  "storyTranslationCheckConnection": "检查连接和模型",
+  "storyTranslationConnectedNotice": "连接成功，已获取模型列表。此检查验证连接，不代表翻译质量。",
+  "sourceWorkspaceDescription": "管理来源实例并检查内容，图片在首页持续获取。",
+  "sourceBrowseWallpapers": "浏览壁纸",
+  "sourceFindInstance": "搜索来源实例",
+  "sourceNoInstancesFound": "没有找到来源实例。",
+  "sourcePluginLabel": "来源插件",
+  "sourceConfigureInstance": "配置来源实例",
+  "sourceManageInstances": "管理来源实例与内容",
+  "sourcePluginDisabledNotice": "来源插件已停用，首页暂不获取新图片。仍可配置与检查。",
+  "sourceFieldChangedExternally": "此字段已在其他地方更改。草稿已保留，请核对来源设置，或放弃更改以载入已保存内容。",
+  "sourceContentRemovedExternally": "此内容已在其他地方移除。草稿已保留，请关闭编辑器并选择其他内容。",
+  "sourceMaintenancePaused": "维护期间暂停来源修改，草稿已保留。",
+  "sourceCredentialDraftNotice": "凭据更改已暂存在草稿中，不回显内容。",
+  "sourceUnsavedChanges": "未保存更改",
+  "sourceDiscardChanges": "放弃更改",
+  "driverCommandTemplatesTitle": "壁纸命令与模板",
+  "driverCommandTemplatesSubtitle": "选择已安装的工具，或配置自己的命令",
+  "driverTestSelectWallpaperFirst": "请先选择一张壁纸",
+  "driverTestMismatch": "命令已执行，但查询到的壁纸不匹配",
+  "driverTestVerified": "壁纸已设置，系统查询确认成功",
+  "driverTestUnverified": "命令已执行；当前配置未提供可验证的壁纸查询",
+  "driverCommandConfigSaved": "配置已保存。",
+  "driverCommandChooseExecutable": "选择可执行程序",
+  "driverCommandExecutableLabel": "可执行程序",
+  "driverCommandExecutableHelper": "绝对路径或 PATH 中的程序名；不要填写整条 shell 命令。",
+  "driverCommandChooseProgram": "选择程序",
+  "driverCommandArgumentsTitle": "独立参数",
+  "driverCommandAddArgument": "添加参数",
+  "driverCommandRemoveArgument": "删除参数",
+  "driverCommandTimeoutLabel": "超时（1–10 秒）",
+  "driverCommandLoadError": "无法读取驱动配置。",
+  "driverCommandReload": "重新读取",
+  "driverCommandRestoreAuto": "恢复自动模式",
+  "driverCommandTitle": "壁纸命令",
+  "driverCommandIntro": "Still 继续负责取图和画面适配，命令只接收最后的本地图片。",
+  "driverCommandUseCustom": "使用自定义命令",
+  "driverCommandUseCustomHint": "关闭后使用自动检测的桌面适配。",
+  "driverCommandStartTemplate": "从模板开始",
+  "driverCommandCustomProgram": "自定义程序",
+  "driverCommandArgsHelp": "每行是一个参数，空格与引号会原样保留，不需要 shell 引号。{imageToken} 为最终图片，{displayToken} 为显示器标识，{placementToken} 为适配方式。字面花括号写作 {openBrace} 和 {closeBrace}。",
+  "@driverCommandArgsHelp": {
+    "placeholders": {
+      "imageToken": {
+        "type": "String"
+      },
+      "displayToken": {
+        "type": "String"
+      },
+      "placementToken": {
+        "type": "String"
+      },
+      "openBrace": {
+        "type": "String"
+      },
+      "closeBrace": {
+        "type": "String"
+      }
+    }
+  },
+  "driverCommandDisplaysAndQuery": "显示器与查询",
+  "driverCommandPerDisplay": "命令支持逐屏设置",
+  "driverCommandPerDisplayHint": "参数必须使用 {displayToken}；当前会话还需提供稳定显示器标识。",
+  "@driverCommandPerDisplayHint": {
+    "placeholders": {
+      "displayToken": {
+        "type": "String"
+      }
+    }
+  },
+  "driverCommandPlacementsTitle": "程序支持的适配",
+  "driverCommandQueryTitle": "查询真实当前壁纸",
+  "driverCommandQueryHint": "未提供查询时无法可靠撤销；查询只能恢复图片，不能恢复外部桌面外观。",
+  "driverCommandQueryOutput": "查询输出",
+  "driverCommandQueryPathMap": "JSON：显示器标识 → 绝对图片路径",
+  "driverCommandQueryPath": "单个绝对图片路径（全部显示器）",
+  "driverCommandNoLockScreen": "自定义命令不提供独立锁屏设置。",
+  "driverCommandConfirmTitle": "允许上方程序和参数更改我的桌面",
+  "driverCommandConfirmHint": "修改程序或参数后需要重新确认。试设会真实更换壁纸。",
+  "driverCommandSaveAndEnable": "保存并启用",
+  "driverCommandSaveAuto": "保存自动模式",
+  "driverCommandTryCurrent": "试设当前壁纸",
+  "driverCommandDiscardReload": "丢弃草稿并重新读取",
+  "driverCommandActionFailed": "操作未完成。",
+  "driverCommandStateUnverified": "命令已执行；未确认系统壁纸状态。",
+  "hideWallpaper": "隐藏此壁纸",
+  "restoreHiddenWallpapers": "恢复已屏蔽壁纸（{count}）",
+  "filterLandscapeOnly": "仅横屏壁纸",
+  "filterMatchDisplay": "高清适配屏幕（≥80%）",
+  "filterToneAll": "全部色调",
+  "filterToneDark": "深色壁纸",
+  "filterToneLight": "浅色壁纸",
+  "@restoreHiddenWallpapers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "enhanceBuiltin": "内置即时",
+  "enhanceBuiltinHint": "离线 CPU 空间缩放与锐化，无需下载模型；不生成缺失画面。神经增强需要兼容的可选运行组件和模型。",
+  "enhanceAlgoAuto": "智能自动 · 自动识别摄影/插画",
+  "enhanceAlgoFsr1": "空间增强 · 边缘适配",
+  "enhanceAlgoAnime4k": "插画增强 · 线条处理",
+  "enhanceAlgoLanczosCas": "纹理保留 · Lanczos",
+  "wallpaperSyncV2Title": "安全连接设备",
+  "wallpaperSyncV2Steps": "请求 → 确认 → 完成",
+  "wallpaperSyncV2Instructions": "在一台设备上创建请求，交给另一台设备导入。再将对方的确认邀请粘贴回来，即可建立加密连接。只交换你本人设备上生成的配对信息。",
+  "wallpaperSyncV2Create": "创建配对请求",
+  "wallpaperSyncV2CopyRequest": "复制请求，发给另一台设备",
+  "wallpaperSyncV2CopyConfirmation": "复制确认邀请，发回原设备",
+  "wallpaperSyncV2Paste": "粘贴并继续",
+  "wallpaperSyncV2Input": "来自另一台设备的配对信息",
+  "wallpaperSyncV2ConfirmPeer": "允许与 {name} 配对？",
+  "@wallpaperSyncV2ConfirmPeer": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wallpaperSyncV2Approve": "确认并复制邀请",
+  "wallpaperSyncV2Waiting": "等待对方完成。配对信息仅在 5 分钟内有效，过期后请重新发起。",
+  "wallpaperSyncV2Connected": "已与 {name} 建立加密连接",
+  "@wallpaperSyncV2Connected": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "wallpaperSyncV2Done": "完成",
+  "wallpaperSyncV2Repair": "需要重新配对 · 旧版连接已停用",
+  "wallpaperSyncV2Connect": "连接另一台设备",
+  "wallpaperSyncV2Secure": "已配对 · 加密连接",
+  "wallpaperSyncV2Invalid": "配对信息无效或已过期，请从另一台设备重新复制。",
+  "wallpaperSyncV2ConnectionFailed": "加密连接未完成，请确认两台设备已开启局域网连接，并重新交换配对信息。",
+  "wallpaperSyncV2IdentityMismatch": "这份确认邀请不属于本机请求。请先在本机创建请求，再交换确认邀请。",
+  "enhanceDeviceAdvanced": "GPU 设备（高级）",
+  "enhanceDeviceAutomatic": "自动 · 使用已验证 GPU",
+  "enhanceDeviceDiscover": "检测设备",
+  "enhanceDeviceDiscovered": "已检测，尚未测试",
+  "enhanceDeviceSelected": "已验证推理设备",
+  "enhanceDeviceHint": "检测只列出设备，不运行模型。使用前需测试兼容性；更换显卡或驱动后需重测。指定显卡失败时不会换卡。",
+  "enhanceDeviceMemoryUnmeasured": "GPU 显存占用尚未测量",
+  "dockPreviousWallpaper": "上一张",
+  "dockNextWallpaper": "下一张",
+  "dockPausePlayback": "暂停自动换壁纸",
+  "dockRevealInGallery": "在画廊中定位当前壁纸",
+  "localTasteLearning": "本地品味学习（{count} 条偏好）",
+  "resetTasteProfile": "重置本地品味记录",
+  "pluginWidgetEnableHint": "启用此小组件插件后，可在“小组件”页面添加实例并自定义外观与位置。",
+  "pluginManageInWidgets": "在小组件页管理",
+  "pluginAvailableOptions": "提供的选项",
+  "pluginNoConfigFields": "此插件无需额外配置。",
+  "syncServerDetect": "连接检测",
+  "syncServerDetectedSelfHosted": "已检测到自托管服务器（邮箱密码登录） v{version}",
+  "syncServerDetectedHosted": "已检测到托管服务器（OIDC 登录） v{version}",
+  "syncAllowPrivateHttpTitle": "允许私有局域网使用 HTTP（LAN / Tailscale / .local）",
+  "syncAllowPrivateHttpSubtitle": "公网域名仍强制要求 HTTPS",
+  "syncAuthModePassword": "自托管密码登录",
+  "syncErrorHttpsRequired": "公网地址必须使用 HTTPS；局域网地址请先勾选允许私有局域网 HTTP",
+  "syncErrorServerReachCode": "无法连接到服务器（{code}）",
+  "syncErrorServerConnect": "无法连接到服务器，请确认地址和端口正确",
+  "authCreateSelfHostedAccount": "创建自托管账户",
+  "authSignInSelfHostedServer": "登录自托管服务器",
+  "authTabSignIn": "登录",
+  "authTabRegister": "注册",
+  "authEmailLabel": "邮箱",
+  "authEmailInvalid": "请输入有效的邮箱地址",
+  "authPasswordLabel": "密码",
+  "authPasswordHelperMin8": "至少 8 位字符",
+  "authPasswordRequired": "请输入密码",
+  "authPasswordMin8Error": "密码至少需要 8 位字符",
+  "authDisplayNameOptional": "显示名称（可选）",
+  "authInviteCodeLabel": "邀请码",
+  "authInviteCodeRequired": "此服务器需要邀请码才能注册",
+  "authCreateAndSignIn": "创建并登录",
+  "authErrorInvalidCredentials": "邮箱或密码错误",
+  "authErrorEmailExists": "该邮箱已被注册",
+  "authErrorInvalidInvite": "邀请码无效",
+  "authErrorRegistrationDisabled": "此服务器已关闭新用户注册",
+  "authErrorRateLimited": "尝试过于频繁，请稍后再试",
+  "authErrorGeneric": "认证失败，请检查服务器连接与凭据",
+  "@localTasteLearning": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@syncServerDetectedSelfHosted": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@syncServerDetectedHosted": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@syncErrorServerReachCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "widgetTabContent": "内容",
+  "widgetTabAppearance": "外观",
+  "widgetTabPlacement": "位置",
+  "widgetTextAddRemote": "添加订阅",
+  "widgetTextImportFile": "导入文本文件",
+  "widgetTextPending": "尚未获取",
+  "widgetTextEntryCount": "{count} 条内容",
+  "widgetTextStale": "正在显示已保存内容；最近一次更新失败。",
+  "widgetTextFailure": "更新失败：{error}",
+  "widgetTextFormatHelp": "支持的文件与订阅格式",
+  "widgetTextUnsupportedFormat": "此内容槽位不支持该文件格式。",
+  "widgetTextRemoteTitle": "文本订阅",
+  "widgetTextImportedTitle": "导入的内容集",
+  "widgetTextNameValidation": "请输入来源名称（UTF-8 编码不超过 200 字节）。",
+  "widgetTextUrl": "来源网址",
+  "widgetTextPublicUrlHint": "仅支持公开 HTTP(S) 来源；同步的网址中不保存凭据。",
+  "widgetTextInvalidUrl": "请输入完整的公开 HTTP(S) 网址，不含凭据或锚点。",
+  "widgetTextFormat": "格式",
+  "widgetTextRefreshSeconds": "更新间隔（秒）",
+  "widgetTextIntervalValidation": "请输入 60 至 86400 之间的整数。",
+  "widgetTextFormatGuide": "文件须为 UTF-8。TXT/MD 每行一条，可在 — 后填写 作者 | 出处 | 网址。JSON 使用字符串数组，或含 text 及可选 author、source、source_url 的对象数组。RSS/Atom 读取条目描述或摘要；不保证支持其他 API 返回结构。最多 {count} 条、{kib} KiB。",
+  "@widgetTextEntryCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@widgetTextFailure": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "@widgetTextFormatGuide": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "kib": {
+        "type": "int"
+      }
+    }
+  },
+  "wallpaperSyncLocalStorageTitle": "本地壁纸中转存储与端到端加密",
+  "wallpaperSyncLocalStorageSummaryRelay": "在线图源由设备直接重拉；纯本地图片默认走端到端加密的临时云中转（送达即焚或 72 小时自动销毁，50 MB 滚动池）。",
+  "wallpaperSyncLocalStorageSummaryByos": "已启用自选 WebDAV / S3 存储，纯本地壁纸将加密长期同步至你的个人空间。",
+  "wallpaperSyncByosModeDefault": "官方临时中转",
+  "wallpaperSyncByosModeWebdav": "WebDAV",
+  "wallpaperSyncByosModeS3": "S3 / R2",
+  "wallpaperSyncByosEndpointLabel": "服务地址（Endpoint URL）",
+  "wallpaperSyncByosEndpointHintWebdav": "https://dav.jianguoyun.com/dav/still",
+  "wallpaperSyncByosEndpointHintS3": "https://<account>.r2.cloudflarestorage.com",
+  "wallpaperSyncByosUsernameLabel": "用户名",
+  "wallpaperSyncByosAccessKeyLabel": "Access Key ID",
+  "wallpaperSyncByosPasswordLabel": "密码 / 应用专用密码",
+  "wallpaperSyncByosSecretKeyLabel": "Secret Access Key",
+  "wallpaperSyncByosBucketLabel": "存储桶名称（Bucket）",
+  "wallpaperSyncByosRegionLabel": "区域（Region）",
+  "wallpaperSyncByosPrefixLabel": "目录 / 路径前缀",
+  "wallpaperSyncByosAllowLanHttp": "允许局域网 / NAS 使用 HTTP",
+  "wallpaperSyncE2eePassphraseLabel": "零知识加密口令（可选）",
+  "wallpaperSyncE2eePassphraseHint": "留空则使用默认自动加密；填写后请在所有设备输入相同口令，连云端数据库也无法解开密钥。",
+  "wallpaperSyncByosTestButton": "测试连接",
+  "wallpaperSyncByosSaveButton": "保存存储配置",
+  "wallpaperSyncByosTestSuccess": "连接测试通过。",
+  "wallpaperSyncByosSaved": "本地存储配置已保存。"
+}

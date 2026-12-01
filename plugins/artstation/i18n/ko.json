@@ -1,0 +1,14 @@
+{
+  "name": "ArtStation",
+  "description": "별도 설정 없이 인기 환경 콘셉트 아트를 탐색하거나 공개 JSON 피드로 원하는 ArtStation 아티스트 포트폴리오를 구독합니다.",
+  "fields": {
+    "artist": {
+      "label": "아티스트 사용자 이름 또는 포트폴리오 URL(선택)",
+      "description": "비워 두면 커뮤니티 작품 피드를 사용하며, 특정 아티스트나 포트폴리오 URL을 입력할 수 있습니다."
+    },
+    "allow_nsfw": {
+      "label": "성인용 작품 허용"
+    }
+  },
+  "strings": {}
+}

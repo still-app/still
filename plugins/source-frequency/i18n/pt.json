@@ -1,0 +1,10 @@
+{
+  "name": "Frequência de fontes",
+  "description": "Equilibre com que frequência cada fonte aparece na sua galeria mista.",
+  "fields": {
+    "weights": {
+      "label": "Frequência de fontes"
+    }
+  },
+  "strings": {}
+}

@@ -1,0 +1,49 @@
+{
+  "name": "Reddit",
+  "description": "منشورات زمنية من أرشيف Arctic Shift المستقل أو عبر Reddit OAuth الرسمي المعتمد؛ قد يتعطل الأرشيف مؤقتًا.",
+  "fields": {
+    "source_type": {
+      "label": "نوع المصدر",
+      "options": {
+        "subreddit": "مجتمع Subreddit",
+        "user": "منشورات المستخدم"
+      }
+    },
+    "name": {
+      "label": "اسم المجتمع أو المستخدم"
+    },
+    "sort": {
+      "label": "الترتيب"
+    },
+    "period": {
+      "label": "الفترة الزمنية (الأعلى)",
+      "options": {
+        "day": "يوم",
+        "week": "أسبوع",
+        "month": "شهر",
+        "year": "سنة",
+        "all": "كل الأوقات"
+      }
+    },
+    "allow_nsfw": {
+      "label": "السماح بمحتوى NSFW"
+    },
+    "oauth_token": {
+      "label": "رمز وصول OAuth (اختياري)",
+      "description": "اتركه فارغاً للتصفح العام بدون إعداد، أو أدخل رمز OAuth للاتصال بـ oauth.reddit.com."
+    },
+    "client_id": {
+      "label": "معرّف عميل OAuth",
+      "description": "معرّف تطبيق اختياري؛ يُستخدم مع سر العميل للحصول على رمز OAuth وتجديده."
+    },
+    "client_secret": {
+      "label": "سر عميل OAuth",
+      "description": "يُحفظ بأمان في نسخة هذا المصدر فقط."
+    },
+    "oauth_refresh_token": {
+      "label": "رمز تحديث OAuth",
+      "description": "اختياري لرموز المستخدمين؛ تفويض التطبيق فقط لا يحتاج إليه."
+    }
+  },
+  "strings": {}
+}

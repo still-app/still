@@ -1,0 +1,11 @@
+[package]
+name = "wallpaper-plugin-wallpaper-notes"
+version = "0.2.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+[lib]
+crate-type = ["cdylib", "rlib"]
+[dependencies]
+serde_json.workspace = true
+wallpaper-plugin-sdk = { path = "../../crates/wallpaper-plugin-sdk" }

@@ -1,0 +1,14 @@
+{
+  "name": "ArtStation",
+  "description": "Browse trending Environment Concept Art out of the box, or follow any ArtStation artist portfolio via public JSON feeds.",
+  "fields": {
+    "artist": {
+      "label": "Artist username or portfolio URL (optional)",
+      "description": "Leave empty for the community artwork feed, or enter an artist username or portfolio URL."
+    },
+    "allow_nsfw": {
+      "label": "Allow adult projects"
+    }
+  },
+  "strings": {}
+}

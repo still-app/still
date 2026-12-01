@@ -1,0 +1,19 @@
+{
+  "name": "MediaRSS",
+  "description": "互換性のある任意の HTTPS Media RSS フィードから画像を購読します。",
+  "fields": {
+    "preset": {
+      "label": "プリセットフィード",
+      "options": {
+        "nasa_iotd": "NASA 今日の画像",
+        "wikimedia_potd": "ウィキメディア・コモンズ 今日の秀逸な画像",
+        "artstation": "ArtStation",
+        "custom": "カスタムフィード URL"
+      }
+    },
+    "feed_url": {
+      "label": "カスタムフィード URL"
+    }
+  },
+  "strings": {}
+}

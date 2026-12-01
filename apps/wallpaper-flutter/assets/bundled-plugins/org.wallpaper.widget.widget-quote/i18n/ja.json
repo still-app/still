@@ -1,0 +1,42 @@
+{
+  "name": "デイリー名言ウィジェット",
+  "description": "写真の物語、購読した文章、読み込んだ引用集、厳選された言葉や自分の言葉を表示します。",
+  "fields": {
+    "collection": {
+      "label": "コンテンツ集",
+      "description": "写真の物語、購読先、読み込んだファイル、内蔵の名言、または自分の言葉を選びます。",
+      "options": {
+        "curated": "収録済みパブリックドメイン",
+        "custom": "カスタムのみ",
+        "both": "両方",
+        "story": "写真の物語",
+        "feed": "購読先",
+        "imported": "読み込んだ引用集",
+        "all": "利用可能なすべてのコンテンツ"
+      }
+    },
+    "custom_quotes": {
+      "label": "カスタム名言",
+      "description": "1行に1件：名言 — 作者 | 出典"
+    },
+    "cadence": {
+      "label": "切り替え間隔",
+      "description": "自動更新の頻度を設定します。",
+      "options": {
+        "manual": "手動のみ",
+        "hourly": "1時間ごと",
+        "daily": "毎日",
+        "custom_minutes": "カスタム（分）"
+      }
+    },
+    "interval_minutes": {
+      "label": "間隔（分）",
+      "description": "更新間隔（1〜1440分）。"
+    },
+    "show_attribution": {
+      "label": "作者と出典を表示",
+      "description": "利用可能な場合に作者と出典を表示します。"
+    }
+  },
+  "strings": {}
+}

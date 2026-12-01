@@ -1,0 +1,13 @@
+{
+  "name": "Google Earth View",
+  "description": "Спутниковые пейзажи из архива Earth View и пользовательских JSON-каталогов.",
+  "fields": {
+    "catalog_url": {
+      "label": "URL авторизованного каталога"
+    },
+    "region": {
+      "label": "Фильтр по региону"
+    }
+  },
+  "strings": {}
+}

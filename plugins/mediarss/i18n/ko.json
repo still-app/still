@@ -1,0 +1,19 @@
+{
+  "name": "MediaRSS",
+  "description": "호환되는 모든 HTTPS Media RSS 피드에서 이미지를 구독합니다.",
+  "fields": {
+    "preset": {
+      "label": "피드 프리셋",
+      "options": {
+        "nasa_iotd": "NASA 오늘의 이미지",
+        "wikimedia_potd": "위키미디어 공용 오늘의 그림",
+        "artstation": "ArtStation",
+        "custom": "사용자 지정 피드 URL"
+      }
+    },
+    "feed_url": {
+      "label": "사용자 지정 피드 URL"
+    }
+  },
+  "strings": {}
+}

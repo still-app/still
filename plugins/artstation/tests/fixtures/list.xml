@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<rss xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel><title>Artist</title>
+    <item>
+      <guid>project-1</guid>
+      <title>Quiet city</title>
+      <link>https://www.artstation.com/artwork/project-1</link>
+      <author>Ada Artist</author>
+      <media:content url="https://cdna.artstation.com/p/assets/images/images/project.jpg" type="image/jpeg" width="2560" height="1440" />
+    </item>
+  </channel>
+</rss>

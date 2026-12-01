@@ -1,0 +1,427 @@
+{
+  "version": "editorial-v5-20261201",
+  "smallIconMax": 64,
+  "wordmarkMinimumWidth": 96,
+  "files": [
+    {
+      "path": "assets/brand/system/icons/still-16.png",
+      "bytes": 476,
+      "sha256": "558f8d2b641a56be9bc3b6aec06766fd6deee2649f4e551c0e67a9042987dd6c"
+    },
+    {
+      "path": "assets/brand/system/icons/still-20.png",
+      "bytes": 593,
+      "sha256": "778708f637f073ab46d309d08bfbdb386336b79083f926dda4a0a109849be6a2"
+    },
+    {
+      "path": "assets/brand/system/icons/still-24.png",
+      "bytes": 745,
+      "sha256": "104729a58b8e10042425b3705b6eafdcbc4baf529b52e0fcfcf1f4ac7321191e"
+    },
+    {
+      "path": "assets/brand/system/icons/still-32.png",
+      "bytes": 1032,
+      "sha256": "425b3907b2a1494d88dd994b8f8e26832eebee13c7507f9c46bdd23738ee2c27"
+    },
+    {
+      "path": "assets/brand/system/icons/still-40.png",
+      "bytes": 1268,
+      "sha256": "6f21bcdc733b364d88c0c58cab13bee2a39cb9fa14b829aa514d33063dc3111f"
+    },
+    {
+      "path": "assets/brand/system/icons/still-48.png",
+      "bytes": 1530,
+      "sha256": "843b6e1acb2b393f81ee062671b727b2d1a4d29728cf633fee29c4240d2fefe6"
+    },
+    {
+      "path": "assets/brand/system/icons/still-64.png",
+      "bytes": 2014,
+      "sha256": "ac8c9d6dce118dfb559bcb5d15aa3d9078c87381685ee3409bd8ed787526a4ce"
+    },
+    {
+      "path": "assets/brand/system/icons/still-96.png",
+      "bytes": 6637,
+      "sha256": "2534b19bbac562c52ade7e70c47829b88b808ca5f8bda70ce64f94079e0164e6"
+    },
+    {
+      "path": "assets/brand/system/icons/still-128.png",
+      "bytes": 9123,
+      "sha256": "382421768988c870a4e6e5b95b08825b31e9402b8c7e8da3a2eb85113db66bf8"
+    },
+    {
+      "path": "assets/brand/system/icons/still-180.png",
+      "bytes": 13464,
+      "sha256": "8710976c90c289b09187969a6892c00db1e57d8b2cfc937f27ee11709b265815"
+    },
+    {
+      "path": "assets/brand/system/icons/still-192.png",
+      "bytes": 14696,
+      "sha256": "fcad18e2ebad57f619d8734d118e5f6a079880c72066c3fb3a1330e45fd89c2e"
+    },
+    {
+      "path": "assets/brand/system/icons/still-256.png",
+      "bytes": 21217,
+      "sha256": "bdf8298458476f4a16b18c00c3283710ea3d52d639d0c2b6eef2c6e61f97b7e6"
+    },
+    {
+      "path": "assets/brand/system/icons/still-512.png",
+      "bytes": 51902,
+      "sha256": "932ce6e2f35c55eca67d115a39dbd13038bc49402fec2e9e1d4ef0e1b51ed7fc"
+    },
+    {
+      "path": "assets/brand/system/icons/still-1024.png",
+      "bytes": 87352,
+      "sha256": "8b2e5b9e84f4a127dd50596997bc523ab706c6199de63ac9aa73c0d84c06b95a"
+    },
+    {
+      "path": "assets/brand/system/still-wordmark-light.png",
+      "bytes": 58058,
+      "sha256": "ffd23bb0f1108dddc17c93dcd54ab615d0f06ea187fa3102bbe62e905ad51e7e"
+    },
+    {
+      "path": "assets/brand/system/still-wordmark-dark.png",
+      "bytes": 58049,
+      "sha256": "42fc2ee61fff9fba41b6cb8aabff64e036174754fc8c638ed68f785cc16cf3f4"
+    },
+    {
+      "path": "assets/brand/system/still-app-icon.png",
+      "bytes": 87352,
+      "sha256": "8b2e5b9e84f4a127dd50596997bc523ab706c6199de63ac9aa73c0d84c06b95a"
+    },
+    {
+      "path": "assets/brand/still-icon.svg",
+      "bytes": 116655,
+      "sha256": "80d311902b01a93f8458172ae719fbb1e055241a844ba6b7863075a564670b77"
+    },
+    {
+      "path": "website/public/assets/still-favicon.svg",
+      "bytes": 720,
+      "sha256": "26497296d8b6365c54ce8a6a6bf96f53b332fede2ef16290c937e9423c5e648d"
+    },
+    {
+      "path": "website/public/assets/still-mark.svg",
+      "bytes": 720,
+      "sha256": "26497296d8b6365c54ce8a6a6bf96f53b332fede2ef16290c937e9423c5e648d"
+    },
+    {
+      "path": "website/public/assets/still-wordmark.svg",
+      "bytes": 77592,
+      "sha256": "f2248a73246e5594cd44f19ee6b7305fb72d1a14c1a4390843d5821bd6890aee"
+    },
+    {
+      "path": "apps/docs/src/assets/still-logo-light.svg",
+      "bytes": 77592,
+      "sha256": "f2248a73246e5594cd44f19ee6b7305fb72d1a14c1a4390843d5821bd6890aee"
+    },
+    {
+      "path": "apps/docs/src/assets/still-logo-dark.svg",
+      "bytes": 77580,
+      "sha256": "635d0f300b65c498f44b55390203029b683da20ddbead9e66c9fc45322bab907"
+    },
+    {
+      "path": "apps/wallpaper-flutter/windows/runner/resources/app_icon.ico",
+      "bytes": 44801,
+      "sha256": "009bf0f89857c4411ab7eb42fdb6ca480f5fff34686c567a8f4ad3a1c3a55761"
+    },
+    {
+      "path": "assets/brand/system/native/Still.ico",
+      "bytes": 44801,
+      "sha256": "009bf0f89857c4411ab7eb42fdb6ca480f5fff34686c567a8f4ad3a1c3a55761"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_16.png",
+      "bytes": 476,
+      "sha256": "558f8d2b641a56be9bc3b6aec06766fd6deee2649f4e551c0e67a9042987dd6c"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_32.png",
+      "bytes": 1032,
+      "sha256": "425b3907b2a1494d88dd994b8f8e26832eebee13c7507f9c46bdd23738ee2c27"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_64.png",
+      "bytes": 2014,
+      "sha256": "ac8c9d6dce118dfb559bcb5d15aa3d9078c87381685ee3409bd8ed787526a4ce"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png",
+      "bytes": 9123,
+      "sha256": "382421768988c870a4e6e5b95b08825b31e9402b8c7e8da3a2eb85113db66bf8"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_256.png",
+      "bytes": 21217,
+      "sha256": "bdf8298458476f4a16b18c00c3283710ea3d52d639d0c2b6eef2c6e61f97b7e6"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png",
+      "bytes": 51902,
+      "sha256": "932ce6e2f35c55eca67d115a39dbd13038bc49402fec2e9e1d4ef0e1b51ed7fc"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
+      "bytes": 87352,
+      "sha256": "8b2e5b9e84f4a127dd50596997bc523ab706c6199de63ac9aa73c0d84c06b95a"
+    },
+    {
+      "path": "packaging/macos/Still.icns",
+      "bytes": 247355,
+      "sha256": "0be1bf5a33e244c07701158c4b549ef2ca4811e0b28b7d6acf97b0df844082a4"
+    },
+    {
+      "path": "assets/brand/system/native/Still.icns",
+      "bytes": 247355,
+      "sha256": "0be1bf5a33e244c07701158c4b549ef2ca4811e0b28b7d6acf97b0df844082a4"
+    },
+    {
+      "path": "packaging/linux/com.still.app.png",
+      "bytes": 21217,
+      "sha256": "bdf8298458476f4a16b18c00c3283710ea3d52d639d0c2b6eef2c6e61f97b7e6"
+    },
+    {
+      "path": "packaging/linux/com.still.app-symbolic.svg",
+      "bytes": 513,
+      "sha256": "a07916c0bd8de24734c5289d739856ad17eb24ba1a933e8bc472f437cc483e54"
+    },
+    {
+      "path": "assets/brand/still-icon-small.svg",
+      "bytes": 720,
+      "sha256": "26497296d8b6365c54ce8a6a6bf96f53b332fede2ef16290c937e9423c5e648d"
+    },
+    {
+      "path": "assets/brand/still-symbolic.svg",
+      "bytes": 513,
+      "sha256": "a07916c0bd8de24734c5289d739856ad17eb24ba1a933e8bc472f437cc483e54"
+    },
+    {
+      "path": "assets/brand/tray-light-16.png",
+      "bytes": 420,
+      "sha256": "5df4d5690e9cf212b1ee5dcd7cc95a90e7a485df1cc564da832bb4a55c97dd1c"
+    },
+    {
+      "path": "assets/brand/tray-light-32.png",
+      "bytes": 800,
+      "sha256": "d3c0c92166f15bf8521b0c9cd85a1ecfd5e8ee64eb771cf7aa32f370cf52a86c"
+    },
+    {
+      "path": "assets/brand/tray-dark-16.png",
+      "bytes": 419,
+      "sha256": "c75e6186fa19bf17980695fec281929d114758d1003e63ee021885f64f50ea8b"
+    },
+    {
+      "path": "assets/brand/tray-dark-32.png",
+      "bytes": 795,
+      "sha256": "3b7ced961dc2e391da806d2ada27b99d600f06fe48cd9126ede91d72c2f588a5"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/TrayIcon.imageset/tray-1x.png",
+      "bytes": 341,
+      "sha256": "91df815934255cf5a195ec74a17e45d57387b2df87f35c0f575a5a2f963e6447"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/TrayIcon.imageset/tray-2x.png",
+      "bytes": 642,
+      "sha256": "ca247867bb30badfaa799b96a265077aa2d7ccced04de8328ea95d5a622b10d7"
+    },
+    {
+      "path": "apps/wallpaper-flutter/macos/Runner/Assets.xcassets/TrayIcon.imageset/Contents.json",
+      "bytes": 321,
+      "sha256": "d70a1c1158a2dfa4799d5a3fb2e225cccbea2c2c81a9574286593a6cee72f89a"
+    },
+    {
+      "path": "apps/wallpaper-flutter/assets/brand/tray.png",
+      "bytes": 1032,
+      "sha256": "425b3907b2a1494d88dd994b8f8e26832eebee13c7507f9c46bdd23738ee2c27"
+    },
+    {
+      "path": "website/public/assets/brand/wordmark-light.png",
+      "bytes": 58058,
+      "sha256": "ffd23bb0f1108dddc17c93dcd54ab615d0f06ea187fa3102bbe62e905ad51e7e"
+    },
+    {
+      "path": "website/public/assets/brand/wordmark-dark.png",
+      "bytes": 58049,
+      "sha256": "42fc2ee61fff9fba41b6cb8aabff64e036174754fc8c638ed68f785cc16cf3f4"
+    },
+    {
+      "path": "website/public/assets/brand/app-icon.png",
+      "bytes": 51902,
+      "sha256": "932ce6e2f35c55eca67d115a39dbd13038bc49402fec2e9e1d4ef0e1b51ed7fc"
+    },
+    {
+      "path": "website/public/assets/brand/app-icon.webp",
+      "bytes": 16552,
+      "sha256": "c83dd6362adf122fa57b21fb04b94936f1b4d2da9ecdb359f94721114ba5865e"
+    },
+    {
+      "path": "website/public/assets/brand/wordmark-light-360.webp",
+      "bytes": 9688,
+      "sha256": "deb32f9a89c07b4349cde7cac6062fb8a485e9c0eb363f5a38ad2738a98aaade"
+    },
+    {
+      "path": "website/public/assets/brand/wordmark-light-720.webp",
+      "bytes": 19988,
+      "sha256": "681f7d37a98c4ab480114ffa43f61c1d6c1509fbb55f07e54b902e32301862f8"
+    },
+    {
+      "path": "website/public/assets/brand/wordmark-dark-360.webp",
+      "bytes": 9994,
+      "sha256": "5197e6bd1b2fc92e6327b77037d72b9ca56c65ee82986c5152ec5d3797f2e15b"
+    },
+    {
+      "path": "website/public/assets/brand/wordmark-dark-720.webp",
+      "bytes": 25046,
+      "sha256": "0d2352f8da18811eb7176ac4efce7202d88bb1dba3057aab498133c35eabe477"
+    },
+    {
+      "path": "website/public/assets/brand/micro.svg",
+      "bytes": 720,
+      "sha256": "26497296d8b6365c54ce8a6a6bf96f53b332fede2ef16290c937e9423c5e648d"
+    },
+    {
+      "path": "website/public/assets/brand/symbolic.svg",
+      "bytes": 513,
+      "sha256": "a07916c0bd8de24734c5289d739856ad17eb24ba1a933e8bc472f437cc483e54"
+    },
+    {
+      "path": "website/public/assets/brand/favicon.ico",
+      "bytes": 5746,
+      "sha256": "6ce83205b9c50c6a7957128ac6768fb33a3dba31e143778d896f73327dd4387f"
+    },
+    {
+      "path": "website/public/assets/brand/icon-16.png",
+      "bytes": 476,
+      "sha256": "558f8d2b641a56be9bc3b6aec06766fd6deee2649f4e551c0e67a9042987dd6c"
+    },
+    {
+      "path": "website/public/assets/brand/icon-32.png",
+      "bytes": 1032,
+      "sha256": "425b3907b2a1494d88dd994b8f8e26832eebee13c7507f9c46bdd23738ee2c27"
+    },
+    {
+      "path": "website/public/assets/brand/icon-180.png",
+      "bytes": 13464,
+      "sha256": "8710976c90c289b09187969a6892c00db1e57d8b2cfc937f27ee11709b265815"
+    },
+    {
+      "path": "website/public/assets/brand/icon-192.png",
+      "bytes": 14696,
+      "sha256": "fcad18e2ebad57f619d8734d118e5f6a079880c72066c3fb3a1330e45fd89c2e"
+    },
+    {
+      "path": "website/public/assets/brand/icon-512.png",
+      "bytes": 51902,
+      "sha256": "932ce6e2f35c55eca67d115a39dbd13038bc49402fec2e9e1d4ef0e1b51ed7fc"
+    },
+    {
+      "path": "website/public/assets/brand/site.webmanifest",
+      "bytes": 388,
+      "sha256": "bc40421561c044f96168ece6d17c35c649e92e5e990cf6807263c6807a8d6a1e"
+    },
+    {
+      "path": "apps/wallpaper-flutter/assets/brand/wordmark-light.png",
+      "bytes": 58058,
+      "sha256": "ffd23bb0f1108dddc17c93dcd54ab615d0f06ea187fa3102bbe62e905ad51e7e"
+    },
+    {
+      "path": "apps/wallpaper-flutter/assets/brand/wordmark-dark.png",
+      "bytes": 58049,
+      "sha256": "42fc2ee61fff9fba41b6cb8aabff64e036174754fc8c638ed68f785cc16cf3f4"
+    },
+    {
+      "path": "apps/wallpaper-flutter/assets/brand/app-icon.png",
+      "bytes": 21217,
+      "sha256": "bdf8298458476f4a16b18c00c3283710ea3d52d639d0c2b6eef2c6e61f97b7e6"
+    },
+    {
+      "path": "apps/docs/src/assets/still-logo-light.png",
+      "bytes": 58058,
+      "sha256": "ffd23bb0f1108dddc17c93dcd54ab615d0f06ea187fa3102bbe62e905ad51e7e"
+    },
+    {
+      "path": "apps/docs/src/assets/still-logo-dark.png",
+      "bytes": 58049,
+      "sha256": "42fc2ee61fff9fba41b6cb8aabff64e036174754fc8c638ed68f785cc16cf3f4"
+    },
+    {
+      "path": "apps/docs/src/assets/still-app-icon.png",
+      "bytes": 51902,
+      "sha256": "932ce6e2f35c55eca67d115a39dbd13038bc49402fec2e9e1d4ef0e1b51ed7fc"
+    },
+    {
+      "path": "apps/docs/public/favicon.svg",
+      "bytes": 720,
+      "sha256": "26497296d8b6365c54ce8a6a6bf96f53b332fede2ef16290c937e9423c5e648d"
+    },
+    {
+      "path": "deploy/still-production/keycloak-themes/still/login/resources/img/still-wordmark.png",
+      "bytes": 15925,
+      "sha256": "f2b664a4d2209ad313277d8adba5dcd830628cfc12aa5b1916e4fc30b4a2b686"
+    },
+    {
+      "path": "deploy/still-production/keycloak-themes/still/login/resources/img/still-wordmark.svg",
+      "bytes": 77592,
+      "sha256": "f2248a73246e5594cd44f19ee6b7305fb72d1a14c1a4390843d5821bd6890aee"
+    },
+    {
+      "path": "deploy/still-production/keycloak-themes/still/login/resources/img/still-mark.svg",
+      "bytes": 720,
+      "sha256": "26497296d8b6365c54ce8a6a6bf96f53b332fede2ef16290c937e9423c5e648d"
+    },
+    {
+      "path": "deploy/still-production/keycloak-themes/still/login/resources/img/favicon.ico",
+      "bytes": 5746,
+      "sha256": "6ce83205b9c50c6a7957128ac6768fb33a3dba31e143778d896f73327dd4387f"
+    },
+    {
+      "path": "deploy/still-production/keycloak-themes/still/account/resources/img/still-wordmark.png",
+      "bytes": 15925,
+      "sha256": "f2b664a4d2209ad313277d8adba5dcd830628cfc12aa5b1916e4fc30b4a2b686"
+    },
+    {
+      "path": "deploy/still-production/keycloak-themes/still/account/resources/img/still-wordmark.svg",
+      "bytes": 77592,
+      "sha256": "f2248a73246e5594cd44f19ee6b7305fb72d1a14c1a4390843d5821bd6890aee"
+    },
+    {
+      "path": "deploy/still-production/keycloak-themes/still/account/resources/img/still-mark.svg",
+      "bytes": 720,
+      "sha256": "26497296d8b6365c54ce8a6a6bf96f53b332fede2ef16290c937e9423c5e648d"
+    },
+    {
+      "path": "deploy/still-production/keycloak-themes/still/account/resources/img/favicon.ico",
+      "bytes": 5746,
+      "sha256": "6ce83205b9c50c6a7957128ac6768fb33a3dba31e143778d896f73327dd4387f"
+    },
+    {
+      "path": "website/public/assets/og-cover.png",
+      "bytes": 75983,
+      "sha256": "dfeee54bd3c3a7d433cd29d184c71fb2d76b3cea73c24535e5e351eafe173fd8"
+    },
+    {
+      "path": "assets/brand/system/share-en.png",
+      "bytes": 75983,
+      "sha256": "dfeee54bd3c3a7d433cd29d184c71fb2d76b3cea73c24535e5e351eafe173fd8"
+    },
+    {
+      "path": "website/public/assets/brand/share-en.png",
+      "bytes": 75983,
+      "sha256": "dfeee54bd3c3a7d433cd29d184c71fb2d76b3cea73c24535e5e351eafe173fd8"
+    },
+    {
+      "path": "website/public/assets/og-cover-zh.png",
+      "bytes": 74276,
+      "sha256": "15148b5aad1e9ad73b4da7df338d3b2f97b80472319dc23cbfe594321fef45b3"
+    },
+    {
+      "path": "assets/brand/system/share-zh.png",
+      "bytes": 74276,
+      "sha256": "15148b5aad1e9ad73b4da7df338d3b2f97b80472319dc23cbfe594321fef45b3"
+    },
+    {
+      "path": "website/public/assets/brand/share-zh.png",
+      "bytes": 74276,
+      "sha256": "15148b5aad1e9ad73b4da7df338d3b2f97b80472319dc23cbfe594321fef45b3"
+    }
+  ]
+}

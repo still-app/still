@@ -1,0 +1,14 @@
+[
+  {
+    "country": "Australia",
+    "image": "https://www.gstatic.com/prettyearth/assets/full/1003.jpg",
+    "map": "https://www.google.com/maps/@-10.040181,143.560709,12z/data=!3m1!1e3",
+    "region": ""
+  },
+  {
+    "country": "Chile",
+    "image": "https://www.gstatic.com/prettyearth/assets/full/1004.jpg",
+    "map": "https://www.google.com/maps/@-19.140249,-68.683995,15z/data=!3m1!1e3",
+    "region": "Tamarugal"
+  }
+]

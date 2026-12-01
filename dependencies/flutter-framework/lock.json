@@ -1,0 +1,22 @@
+{
+  "flutter_version": "3.50.1",
+  "dart_version": "3.14.0",
+  "framework_revision": "ae9b586f34a8443573f82ef57c3bf914a908cbf7",
+  "engine_revision": "4d35714800b9266b6693a58e1225ecd7e9e45ed7",
+  "engine_content_hash": "51379e6df48ea8ee7205623b90fe66491cad8df3",
+  "upstream_patch_commit": "b304cf18b6864d141cf08e26a07898901cddb4b5",
+  "upstream_patch_url": "https://github.com/flutter/flutter/commit/b304cf18b6864d141cf08e26a07898901cddb4b5.patch",
+  "patch_sha256": "f5fd56c5a0b6e73b31411f6820dcb4c1eecad672e28ccad8cbb3698eeaaf8dd3",
+  "license": "BSD-3-Clause",
+  "license_sha256_lf": "a598db94b6290ffbe10b5ecf911057b6a943351c727fdda9e5f2891d68700a20",
+  "files": {
+    "packages/flutter/lib/src/semantics/semantics.dart": {
+      "base": "4a891b8710de0c69111347b82dbe1b5e77f072faa3e30436087e5eddc29d3a95",
+      "patched": "668a55eae37903266313f56f7160386a98b76b02073d0c1f04eada8e3baece08"
+    },
+    "packages/flutter/test/semantics/semantics_update_test.dart": {
+      "base": "d6357aa4986af6c3b4fce0624378e9fe8e34034d47f5894c7e5540f8edc11587",
+      "patched": "3b3ec482fa9f3d34886296305932559f3b4fa1e30e6647a8e53bd05a225149a1"
+    }
+  }
+}

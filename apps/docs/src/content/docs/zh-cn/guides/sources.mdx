@@ -1,0 +1,51 @@
+---
+title: 壁纸来源
+description: 来源实例与内容继承、本地文件夹监控、凭据存储、下载画质、仅 Wi-Fi 下载与限流退避行为。
+---
+
+所有壁纸来源（包括本地文件夹）均以独立 Wasm 插件形式运行。新安装的来源插件默认处于关闭状态，须在 **插件** 页打开总开关后才会参与首页供图与目录监控。
+
+## 来源实例与内容继承
+
+每个来源插件支持两级配置：
+
+1. **来源实例**：保存公共默认配置、代理开关与凭据引用。
+2. **内容项**：同一实例下可创建多个细分内容流。新内容默认使用空覆盖表，运行时按 `实例配置 + 内容覆盖` 合并；编辑器仅保存与实例不同的字段，点击 **使用来源设置** 可恢复继承。
+
+- **连接测试**：在 **来源** 页执行连接测试属于只读探测，不导入图片，也不推进首页分页游标。
+- **凭据保存**：凭据写入本地 SQLite 凭据表，普通配置仅保存 `db:<instance-id>:<field>` 引用，Wasm 插件无法读取明文。编辑配置时密码框留空保持原值，清除需显式勾选。
+- **代理设置**：代理地址在 **设置** 中统一配置，每个来源实例单独控制是否启用，插件无法看到代理地址或凭据。
+
+## 本地文件夹
+
+通过 **本地文件夹** 插件（`org.wallpaper.source.local-folders`）管理本机目录：
+
+- 支持添加、重新扫描和移除关联；移除关联仅解除索引，**不删除硬盘原文件**。
+- 已启用实例的目录及子目录变更事件会合并后串行扫描；外接盘或网络目录断开后重新出现时会自动重连监控。
+- 覆盖同一路径的本地图片时，会重新计算内容身份与尺寸并刷新界面缓存。
+
+## 在线来源概览
+
+| 来源 | 插件 ID | 凭据要求 | 说明 |
+| --- | --- | --- | --- |
+| **Bing** | `org.wallpaper.source.bing` | 无 | 每日图片与本地化说明 |
+| **NASA APOD** | `org.wallpaper.source.nasa-apod` | 可选 API Key | 每日天文图与说明 |
+| **Google Earth View** | `org.wallpaper.source.google-earth-view` | 无 | 卫星影像摄影 |
+| **MediaRSS** | `org.wallpaper.source.mediarss` | 无 | 内置 Wikimedia POTD / NASA IOTD / ArtStation RSS 及自定义 HTTPS Feed |
+| **Wallhaven** | `org.wallpaper.source.wallhaven` | 可选 API Key | 分辨率、比例与分类筛选 |
+| **ArtStation** | `org.wallpaper.source.artstation` | 无 | 插画与概念艺术流 |
+| **Unsplash** | `org.wallpaper.source.unsplash` | 需 Access Key | 遵循官方署名与下载事件回调 |
+| **Reddit** | `org.wallpaper.source.reddit` | 可选 / OAuth | 支持 access token 或 client credentials 自动续期 |
+
+## 下载画质、仅 Wi-Fi 模式与限流
+
+下载设置同时作用于首页获取、翻页续载与预览下载：
+
+- **下载画质**（仅影响新下载，不重压已有图片，也不生成来源未提供的变体）：
+  - **原图（`original`）**：优先下载来源原始版本。
+  - **平衡（`balanced`）**：优先选择长边达到 `2560 px` 的最小已有变体。
+  - **节省空间（`space-saver`）**：优先选择长边达到 `1920 px` 的最小已有变体。
+  - 若所有变体均小于阈值，取已知尺寸最大的版本。
+- **仅在 Wi-Fi 下下载**：通过系统网络接口判断当前连接。非 Wi-Fi 或无法识别时静默暂停新的在线拉取与频道下载，保留分页进度与已有图片，每 30 秒重新检查。
+- **限流与退避**：宿主按插件共享请求配额、并发数与服务端退避（HTTP `429` 或带 `Retry-After` 的 `503`）。触发限流时仅暂停该插件并保留当前页，到期后自动续载，不影响其它来源。
+- **出现权重**：安装可选插件 **Still Source Frequency**（`org.wallpaper.policy.source-frequency`），可为每个来源实例设置 `1–10` 的首页混排权重。

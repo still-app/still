@@ -1,0 +1,19 @@
+[package]
+name = "wallpaper-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+clap.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+wallpaper-core = { path = "../../crates/wallpaper-core" }
+wallpaper-platform = { path = "../../crates/wallpaper-platform" }
+wallpaper-plugin-registry = { path = "../../crates/wallpaper-plugin-registry" }
+wallpaper-plugin-sdk = { path = "../../crates/wallpaper-plugin-sdk" }
+wallpaper-source-host = { path = "../../crates/wallpaper-source-host" }
+wallpaper-storage = { path = "../../crates/wallpaper-storage" }

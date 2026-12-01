@@ -1,0 +1,32 @@
+{
+  "name": "Unsplash",
+  "description": "Catalogo indipendente Lorem Picsum senza chiave, oppure API ufficiale Unsplash con autorizzazione specifica per questo utilizzo.",
+  "fields": {
+    "mode": {
+      "label": "Modalità fonte",
+      "description": "Senza chiave: solo catalogo/casuale Picsum. Ricerca e risorse richiedono una chiave ufficiale autorizzata.",
+      "options": {
+        "latest": "Catalogo Picsum / Ufficiale recenti",
+        "random": "Casuale",
+        "search": "Ricerca ufficiale",
+        "user": "Utente ufficiale",
+        "collection": "Raccolta ufficiale",
+        "topic": "Argomento ufficiale"
+      }
+    },
+    "identifier": {
+      "label": "Query o identificatore"
+    },
+    "content_filter": {
+      "label": "Filtro contenuti",
+      "options": {
+        "high": "Alto",
+        "low": "Basso"
+      }
+    },
+    "access_key": {
+      "label": "Chiave di accesso Unsplash (opzionale)"
+    }
+  },
+  "strings": {}
+}

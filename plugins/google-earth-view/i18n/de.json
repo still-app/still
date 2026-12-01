@@ -1,0 +1,13 @@
+{
+  "name": "Google Earth View",
+  "description": "Satelliten-Landschaftsfotografie aus dem Earth-View-Archiv und eigenen JSON-Katalogen.",
+  "fields": {
+    "catalog_url": {
+      "label": "Autorisierte Katalog-URL"
+    },
+    "region": {
+      "label": "Regionsfilter"
+    }
+  },
+  "strings": {}
+}

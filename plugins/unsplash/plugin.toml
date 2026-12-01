@@ -1,0 +1,26 @@
+id = "org.wallpaper.source.unsplash"
+name = "Unsplash"
+description = "Independent Lorem Picsum catalogue of Unsplash photos without a key, or official Unsplash API with separate authorization covering this use."
+version = "0.2.3"
+api_version = "1.4.0"
+config_schema_version = 1
+status = "experimental"
+source_homepage = "https://unsplash.com/"
+api_docs = "https://unsplash.com/documentation"
+terms = "https://unsplash.com/api-terms"
+update_channel = "catalog"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "Independent Lorem Picsum catalogue of Unsplash photos without a key, or official Unsplash API with separate authorization covering this use."
+attribution = "Photographer and Unsplash links with UTM parameters"
+cache = "Picsum downloads preserve declared metadata; only authorized official API items call their typed download-tracking endpoint"
+
+[i18n.en]
+name = "Unsplash"
+description = "Independent Lorem Picsum catalogue of Unsplash photos without a key, or official Unsplash API with separate authorization covering this use."
+
+[i18n.zh]
+name = "Unsplash"
+description = "免密钥浏览独立的 Lorem Picsum 照片目录；官方 Unsplash API 需要覆盖壁纸用途的单独授权。"

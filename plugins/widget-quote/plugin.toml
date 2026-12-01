@@ -1,0 +1,23 @@
+id = "org.wallpaper.widget.widget-quote"
+kind = "widget"
+name = "Daily Quote Widget"
+description = "Read picture stories, subscribed text sources, imported collections or curated and custom quotes."
+version = "0.2.0"
+api_version = "1.13.0"
+config_schema_version = 1
+status = "stable"
+module = "plugin.wasm"
+logo = "logo.png"
+
+[compliance]
+access = "Pure Wasm widget without network, filesystem or process access; uses declared host-mediated text collections and wallpaper context"
+attribution = "Displays author and source attribution for bundled public-domain entries and preserves user-supplied attribution"
+cache = "Stateless deterministic selection from host timestamp and refresh nonce; the host caches rendered blocks by content hash"
+
+[i18n.en]
+name = "Daily Quote Widget"
+description = "Read picture stories, subscribed text sources, imported collections or curated and custom quotes."
+
+[i18n.zh]
+name = "每日箴言小组件"
+description = "阅读图片故事、订阅文字来源、导入语录集，或欣赏精选与自定义短句。"

@@ -1,0 +1,280 @@
+import '../../models/source_instance.dart';
+import '../../models/wallpaper_asset.dart';
+import '../../services/content_policy_controller.dart';
+import '../../services/gallery_feed.dart';
+import '../../services/source_manager.dart';
+import 'view_state.dart';
+
+enum _LoadIntent { saved, discover, page, nearEnd }
+
+/// Library pagination owns fetch decisions; widgets supply only a near-end
+/// intent. The source manager owns fetching, the policy owns plugin ordering.
+class LibraryFeedCoordinator {
+  LibraryFeedCoordinator({
+    required this.policy,
+    required this.onChanged,
+    int? shuffleSeed,
+    double Function(WallpaperAsset asset)? tasteScorer,
+  }) : _feed = GalleryFeed(
+         policy,
+         shuffleSeed: shuffleSeed,
+         tasteScorer: tasteScorer,
+       ) {
+    policy.addListener(onChanged);
+  }
+  final ContentPolicyController policy;
+  final void Function() onChanged;
+  final GalleryFeed _feed;
+  SourceManager? _sources;
+  Future<void>? _appending;
+  Future<void>? _fetching;
+  Set<String> _sourceIds = {};
+  bool _accepting = true, _loaded = false, _searchActive = false;
+  bool get loading => _appending != null || _fetching != null;
+  bool get hasBuffered => _feed.hasBuffered;
+  bool get waitingForSources => _sources?.waitingForSources ?? false;
+  bool get waitingForWifi => _sources?.waitingForWifi ?? false;
+  String? get sourceError => _sources?.globalError;
+  List<WallpaperAsset> get visible => _feed.visible;
+  Future<void> get pending async {
+    await _appending;
+    await _fetching;
+  }
+
+  LibraryFeedState get state {
+    final sources = _sources;
+    return LibraryFeedState(
+      loading: loading,
+      busy: sources?.busy ?? false,
+      waitingForWifi: waitingForWifi,
+      waitingForSources: waitingForSources,
+      hasMore: sources?.hasMore(_sourceIds) ?? false,
+      hasUnfetched: sources?.hasUnfetched(_sourceIds) ?? false,
+      hasBuffered: hasBuffered,
+      canRefresh:
+          _accepting &&
+          !(sources?.busy ?? false) &&
+          (sources?.canUpdateLibrary(_sourceIds) ?? false),
+      error: sourceError,
+      updateLabel: sources?.updatingSource,
+      instances: [
+        for (final instance in sources?.instances ?? const <SourceInstance>[])
+          LibrarySourceInstanceSummary(
+            id: instance.id,
+            pluginId: instance.pluginId,
+            name: instance.name,
+            enabled: instance.effectiveEnabled,
+            failures: {
+              for (final failure in sources!.failures.entries)
+                if (failure.key.$1 == instance.id)
+                  failure.key.$2: failure.value,
+            },
+          ),
+      ],
+    );
+  }
+
+  void attach(SourceManager sources) {
+    if (_sources != null) throw StateError('Source manager already attached');
+    _sources = sources;
+    sources.addListener(onChanged);
+  }
+
+  void reconcile(
+    Iterable<WallpaperAsset> assets,
+    LibraryQuery query,
+    Iterable<WallpaperSource> sourceCatalog, {
+    bool reset = false,
+    Set<String> bannedIds = const {},
+    int minDisplayWidth = 0,
+    int minDisplayHeight = 0,
+  }) {
+    _sourceIds =
+        query.sourceFilters ??
+        sourceCatalog.map((source) => source.name).toSet();
+    _searchActive = query.search.trim().isNotEmpty;
+    _feed.reconcile(
+      assets.where(
+        (asset) =>
+            !bannedIds.contains(asset.id) &&
+            query.matches(
+              asset,
+              minDisplayWidth: minDisplayWidth,
+              minDisplayHeight: minDisplayHeight,
+            ),
+      ),
+    );
+    if (reset) {
+      _loaded = false;
+      _feed.reset();
+    }
+  }
+
+  Future<void> loadSavedPage() => _load(_LoadIntent.saved);
+
+  Future<void> startDiscovery() => _load(_LoadIntent.discover);
+
+  Future<void> ensureMore({bool nearEnd = false}) =>
+      _load(nearEnd ? _LoadIntent.nearEnd : _LoadIntent.page);
+
+  /// Immediately reveals a buffered local page (e.g. after toggling a filter)
+  /// without waiting for any in-flight background network source update.
+  Future<void> ensureBufferedPage() {
+    if (!_accepting || !_feed.hasBuffered) return Future.value();
+    if (_loaded && _feed.visible.length >= _feed.pageSize) {
+      return Future.value();
+    }
+    return _appendBuffered();
+  }
+
+  Future<void> _appendBuffered() {
+    if (_appending case final running?) return running;
+    final task = () async {
+      await _feed.loadMore();
+      _loaded = true;
+    }();
+    _appending = task;
+    onChanged();
+    return task.whenComplete(() {
+      _appending = null;
+      onChanged();
+    });
+  }
+
+  Future<void> _load(_LoadIntent intent) {
+    if (!_accepting) return Future.value();
+    final nearEnd = intent == _LoadIntent.nearEnd;
+    final needsInitialFill = !_loaded || _feed.visible.length < _feed.pageSize;
+    final canAppend =
+        _appending == null &&
+        (needsInitialFill || nearEnd) &&
+        _feed.hasBuffered;
+    final sources = _sources;
+    final totalCached = _feed.visible.length + _feed.bufferedCount;
+    final hasEnoughCachedForStartup =
+        intent == _LoadIntent.discover && totalCached >= _feed.pageSize;
+    final wantFetch =
+        !_searchActive &&
+        intent != _LoadIntent.saved &&
+        _fetching == null &&
+        sources != null &&
+        !sources.busy &&
+        !sources.waitingForWifi &&
+        sources.globalError == null &&
+        sources.canUpdateLibrary(_sourceIds) &&
+        (hasEnoughCachedForStartup
+            ? sources.hasUnfetchedFolders(_sourceIds)
+            : (sources.hasUnfetched(_sourceIds) ||
+                  (nearEnd && sources.hasMore(_sourceIds))));
+    if (!canAppend && !wantFetch) {
+      return _appending ?? _fetching ?? Future.value();
+    }
+
+    Future<void> appendTask = Future.value();
+    if (canAppend) {
+      appendTask = _appendBuffered();
+    }
+
+    if (!wantFetch) return appendTask;
+
+    // On normal page or near-end checks, skip network fetch if local buffer
+    // already holds a full unseen page ahead. On startup discovery, never burn
+    // online API quota if the local cache already has at least a full page.
+    final shouldFetchAfterAppend =
+        intent == _LoadIntent.discover ||
+        !canAppend ||
+        (nearEnd && _feed.bufferedCount < _feed.pageSize * 2);
+    if (!shouldFetchAfterAppend) return appendTask;
+
+    final fetchTask = () async {
+      if (canAppend) await appendTask;
+      if (!_accepting) return;
+      final cachedNow = _feed.visible.length + _feed.bufferedCount;
+      final foldersOnly =
+          intent == _LoadIntent.discover && cachedNow >= _feed.pageSize;
+      if (intent != _LoadIntent.discover &&
+          (intent != _LoadIntent.nearEnd ||
+              _feed.bufferedCount >= _feed.pageSize)) {
+        return;
+      }
+      final currentSources = _sources;
+      if (currentSources == null ||
+          currentSources.busy ||
+          currentSources.waitingForWifi ||
+          currentSources.globalError != null) {
+        return;
+      }
+      if (foldersOnly && !currentSources.hasUnfetchedFolders(_sourceIds)) {
+        return;
+      }
+      final initial = currentSources.hasUnfetched(_sourceIds);
+      if (!currentSources.canUpdateLibrary(_sourceIds) ||
+          (!initial &&
+              !(intent == _LoadIntent.nearEnd &&
+                  currentSources.hasMore(_sourceIds)))) {
+        return;
+      }
+      await currentSources.updateLibrary(
+        _sourceIds,
+        more: !initial,
+        onlyUnfetched: initial,
+        foldersOnly: foldersOnly,
+      );
+      if (_accepting && _feed.hasBuffered) {
+        await _appendBuffered();
+      }
+    }();
+    _fetching = fetchTask;
+    onChanged();
+    return fetchTask.whenComplete(() {
+      _fetching = null;
+      onChanged();
+    });
+  }
+
+  /// Streams newly downloaded wallpapers onto the Home grid as soon as each
+  /// source finishes, without waiting for slower providers in the same batch.
+  Future<void> revealStreamedBatch() async {
+    if (!_accepting || !_feed.hasBuffered) return;
+    if (_appending == null &&
+        _fetching == null &&
+        _feed.visible.length >= _feed.pageSize) {
+      return;
+    }
+    await _appendBuffered();
+  }
+
+  Future<void> updateSources({bool retry = false}) {
+    if (!_accepting) return Future.value();
+    if (_fetching case final pending?) return pending;
+    final sources = _sources;
+    if (sources == null || sources.busy) return Future.value();
+    final task = () async {
+      await sources.updateLibrary(_sourceIds, retry: retry);
+      if (_accepting && _feed.hasBuffered) {
+        await _appendBuffered();
+      }
+    }();
+    _fetching = task;
+    onChanged();
+    return task.whenComplete(() {
+      _fetching = null;
+      onChanged();
+    });
+  }
+
+  Future<void> suspend() async {
+    _accepting = false;
+    await pending;
+  }
+
+  void resume() {
+    _accepting = true;
+  }
+
+  void dispose() {
+    _accepting = false;
+    policy.removeListener(onChanged);
+    _sources?.removeListener(onChanged);
+  }
+}

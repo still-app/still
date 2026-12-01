@@ -1,0 +1,73 @@
+{
+  "apiVersion": 2,
+  "id": "org.still.platform.windows",
+  "name": "Still Windows",
+  "version": "0.2.0",
+  "platforms": [
+    "windows"
+  ],
+  "architectures": [
+    "x64"
+  ],
+  "sessionEnvironment": true,
+  "capabilities": {
+    "desktop": true,
+    "lockScreen": false,
+    "perDisplay": true,
+    "placements": [
+      "fill",
+      "fit",
+      "stretch",
+      "center",
+      "tile"
+    ]
+  },
+  "commands": {
+    "probe": {
+      "executable": "driver.exe",
+      "arguments": [
+        "probe"
+      ]
+    },
+    "listDisplays": {
+      "executable": "driver.exe",
+      "arguments": [
+        "listDisplays"
+      ]
+    },
+    "currentDesktopWallpapers": {
+      "executable": "driver.exe",
+      "arguments": [
+        "currentDesktopWallpapers"
+      ]
+    },
+    "currentLockScreenWallpaper": {
+      "executable": "driver.exe",
+      "arguments": [
+        "currentLockScreenWallpaper"
+      ]
+    },
+    "currentDesktopState": {
+      "executable": "driver.exe",
+      "arguments": [
+        "currentDesktopState"
+      ]
+    },
+    "restoreDesktopState": {
+      "executable": "driver.exe",
+      "arguments": [
+        "restoreDesktopState",
+        "{snapshot}"
+      ]
+    },
+    "setDesktop": {
+      "executable": "driver.exe",
+      "arguments": [
+        "setDesktop",
+        "{image}",
+        "{placement}",
+        "{display}"
+      ]
+    }
+  }
+}

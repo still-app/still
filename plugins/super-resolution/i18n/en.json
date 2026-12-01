@@ -1,0 +1,6 @@
+{
+  "name": "Still Super Resolution",
+  "description": "CPU spatial enhancement, optional NCNN neural restoration, and opt-in API generative outpainting.",
+  "fields": {},
+  "strings": {}
+}

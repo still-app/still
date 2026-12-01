@@ -1,0 +1,426 @@
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../features/widgets_workspace/plugin.dart';
+import '../features/widgets_workspace/views/in_app_overlay.dart';
+import '../l10n/l10n.dart';
+import '../plugins/plugin_contributions.dart';
+import '../services/window_control.dart';
+import '../state/still_app_state.dart';
+import '../theme/still_design_system.dart';
+import 'glass_surface.dart';
+import 'pages/page_components.dart';
+import 'plugin_ui_page.dart';
+import 'section_pages.dart';
+import 'still_brand.dart';
+import 'still_status_bar.dart';
+import 'wallpaper_image.dart';
+
+const _windowChromeHeight = 52.0;
+double _windowChromeExtent(BuildContext context) =>
+    (MediaQuery.textScalerOf(context).scale(14) * 1.4 + 16).clamp(
+      _windowChromeHeight,
+      100.0,
+    );
+
+class MaterialStillShell extends StatelessWidget {
+  const MaterialStillShell({
+    required this.state,
+    required this.contributions,
+    super.key,
+  });
+
+  final StillAppState state;
+  final PluginContributions contributions;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        state.pluginPageListenable,
+        state.sectionListenable,
+        contributions,
+      ]),
+      builder: (context, _) {
+        final customBackdrop = contributions
+            .page(state.activePluginPage?.key ?? '')
+            ?.backdrop
+            ?.call(context);
+        final shellScaffold = Scaffold(
+          drawerScrimColor: Colors.transparent,
+          drawer: _MaterialDrawer(state: state, contributions: contributions),
+          bottomNavigationBar: StillStatusBar(state: state),
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: _windowChromeExtent(context),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          IgnorePointer(
+                            child:
+                                customBackdrop ??
+                                ValueListenableBuilder(
+                                  valueListenable:
+                                      state.library.ambientAssetListenable,
+                                  builder: (context, ambient, _) {
+                                    if (ambient == null) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Opacity(
+                                      opacity:
+                                          Theme.of(context).brightness ==
+                                              Brightness.dark
+                                          ? 0.4
+                                          : 0.28,
+                                      child: WallpaperImage(
+                                        path: ambient.path,
+                                        revision: ambient.id,
+                                        cacheWidth: 640,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    );
+                                  },
+                                ),
+                          ),
+                          Builder(
+                            builder: (context) => _GlassWindowChrome(
+                              actions: contributions
+                                  .region('window_actions')
+                                  .map((entry) => entry.body)
+                                  .toList(),
+                              toolbar: contributions
+                                  .page(state.activePluginPage?.key ?? '')
+                                  ?.toolbar,
+                              onOpenMenu: () =>
+                                  Scaffold.of(context).openDrawer(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: StillSectionBody(
+                        state: state,
+                        contributions: contributions,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned.fill(
+                top: _windowChromeExtent(context),
+                bottom: 0,
+                child: InAppWidgetsOverlay(
+                  controller: state.widgetsWorkspace,
+                  hidden:
+                      state.activePluginPage?.pluginId ==
+                      WidgetsWorkspacePlugin.id,
+                ),
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant
+                            .withValues(alpha: 0.32),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: ListenableBuilder(
+                  listenable: state,
+                  builder: (context, _) {
+                    if (!state.dataOperationsPaused)
+                      return const SizedBox.shrink();
+                    return Material(
+                      color: Theme.of(context).colorScheme.surface,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(32),
+                          child:
+                              state
+                                  .settingsWorkspace
+                                  .portableDataRestartRequired
+                              ? Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(context.l10n.backupRestoreComplete),
+                                    const SizedBox(height: 12),
+                                    Text(context.l10n.restartRequired),
+                                    const SizedBox(height: 24),
+                                    FilledButton(
+                                      key: const ValueKey(
+                                        'close-restored-session',
+                                      ),
+                                      onPressed: WindowControl.quit,
+                                      child: Text(context.l10n.closeStill),
+                                    ),
+                                  ],
+                                )
+                              : const CircularProgressIndicator(),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+        return ValueListenableBuilder(
+          valueListenable: state.library.ambientAssetListenable,
+          child: shellScaffold,
+          builder: (context, ambient, child) => StillAmbientBackdropScope(
+            imagePath: ambient?.path,
+            imageRevision: ambient?.id,
+            child: child!,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _GlassWindowChrome extends StatelessWidget {
+  const _GlassWindowChrome({
+    required this.actions,
+    required this.onOpenMenu,
+    this.toolbar,
+  });
+
+  final List<WidgetBuilder> actions;
+  final VoidCallback onOpenMenu;
+  final WidgetBuilder? toolbar;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isMacOS = defaultTargetPlatform == TargetPlatform.macOS;
+    final controls = _WindowControls(isMacOS: isMacOS);
+
+    return RepaintBoundary(
+      child: StillGlassSurface(
+        key: const ValueKey('window-chrome'),
+        border: Border(
+          bottom: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.34),
+          ),
+          top: BorderSide(color: colorScheme.onSurface.withValues(alpha: 0.10)),
+        ),
+        child: Theme(
+          data: Theme.of(context).copyWith(
+            textButtonTheme: TextButtonThemeData(
+              style: TextButton.styleFrom(
+                foregroundColor: colorScheme.onSurface,
+                minimumSize: const Size(40, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                textStyle: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  fontFamilyFallback: StillTypography.sansFallback,
+                ),
+                iconSize: 20,
+                shape: const RoundedRectangleBorder(),
+              ),
+            ),
+            iconButtonTheme: IconButtonThemeData(
+              style: IconButton.styleFrom(
+                foregroundColor: colorScheme.onSurface,
+                minimumSize: const Size(40, 40),
+                iconSize: 20,
+                shape: const RoundedRectangleBorder(),
+              ),
+            ),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                GestureDetector(
+                  key: const ValueKey('window-drag-area'),
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (_) => WindowControl.startDrag(),
+                  onDoubleTap: WindowControl.toggleMaximize,
+                  child: const SizedBox.expand(),
+                ),
+                Row(
+                  children: [
+                    if (isMacOS) controls,
+                    _ChromeButton(
+                      tooltip: context.l10n.openMenu,
+                      onPressed: onOpenMenu,
+                      icon: Icons.view_sidebar_outlined,
+                    ),
+                    for (final action in actions) action(context),
+                    if (toolbar != null)
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: toolbar!(context),
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    if (!isMacOS) controls,
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WindowControls extends StatelessWidget {
+  const _WindowControls({required this.isMacOS});
+
+  final bool isMacOS;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final buttons = [
+      _ChromeButton(
+        tooltip: l10n.minimizeWindow,
+        onPressed: WindowControl.minimize,
+        icon: Icons.remove,
+      ),
+      _ChromeButton(
+        tooltip: l10n.maximizeRestoreWindow,
+        onPressed: WindowControl.toggleMaximize,
+        icon: Icons.crop_square,
+      ),
+      _ChromeButton(
+        tooltip: l10n.closeWindow,
+        onPressed: WindowControl.close,
+        icon: Icons.close,
+      ),
+    ];
+    final orderedButtons = isMacOS
+        ? [buttons[2], buttons[0], buttons[1]]
+        : buttons;
+    return Row(mainAxisSize: MainAxisSize.min, children: orderedButtons);
+  }
+}
+
+class _ChromeButton extends StatelessWidget {
+  const _ChromeButton({
+    required this.tooltip,
+    required this.onPressed,
+    required this.icon,
+  });
+
+  final String tooltip;
+  final VoidCallback onPressed;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 18),
+      style: IconButton.styleFrom(
+        minimumSize: const Size(_windowChromeHeight, _windowChromeHeight),
+        maximumSize: const Size(_windowChromeHeight, _windowChromeHeight),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
+  }
+}
+
+class _MaterialDrawer extends StatelessWidget {
+  const _MaterialDrawer({required this.state, required this.contributions});
+  final StillAppState state;
+  final PluginContributions contributions;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.only(top: _windowChromeExtent(context)),
+      child: StillGlassSurface(
+        key: const ValueKey('glass-navigation'),
+        blurSigma: 52,
+        surfaceColor: colorScheme.brightness == Brightness.dark
+            ? StillPalette.dockCharcoal
+            : colorScheme.surface,
+        surfaceOpacity: colorScheme.brightness == Brightness.dark ? 0.80 : 0.86,
+        border: Border(
+          right: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: .42),
+          ),
+          left: BorderSide(color: colorScheme.onSurface.withValues(alpha: .08)),
+        ),
+        child: ListenableBuilder(
+          listenable: Listenable.merge([state, contributions]),
+          builder: (context, _) {
+            final destinations = contributions.destinations;
+            final route = state.activePluginPage;
+            final selected = destinations.indexWhere(
+              (page) => page.route.key == route?.key,
+            );
+            return NavigationDrawer(
+              tilePadding: EdgeInsets.zero,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              shadowColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              selectedIndex: selected < 0 ? null : selected,
+              onDestinationSelected: (index) {
+                Navigator.of(context).pop();
+                state.selectPluginPage(destinations[index].route);
+              },
+              children: [
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: StillWordmark(),
+                  ),
+                ),
+                for (final page in destinations)
+                  NavigationDrawerDestination(
+                    key: ValueKey('navigation-${page.route.key}'),
+                    icon: Icon(pluginUiIcon(page.route.icon)),
+                    selectedIcon: Icon(
+                      pluginUiIcon(page.route.icon, selected: true),
+                    ),
+                    label: _drawerLabel(
+                      page.route.label(
+                        Localizations.localeOf(context).toLanguageTag(),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// material_ui wraps the label in DefaultTextStyle, which leaves the flex slot
+// available. Constrain every destination label consistently, including labels
+// supplied by plugins, instead of assigning arbitrary widths to long names.
+Widget _drawerLabel(String label) => Expanded(
+  child: Padding(
+    padding: const EdgeInsetsDirectional.only(end: 12),
+    child: Tooltip(
+      message: label,
+      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    ),
+  ),
+);

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private)
+    url: https://github.com/still-app/still/security/advisories/new
+    about: Please report security vulnerabilities privately rather than opening a public issue.
+  - name: Still Cloud & Self-Hosting Issues
+    url: https://github.com/still-app/still-cloud/issues
+    about: Issues specific to the self-hostable Still Cloud sync server.
+  - name: Documentation & Guides
+    url: https://still.numolen.com/docs
+    about: Quick-start guides for Windows, Linux Wayland/X11, macOS, Super-Resolution, and Still Cloud.

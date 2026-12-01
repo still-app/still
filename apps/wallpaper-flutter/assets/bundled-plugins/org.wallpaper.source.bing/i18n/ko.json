@@ -1,0 +1,18 @@
+{
+  "name": "Bing",
+  "description": "지역 스토리와 UHD 화질이 포함된 Bing 오늘의 추천 사진을 제공합니다.",
+  "fields": {
+    "market": {
+      "label": "지역 마켓",
+      "description": "ko-KR 또는 en-US 같은 Bing 로캘"
+    },
+    "quality": {
+      "label": "화질",
+      "options": {
+        "uhd": "UHD 초고화질",
+        "1920x1080": "1920 × 1080"
+      }
+    }
+  },
+  "strings": {}
+}

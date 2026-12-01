@@ -1,0 +1,57 @@
+{
+  "name": "Wallhaven",
+  "description": "Durchsuche Wallhaven nach Kategorie, Jugendschutzstufe, Auflösung und Seitenverhältnis.",
+  "fields": {
+    "query": {
+      "label": "Suchbegriffe, Tags oder Wallhaven-Such-URL",
+      "description": "Leer lassen für beliebte Favoriten oder Stichwörter, Tags bzw. eine wallhaven.cc-Such-URL eingeben."
+    },
+    "sorting": {
+      "label": "Sortierung",
+      "options": {
+        "favorites": "Favoriten",
+        "toplist": "Top",
+        "date_added": "Neueste",
+        "random": "Zufällig",
+        "relevance": "Relevanz",
+        "views": "Aufrufe",
+        "hot": "Beliebt"
+      }
+    },
+    "categories": {
+      "label": "Kategorien",
+      "options": {
+        "100": "Allgemein",
+        "111": "Alle",
+        "010": "Anime",
+        "001": "Personen"
+      }
+    },
+    "purity": {
+      "label": "Altersfreigabe",
+      "options": {
+        "100": "Sicher (SFW)",
+        "110": "Sicher + Grenzwertig",
+        "111": "Alle"
+      }
+    },
+    "ratios": {
+      "label": "Seitenverhältnis",
+      "description": "Desktop-Ausrichtung filtern (Standard: Querformat).",
+      "options": {
+        "landscape": "Querformat",
+        "16x9,16x10,21x9": "Breitbild",
+        "all": "Alle"
+      }
+    },
+    "atleast": {
+      "label": "Mindestauflösung",
+      "description": "Minimale Bildgröße, z. B. 1920x1080 oder 3840x2160."
+    },
+    "api_key": {
+      "label": "API-Schlüssel",
+      "description": "Für NSFW-Ergebnisse erforderlich; wird sicher als Geheimnis gespeichert."
+    }
+  },
+  "strings": {}
+}

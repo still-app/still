@@ -1,0 +1,51 @@
+{
+  "name": "Reddit",
+  "description": "通过独立的 Arctic Shift 归档按时间浏览帖子，或使用获准的官方 Reddit OAuth；归档服务可能暂时不可用。",
+  "fields": {
+    "source_type": {
+      "label": "来源类型",
+      "options": {
+        "subreddit": "子社区 (Subreddit)",
+        "user": "用户发布内容"
+      }
+    },
+    "name": {
+      "label": "社区名或用户名"
+    },
+    "sort": {
+      "label": "排序方式",
+      "description": "归档仅支持按时间排列的 new；hot/top 需要获准的官方 OAuth 接入。"
+    },
+    "period": {
+      "label": "热门时间范围",
+      "options": {
+        "day": "今日",
+        "week": "本周",
+        "month": "本月",
+        "year": "今年",
+        "all": "全部时间"
+      },
+      "description": "仅适用于官方 OAuth 的 top 排序。"
+    },
+    "allow_nsfw": {
+      "label": "允许 NSFW 内容"
+    },
+    "oauth_token": {
+      "label": "OAuth 访问令牌（可选）",
+      "description": "留空即可免配置使用公开归档浏览，或填入 OAuth 令牌以直连 oauth.reddit.com。"
+    },
+    "client_id": {
+      "label": "OAuth 客户端 ID",
+      "description": "可选的应用 Client ID，与客户端密钥配合自动获取并续期 OAuth 令牌。"
+    },
+    "client_secret": {
+      "label": "OAuth 客户端密钥",
+      "description": "仅安全保存在当前图源实例中。"
+    },
+    "oauth_refresh_token": {
+      "label": "OAuth 刷新令牌",
+      "description": "仅用户授权令牌需要填写；应用级授权无需此项。"
+    }
+  },
+  "strings": {}
+}

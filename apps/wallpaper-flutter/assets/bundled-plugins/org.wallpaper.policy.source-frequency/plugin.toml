@@ -1,0 +1,25 @@
+id = "org.wallpaper.policy.source-frequency"
+kind = "content_policy"
+name = "Still Source Frequency"
+description = "Balance how frequently each wallpaper source appears across your mixed gallery."
+version = "0.2.3"
+api_version = "1.11.0"
+config_schema_version = 1
+status = "stable"
+module = "plugin.wasm"
+module_sha256 = "7273932c3b2da5f7a419d42e8a398d2e3f6f82d215db654df114ad77292216a9"
+logo = "logo.png"
+logo_sha256 = "2a3d7eefc0a5668d838bb0f5c5b7373a30a5e3baef410a16b7a211f79c549ccc"
+
+[compliance]
+access = "Offline gallery ordering only; no network or filesystem access"
+attribution = "Preserves original image identity and source attribution"
+cache = "Only bounded session continuation credits; no duplicate images or downloads"
+
+[i18n.en]
+name = "Still Source Frequency"
+description = "Balance how frequently each wallpaper source appears across your mixed gallery."
+
+[i18n.zh]
+name = "来源出现权重"
+description = "调整各个来源在首页混合图库中的图片出现比例。"

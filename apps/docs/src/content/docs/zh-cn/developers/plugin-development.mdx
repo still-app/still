@@ -1,0 +1,63 @@
+---
+title: 插件开发
+description: Still 插件目录规范、SourcePlugin/ImageProcessor 实现、声明式原生 UI（API 1.8–1.11）、配置迁移与频道发布。
+---
+
+## 包结构与脚手架
+
+工作区插件位于 `plugins/<kebab-name>/`，由根 `Cargo.toml` 的 `plugins/*` 自动发现（不得加入主程序依赖）：
+
+```text
+plugins/<name>/
+├── Cargo.toml        # 独立 SemVer 版本
+├── plugin.toml       # 清单、合规、API 版本与资源摘要
+├── logo.png          # 64×64 PNG，上限 256 KiB
+├── README.md         # 来源/插件说明与限制
+├── src/lib.rs        # Plugin / SourcePlugin 实现
+└── tests/fixtures/   # 离线响应夹具（禁止单测依赖实时网络）
+```
+
+常用开发脚本：
+
+```bash
+# 创建新来源插件骨架
+python scripts/new_source_plugin.py my-source
+
+# 升级插件 SemVer（同步更新 Cargo.toml 与 plugin.toml）
+python scripts/bump_plugin.py my-source 0.2.0
+
+# 校验全部插件与 SDK API 版本一致性
+python scripts/check_plugins.py
+
+# 编译 wasm32-unknown-unknown 并生成可安装包与 catalog.json
+python scripts/package_plugins.py my-source
+
+# 公开发布频道前附带源码快照与许可声明
+python scripts/package_channel.py
+```
+
+## 来源插件契约
+
+通过 `export_source_plugin!` 导出实现：
+
+- **能力声明**：`SourceCapabilities`（`list`、`search`、`random`、`resolve`、`local_folders`）须与 trait 实现一致。
+- **配置与卡片布局**：`config_schema()` 定义实例字段，`content_schema()` 定义子内容字段（默认继承非敏感字段）。`config_ui_schema()` 与 `content_ui_schema()` 必须显式覆盖 `ConfigSchema.fields` 的每个键且不重复（宽度支持 `Full`、`Half`、`Third`）。
+- **敏感凭据与授权续期**：敏感字段设 `sensitive: true` 与 `ConfigFieldKind::SecretReference`；需要引导申请密钥时实现 `setup_guide()`（返回 `SourceSetupGuide` 与替代关系 `credential_groups`）；需要 OAuth 续期时实现 `authorization()`、`build_authorization_refresh_request()` 与 `parse_authorization_refresh_response()`。
+- **配置迁移**：配置结构破坏性变更时递增 `ConfigSchema.version` 并实现纯函数 `migrate_config`；失败时宿主回滚旧包与旧配置。
+- **离线测试清单**：至少覆盖正常响应（ID、详情页、作者、署名、最佳变体）、空结果、分页游标、非 2xx 与畸形响应、来源特有边界及域名作用域校验。
+
+## 图像处理插件（API 1.4 / 1.6）
+
+- 在 `plugin.toml` 中声明 `kind = "image_processor"`，ID 使用 `org.wallpaper.processor.*`。
+- **几何合成（API 1.4）**：`plan_image` 接收选项、输入与目标尺寸，返回 `ImageRenderPlan`（最多 4 层、3200 万像素、受限模糊半径），宿主按计划合成；插件无法访问本地路径或像素缓冲。
+- **按需推理（API 1.6）**：在 `ImageProcessorDescription.enhancement` 中声明执行模式、模型目录与按平台/架构锁定的 HTTPS 运行包及 SHA-256；宿主统一负责校验下载、模型导入、分块推理与取消。参考 `plugins/super-resolution`。
+
+## 声明式原生界面（API 1.8 – 1.12）
+
+插件可通过可选 `UiExtension` 声明原生界面，无需编写 Flutter/HTML/JS：
+
+- **API 1.8**：提供 `settings`、`navigation`、`tab` 页面，支持文本、白名单图标、schema 字段、开关、按钮、HTTPS 链接、行列分组，以及 `visible_when` / `enabled_when` / `required_when` 条件（私有字段仅允许测试是否已配置）。
+- **API 1.9**：新增具名页面区域 `placement: "region"`，支持 `region`：`settings`、`sources`、`displays`、`history`（API 1.12 扩展 `account_sync`、`widgets`），`order` 范围 `0–1000`。
+- **API 1.10**：新增 `number_map` schema 字段与 `{"type":"collection_number","key":"weights","context":"source_instances"}` 控件（参考 `plugins/source-frequency`）。
+- **API 1.11**：内容策略候选支持多来源数组 `source_instance_ids`。
+- **动作执行**：按钮支持保存、校验或纯函数 `RunUiAction`（返回有界配置 patch，经宿主校验字段权限、包指纹与 revision 后原子提交）。参考 `plugins/wallpaper-notes` 与 `plugins/wallpaper-sync`。

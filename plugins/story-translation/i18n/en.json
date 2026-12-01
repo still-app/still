@@ -1,0 +1,23 @@
+{
+  "name": "Still Story Translation",
+  "description": "Translate wallpaper stories into your language using a local or OpenAI-compatible model service.",
+  "fields": {
+    "execution": {
+      "label": "Execution location",
+      "options": {
+        "local_service": "This computer · local model service",
+        "api": "API · LAN or remote service"
+      }
+    },
+    "endpoint": {
+      "label": "OpenAI-compatible base URL"
+    },
+    "model": {
+      "label": "Model identifier"
+    },
+    "api_key": {
+      "label": "API key (optional)"
+    }
+  },
+  "strings": {}
+}

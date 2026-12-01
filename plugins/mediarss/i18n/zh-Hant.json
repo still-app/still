@@ -1,0 +1,19 @@
+{
+  "name": "MediaRSS 訂閱",
+  "description": "訂閱任何相容 Media RSS 規範的 HTTPS 圖片來源。",
+  "fields": {
+    "preset": {
+      "label": "預設訂閱來源",
+      "options": {
+        "nasa_iotd": "NASA 每日一圖",
+        "wikimedia_potd": "維基共享資源每日圖片",
+        "artstation": "ArtStation",
+        "custom": "自訂訂閱網址"
+      }
+    },
+    "feed_url": {
+      "label": "自訂訂閱網址"
+    }
+  },
+  "strings": {}
+}

@@ -1,0 +1,1326 @@
+diff --git a/engine/src/flutter/shell/platform/linux/fl_accessibility_handler.cc b/engine/src/flutter/shell/platform/linux/fl_accessibility_handler.cc
+index 5e597954..999df9e3 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_accessibility_handler.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_accessibility_handler.cc
+@@ -32,7 +32,7 @@ static void send_announcement(int64_t view_id,
+     return;
+   }
+ 
+-  FlRenderable* renderable = fl_engine_get_renderable(engine, view_id);
++  g_autoptr(FlRenderable) renderable = fl_engine_get_renderable(engine, view_id);
+   if (renderable == nullptr || !FL_IS_VIEW(renderable)) {
+     return;
+   }
+diff --git a/engine/src/flutter/shell/platform/linux/fl_accessibility_handler_test.cc b/engine/src/flutter/shell/platform/linux/fl_accessibility_handler_test.cc
+index 8a0a972d..d1f0e333 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_accessibility_handler_test.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_accessibility_handler_test.cc
+@@ -14,6 +14,8 @@ extern "C" {
+ #include "flutter/shell/platform/linux/fl_view_private.h"
+ #include "flutter/shell/platform/linux/testing/fl_mock_binary_messenger.h"
+ #include "flutter/shell/platform/linux/testing/fl_test_gtk_logs.h"
++#include "flutter/shell/platform/linux/testing/mock_gtk.h"
++#include "flutter/shell/platform/linux/testing/mock_renderable.h"
+ #include "flutter/testing/testing.h"
+ 
+ #include "flutter/shell/platform/linux/testing/linux_test.h"
+@@ -131,6 +133,75 @@ TEST_F(FlAccessibilityHandlerTest, Announce) {
+   }
+ }
+ 
++TEST_F(FlAccessibilityHandlerTest, AnnouncementsReleaseView) {
++  // Announcing borrows the view's identity but must not extend its lifetime.
++  g_object_ref_sink(view);
++  // GTK clears view weak references at dispose; qdata lives until finalize.
++  GObject* lifetime = G_OBJECT(g_object_new(G_TYPE_OBJECT, nullptr));
++  GWeakRef lifetime_ref;
++  g_weak_ref_init(&lifetime_ref, lifetime);
++  g_object_set_data_full(G_OBJECT(view), "test-lifetime", lifetime,
++                         g_object_unref);
++
++  g_autoptr(FlValue) message = fl_value_new_map();
++  fl_value_set_string_take(message, "type", fl_value_new_string("announce"));
++  g_autoptr(FlValue) data = fl_value_new_map();
++  fl_value_set_string(message, "data", data);
++  fl_value_set_string_take(data, "viewId",
++                           fl_value_new_int(fl_view_get_id(view)));
++  fl_value_set_string_take(data, "message", fl_value_new_string("MESSAGE"));
++  fl_value_set_string_take(data, "textDirection",
++                           fl_value_new_int(kTextDirectionLtr));
++
++  const guint references = G_OBJECT(view)->ref_count;
++  for (int i = 0; i < 8; ++i) {
++    gboolean called = FALSE;
++    fl_mock_binary_messenger_send_standard_message(
++        messenger, "flutter/accessibility", message,
++        [](FlMockBinaryMessenger*, FlValue*, gpointer user_data) {
++          *static_cast<gboolean*>(user_data) = TRUE;
++        },
++        &called);
++    ASSERT_TRUE(called);
++  }
++  EXPECT_EQ(G_OBJECT(view)->ref_count, references);
++
++  fl_gtk_widget_destroy(GTK_WIDGET(view));
++  g_clear_object(&view);
++  g_autoptr(GObject) remaining = G_OBJECT(g_weak_ref_get(&lifetime_ref));
++  EXPECT_EQ(remaining, nullptr);
++  g_weak_ref_clear(&lifetime_ref);
++}
++
++TEST_F(FlAccessibilityHandlerTest, AnnouncementReleasesNonViewRenderable) {
++  g_autoptr(FlMockRenderable) renderable = fl_mock_renderable_new();
++  GWeakRef renderable_ref;
++  g_weak_ref_init(&renderable_ref, G_OBJECT(renderable));
++  fl_engine_set_implicit_view(engine, FL_RENDERABLE(renderable));
++
++  g_autoptr(FlValue) message = fl_value_new_map();
++  fl_value_set_string_take(message, "type", fl_value_new_string("announce"));
++  g_autoptr(FlValue) data = fl_value_new_map();
++  fl_value_set_string(message, "data", data);
++  fl_value_set_string_take(data, "viewId", fl_value_new_int(0));
++  fl_value_set_string_take(data, "message", fl_value_new_string("MESSAGE"));
++  fl_value_set_string_take(data, "textDirection",
++                           fl_value_new_int(kTextDirectionLtr));
++
++  gboolean called = FALSE;
++  fl_mock_binary_messenger_send_standard_message(
++      messenger, "flutter/accessibility", message,
++      [](FlMockBinaryMessenger*, FlValue*, gpointer user_data) {
++        *static_cast<gboolean*>(user_data) = TRUE;
++      },
++      &called);
++  ASSERT_TRUE(called);
++  g_clear_object(&renderable);
++  g_autoptr(GObject) remaining = G_OBJECT(g_weak_ref_get(&renderable_ref));
++  EXPECT_EQ(remaining, nullptr);
++  g_weak_ref_clear(&renderable_ref);
++}
++
+ TEST_F(FlAccessibilityHandlerTest, AnnounceAssertive) {
+   gboolean signalled = FALSE;
+   subscribe_signal(fl_view_get_accessible(view), &signalled, TRUE);
+diff --git a/engine/src/flutter/shell/platform/linux/fl_engine.cc b/engine/src/flutter/shell/platform/linux/fl_engine.cc
+index 0ed14d32..bc409024 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_engine.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_engine.cc
+@@ -89,6 +89,9 @@ struct _FlEngine {
+   // The Flutter engine.
+   FLUTTER_API_SYMBOL(FlutterEngine) engine;
+ 
++  // Terminal stop: a stopped engine cannot admit a fresh start.
++  gboolean shutdown_complete;
++
+   // Function table for engine API, used to intercept engine calls for testing
+   // purposes.
+   FlutterEngineProcTable embedder_api;
+@@ -397,12 +400,15 @@ static bool compositor_present_view_callback(
+     const FlutterPresentViewInfo* info) {
+   FlEngine* self = static_cast<FlEngine*>(info->user_data);
+ 
+-  g_autoptr(FlRenderable) renderable = get_renderable(self, info->view_id);
++  FlRenderable* renderable = get_renderable(self, info->view_id);
+   if (renderable == nullptr) {
+     return true;
+   }
+ 
+   fl_renderable_present_layers(renderable, info->layers, info->layers_count);
++  // Final references to GTK renderables must return to the platform loop.
++  g_idle_add_full(G_PRIORITY_DEFAULT, [](gpointer) { return G_SOURCE_REMOVE; },
++                  renderable, g_object_unref);
+   return true;
+ }
+ 
+@@ -589,14 +595,49 @@ static void fl_engine_set_property(GObject* object,
+   }
+ }
+ 
++G_MODULE_EXPORT gboolean fl_engine_runs_aot_compiled_dart_code(void) {
++  FlutterEngineProcTable api = {};
++  api.struct_size = sizeof(api);
++  return FlutterEngineGetProcAddresses(&api) == kSuccess &&
++         api.RunsAOTCompiledDartCode();
++}
++
++G_MODULE_EXPORT gboolean fl_engine_shutdown(FlEngine* self, GError** error) {
++  g_return_val_if_fail(FL_IS_ENGINE(self), FALSE);
++  if (self->thread != g_thread_self()) {
++    g_set_error_literal(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
++                        "Engine shutdown must run on its platform thread");
++    return FALSE;
++  }
++  if (self->shutdown_complete) return TRUE;
++  if (self->engine == nullptr) {
++    fl_task_runner_shutdown(self->task_runner);
++    self->shutdown_complete = TRUE;
++    return TRUE;
++  }
++
++  // No GTK view/resource has been disposed yet. Shutdown synchronously joins
++  // the engine's threads, so no presentation can outlive the returned success.
++  auto handle = self->engine;
++  self->engine = nullptr;
++  FlutterEngineResult result = self->embedder_api.Shutdown(handle);
++  if (result != kSuccess) {
++    self->engine = handle;
++    g_set_error(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
++                "Engine shutdown returned %d", result);
++    return FALSE;
++  }
++  fl_task_runner_shutdown(self->task_runner);
++  self->shutdown_complete = TRUE;
++  return TRUE;
++}
++
+ static void fl_engine_dispose(GObject* object) {
+   FlEngine* self = FL_ENGINE(object);
+ 
+-  if (self->engine != nullptr) {
+-    if (self->embedder_api.Shutdown(self->engine) != kSuccess) {
+-      g_warning("Failed to shutdown Flutter engine");
+-    }
+-    self->engine = nullptr;
++  g_autoptr(GError) shutdown_error = nullptr;
++  if (!fl_engine_shutdown(self, &shutdown_error)) {
++    g_error("Cannot dispose a running Flutter engine: %s", shutdown_error->message);
+   }
+ 
+   if (self->aot_data != nullptr) {
+@@ -760,6 +801,11 @@ FlDisplayMonitor* fl_engine_get_display_monitor(FlEngine* self) {
+ 
+ gboolean fl_engine_start(FlEngine* self, GError** error) {
+   g_return_val_if_fail(FL_IS_ENGINE(self), FALSE);
++  if (self->shutdown_complete) {
++    g_set_error_literal(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
++                        "A shutdown engine cannot be restarted");
++    return FALSE;
++  }
+ 
+   FlutterRendererConfig config = {};
+   config.type = self->renderer_type;
+@@ -947,6 +993,7 @@ void fl_engine_notify_display_update(FlEngine* self,
+                                      const FlutterEngineDisplay* displays,
+                                      size_t displays_length) {
+   g_return_if_fail(FL_IS_ENGINE(self));
++  if (self->engine == nullptr) return;
+ 
+   FlutterEngineResult result = self->embedder_api.NotifyDisplayUpdate(
+       self->engine, kFlutterEngineDisplaysUpdateTypeStartup, displays,
+@@ -1037,6 +1084,13 @@ void fl_engine_remove_view(FlEngine* self,
+ 
+   g_autoptr(GTask) task = g_task_new(self, cancellable, callback, user_data);
+ 
++  // The implicit view belongs to the engine, rather than RemoveView. Once
++  // shutdown has joined all threads, removing any view is host-only cleanup.
++  if (self->engine == nullptr || view_id == flutter::kFlutterImplicitViewId) {
++    g_task_return_boolean(task, TRUE);
++    return;
++  }
++
+   FlutterRemoveViewInfo info;
+   info.struct_size = sizeof(FlutterRemoveViewInfo);
+   info.view_id = view_id;
+@@ -1564,6 +1618,7 @@ void fl_engine_dispatch_semantics_action(FlEngine* self,
+ gboolean fl_engine_mark_texture_frame_available(FlEngine* self,
+                                                 int64_t texture_id) {
+   g_return_val_if_fail(FL_IS_ENGINE(self), FALSE);
++  if (self->shutdown_complete) return FALSE;
+   return self->embedder_api.MarkExternalTextureFrameAvailable(
+              self->engine, texture_id) == kSuccess;
+ }
+@@ -1571,6 +1626,7 @@ gboolean fl_engine_mark_texture_frame_available(FlEngine* self,
+ gboolean fl_engine_register_external_texture(FlEngine* self,
+                                              int64_t texture_id) {
+   g_return_val_if_fail(FL_IS_ENGINE(self), FALSE);
++  if (self->shutdown_complete) return FALSE;
+   return self->embedder_api.RegisterExternalTexture(self->engine, texture_id) ==
+          kSuccess;
+ }
+@@ -1578,6 +1634,7 @@ gboolean fl_engine_register_external_texture(FlEngine* self,
+ gboolean fl_engine_unregister_external_texture(FlEngine* self,
+                                                int64_t texture_id) {
+   g_return_val_if_fail(FL_IS_ENGINE(self), FALSE);
++  if (self->shutdown_complete) return FALSE;
+   return self->embedder_api.UnregisterExternalTexture(self->engine,
+                                                       texture_id) == kSuccess;
+ }
+@@ -1595,6 +1652,7 @@ FlTaskRunner* fl_engine_get_task_runner(FlEngine* self) {
+ 
+ void fl_engine_execute_task(FlEngine* self, FlutterTask* task) {
+   g_return_if_fail(FL_IS_ENGINE(self));
++  if (self->shutdown_complete) return;
+   if (self->embedder_api.RunTask(self->engine, task) != kSuccess) {
+     g_warning("Failed to run task");
+   }
+diff --git a/engine/src/flutter/shell/platform/linux/fl_settings_portal.cc b/engine/src/flutter/shell/platform/linux/fl_settings_portal.cc
+index 3df731bb..1b2620a8 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_settings_portal.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_settings_portal.cc
+@@ -289,13 +289,35 @@ gboolean fl_settings_portal_start(FlSettingsPortal* self, GError** error) {
+     return FALSE;
+   }
+ 
++  // A proxy may exist even when the portal service does not. Do not treat
++  // default values from a nonexistent backend as the desktop's preferences.
++  g_autofree gchar* owner = g_dbus_proxy_get_name_owner(self->dbus_proxy);
++  if (owner == nullptr) {
++    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED,
++                        "XDG desktop portal has no owner");
++    g_clear_object(&self->dbus_proxy);
++    return FALSE;
++  }
++
++  gboolean read_any = FALSE;
+   for (const FlSetting setting : kAllSettings) {
+     g_autoptr(GVariant) value = nullptr;
+     if (settings_portal_read(self->dbus_proxy, setting.ns, setting.key,
+-                             &value)) {
++                             &value) &&
++        value != nullptr && g_variant_is_of_type(value, setting.type)) {
+       set_value(self, &setting, value);
++      read_any = TRUE;
+     }
+   }
++  // An installed service without a working Settings interface must also let
++  // FlSettings select its existing GSettings backend. Partial portal settings
++  // remain valid: optional keys are not available on every desktop.
++  if (!read_any) {
++    g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
++                        "XDG desktop portal provides no supported settings");
++    g_clear_object(&self->dbus_proxy);
++    return FALSE;
++  }
+ 
+   g_signal_connect_object(self->dbus_proxy, "g-signal",
+                           G_CALLBACK(settings_portal_changed_cb), self,
+diff --git a/engine/src/flutter/shell/platform/linux/fl_settings_portal_test.cc b/engine/src/flutter/shell/platform/linux/fl_settings_portal_test.cc
+index 040bdc8e..0f2a10d6 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_settings_portal_test.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_settings_portal_test.cc
+@@ -128,3 +128,178 @@ TEST_F(FlSettingsPortalTest, TextScalingFactor) {
+       g_variant_new_double(1.5));
+   EXPECT_EQ(fl_settings_get_text_scaling_factor(portal), 1.5);
+ }
++
++// Exercise the actual GDBus proxy/owner/Read contract on an isolated bus.
++// The service has its own GLib context so synchronous client calls never wait
++// for callbacks dispatched by that same client thread.
++class FlSettingsPortalBusTest : public flutter::testing::LinuxTest {
++ protected:
++  void SetUp() override {
++    bus_ = g_test_dbus_new(G_TEST_DBUS_NONE);
++    g_test_dbus_up(bus_);
++    context_ = g_main_context_new();
++    loop_ = g_main_loop_new(context_, FALSE);
++    g_mutex_init(&mutex_);
++    g_cond_init(&ready_);
++  }
++
++  void TearDown() override {
++    if (thread_ != nullptr) {
++      g_main_loop_quit(loop_);
++      g_thread_join(thread_);
++    }
++    g_clear_pointer(&loop_, g_main_loop_unref);
++    g_clear_pointer(&context_, g_main_context_unref);
++    g_test_dbus_down(bus_);
++    g_clear_object(&bus_);
++    g_cond_clear(&ready_);
++    g_mutex_clear(&mutex_);
++  }
++
++  void StartService(bool usable) {
++    usable_ = usable;
++    thread_ = g_thread_new("settings-portal-test", RunService, this);
++    g_mutex_lock(&mutex_);
++    const gint64 deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
++    while (!started_) {
++      ASSERT_TRUE(g_cond_wait_until(&ready_, &mutex_, deadline));
++    }
++    g_mutex_unlock(&mutex_);
++  }
++
++  void EmitScaling(double value) {
++    g_autoptr(GError) error = nullptr;
++    ASSERT_TRUE(g_dbus_connection_emit_signal(
++        connection_, nullptr, "/org/freedesktop/portal/desktop",
++        "org.freedesktop.portal.Settings", "SettingChanged",
++        g_variant_new("(ssv)", "org.gnome.desktop.interface",
++                      "text-scaling-factor", g_variant_new_double(value)),
++        &error));
++    ASSERT_EQ(error, nullptr);
++    ASSERT_TRUE(g_dbus_connection_flush_sync(connection_, nullptr, &error));
++  }
++
++ private:
++  static void Read(GDBusConnection* connection,
++                   const gchar* sender,
++                   const gchar* path,
++                   const gchar* interface,
++                   const gchar* method,
++                   GVariant* parameters,
++                   GDBusMethodInvocation* invocation,
++                   gpointer user_data) {
++    auto* self = static_cast<FlSettingsPortalBusTest*>(user_data);
++    const gchar *ns, *key;
++    g_variant_get(parameters, "(&s&s)", &ns, &key);
++    if (self->usable_ && g_strcmp0(key, "text-scaling-factor") == 0) {
++      // The portal's legacy Read method returns a nested variant.
++      g_dbus_method_invocation_return_value(
++          invocation, g_variant_new("(v)", g_variant_new_variant(
++                                               g_variant_new_double(1.75))));
++    } else {
++      g_dbus_method_invocation_return_dbus_error(
++          invocation, "org.freedesktop.DBus.Error.UnknownMethod",
++          "This optional setting is unavailable");
++    }
++  }
++
++  static gpointer RunService(gpointer data) {
++    auto* self = static_cast<FlSettingsPortalBusTest*>(data);
++    g_main_context_push_thread_default(self->context_);
++    g_autoptr(GError) error = nullptr;
++    self->connection_ = g_dbus_connection_new_for_address_sync(
++        g_test_dbus_get_bus_address(self->bus_),
++        static_cast<GDBusConnectionFlags>(
++            G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
++            G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION),
++        nullptr, nullptr, &error);
++    g_assert_no_error(error);
++    g_autoptr(GVariant) owned = g_dbus_connection_call_sync(
++        self->connection_, "org.freedesktop.DBus", "/org/freedesktop/DBus",
++        "org.freedesktop.DBus", "RequestName",
++        g_variant_new("(su)", "org.freedesktop.portal.Desktop", 0),
++        G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, &error);
++    g_assert_no_error(error);
++    const char xml[] =
++        "<node><interface name='org.freedesktop.portal.Settings'>"
++        "<method name='Read'><arg type='s' direction='in'/>"
++        "<arg type='s' direction='in'/><arg type='v' direction='out'/>"
++        "</method><signal name='SettingChanged'><arg type='s'/>"
++        "<arg type='s'/><arg type='v'/></signal></interface></node>";
++    g_autoptr(GDBusNodeInfo) info = g_dbus_node_info_new_for_xml(xml, &error);
++    g_assert_no_error(error);
++    static const GDBusInterfaceVTable vtable = {Read, nullptr, nullptr, {0}};
++    guint object = g_dbus_connection_register_object(
++        self->connection_, "/org/freedesktop/portal/desktop",
++        info->interfaces[0], &vtable, self, nullptr, &error);
++    g_assert_no_error(error);
++    g_mutex_lock(&self->mutex_);
++    self->started_ = true;
++    g_cond_signal(&self->ready_);
++    g_mutex_unlock(&self->mutex_);
++    g_main_loop_run(self->loop_);
++    g_dbus_connection_unregister_object(self->connection_, object);
++    g_dbus_connection_close_sync(self->connection_, nullptr, nullptr);
++    g_clear_object(&self->connection_);
++    g_main_context_pop_thread_default(self->context_);
++    return nullptr;
++  }
++
++  GTestDBus* bus_ = nullptr;
++  GMainContext* context_ = nullptr;
++  GMainLoop* loop_ = nullptr;
++  GThread* thread_ = nullptr;
++  GDBusConnection* connection_ = nullptr;
++  GMutex mutex_;
++  GCond ready_;
++  bool started_ = false;
++  bool usable_ = false;
++};
++
++TEST_F(FlSettingsPortalBusTest, MissingOwnerSelectsFallback) {
++  g_autoptr(FlSettingsPortal) portal = fl_settings_portal_new();
++  g_autoptr(GError) error = nullptr;
++  EXPECT_FALSE(fl_settings_portal_start(portal, &error));
++  EXPECT_TRUE(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED));
++}
++
++TEST_F(FlSettingsPortalBusTest, FailedReadsSelectFallback) {
++  StartService(false);
++  g_autoptr(FlSettingsPortal) portal = fl_settings_portal_new();
++  g_autoptr(GError) error = nullptr;
++  EXPECT_FALSE(fl_settings_portal_start(portal, &error));
++  EXPECT_TRUE(g_error_matches(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED));
++}
++
++TEST_F(FlSettingsPortalBusTest, PartialValidPortalKeepsValuesAndSignals) {
++  StartService(true);
++  g_autoptr(FlSettingsPortal) portal = fl_settings_portal_new();
++  g_autoptr(GError) error = nullptr;
++  ASSERT_TRUE(fl_settings_portal_start(portal, &error));
++  ASSERT_EQ(error, nullptr);
++  EXPECT_EQ(fl_settings_get_text_scaling_factor(FL_SETTINGS(portal)), 1.75);
++  bool changed = false;
++  g_signal_connect_swapped(portal, "changed",
++                           G_CALLBACK(+[](bool* value) { *value = true; }),
++                           &changed);
++  EmitScaling(2.0);
++  const gint64 deadline = g_get_monotonic_time() + 2 * G_TIME_SPAN_SECOND;
++  while (!changed && g_get_monotonic_time() < deadline) {
++    g_main_context_iteration(nullptr, FALSE);
++    g_usleep(1000);
++  }
++  ASSERT_TRUE(changed);
++  EXPECT_EQ(fl_settings_get_text_scaling_factor(FL_SETTINGS(portal)), 2.0);
++  // The proxy remains alive on the bus after its target object is released.
++  // g_signal_connect_object must disconnect the receiver before another signal.
++  bool finalized = false;
++  g_object_weak_ref(
++      G_OBJECT(portal),
++      +[](gpointer data, GObject*) { *static_cast<bool*>(data) = true; },
++      &finalized);
++  g_clear_object(&portal);
++  ASSERT_TRUE(finalized);
++  EmitScaling(3.0);
++  while (g_main_context_iteration(nullptr, FALSE)) {
++  }
++}
+diff --git a/engine/src/flutter/shell/platform/linux/fl_socket_accessible.cc b/engine/src/flutter/shell/platform/linux/fl_socket_accessible.cc
+index 5b518ccd..7a3df930 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_socket_accessible.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_socket_accessible.cc
+@@ -4,11 +4,13 @@
+ 
+ #include "flutter/shell/platform/linux/fl_socket_accessible.h"
+ 
+-// This is a copy of GtkSocketAccessible, which requires GTK 3.24.30
++// The native GTK view and its Flutter semantics live in the same process.
++// Keep a local ATK parent/child link; AtkSocket/AtkPlug would proxy geometry
++// back to this GTK thread over DBus and wait for its own reply.
+ 
+ struct _FlSocketAccessible {
+   GtkContainerAccessible parent;
+-  AtkObject* accessible_socket;
++  AtkObject* child;
+ };
+ 
+ G_DEFINE_TYPE(FlSocketAccessible,
+@@ -17,17 +19,22 @@ G_DEFINE_TYPE(FlSocketAccessible,
+ 
+ static AtkObject* fl_socket_accessible_ref_child(AtkObject* object, int i) {
+   FlSocketAccessible* self = FL_SOCKET_ACCESSIBLE(object);
+-  return i == 0 ? ATK_OBJECT(g_object_ref(self->accessible_socket)) : nullptr;
++  return i == 0 && self->child != nullptr
++             ? ATK_OBJECT(g_object_ref(self->child))
++             : nullptr;
+ }
+ 
+ static int fl_socket_accessible_get_n_children(AtkObject* object) {
+-  return 1;
++  return FL_SOCKET_ACCESSIBLE(object)->child != nullptr ? 1 : 0;
+ }
+ 
+ static void fl_socket_accessible_dispose(GObject* object) {
+   FlSocketAccessible* self = FL_SOCKET_ACCESSIBLE(object);
+ 
+-  g_clear_object(&self->accessible_socket);
++  if (self->child != nullptr) {
++    atk_object_set_parent(self->child, nullptr);
++  }
++  g_clear_object(&self->child);
+ 
+   G_OBJECT_CLASS(fl_socket_accessible_parent_class)->dispose(object);
+ }
+@@ -37,7 +44,7 @@ static void fl_socket_accessible_initialize(AtkObject* object, gpointer data) {
+ 
+   ATK_OBJECT_CLASS(fl_socket_accessible_parent_class)->initialize(object, data);
+ 
+-  self->accessible_socket = atk_socket_new();
++  self->child = nullptr;
+ }
+ 
+ static void fl_socket_accessible_class_init(FlSocketAccessibleClass* klass) {
+@@ -52,6 +59,22 @@ static void fl_socket_accessible_class_init(FlSocketAccessibleClass* klass) {
+ 
+ static void fl_socket_accessible_init(FlSocketAccessible* self) {}
+ 
+-void fl_socket_accessible_embed(FlSocketAccessible* self, gchar* id) {
+-  atk_socket_embed(ATK_SOCKET(self->accessible_socket), id);
++void fl_socket_accessible_set_child(FlSocketAccessible* self,
++                                    AtkObject* child) {
++  g_return_if_fail(FL_IS_SOCKET_ACCESSIBLE(self));
++  g_return_if_fail(child == nullptr || ATK_IS_OBJECT(child));
++  if (self->child == child) {
++    return;
++  }
++  if (self->child != nullptr) {
++    atk_object_set_parent(self->child, nullptr);
++    g_signal_emit_by_name(self, "children-changed::remove", 0, self->child,
++                          nullptr);
++  }
++  g_set_object(&self->child, child);
++  if (self->child != nullptr) {
++    atk_object_set_parent(self->child, ATK_OBJECT(self));
++    g_signal_emit_by_name(self, "children-changed::add", 0, self->child,
++                          nullptr);
++  }
+ }
+diff --git a/engine/src/flutter/shell/platform/linux/fl_socket_accessible.h b/engine/src/flutter/shell/platform/linux/fl_socket_accessible.h
+index a3eb6ed1..12833b89 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_socket_accessible.h
++++ b/engine/src/flutter/shell/platform/linux/fl_socket_accessible.h
+@@ -15,7 +15,8 @@ G_DECLARE_FINAL_TYPE(FlSocketAccessible,
+                      SOCKET_ACCESSIBLE,
+                      GtkContainerAccessible);
+ 
+-void fl_socket_accessible_embed(FlSocketAccessible* self, gchar* id);
++// Attach the in-process Flutter semantics root without an IPC socket.
++void fl_socket_accessible_set_child(FlSocketAccessible* self, AtkObject* child);
+ 
+ G_END_DECLS
+ 
+diff --git a/engine/src/flutter/shell/platform/linux/fl_task_runner.cc b/engine/src/flutter/shell/platform/linux/fl_task_runner.cc
+index 66b6b2f9..e20a93c0 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_task_runner.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_task_runner.cc
+@@ -12,6 +12,7 @@ struct _FlTaskRunner {
+   GObject parent_instance;
+ 
+   GWeakRef engine;
++  gboolean stopped;
+ 
+   GMutex mutex;
+   GCond cond;
+@@ -65,6 +66,9 @@ static void fl_task_runner_process_expired_tasks_locked(FlTaskRunner* self) {
+ 
+   g_list_free_full(expired_tasks, g_free);
+ 
++  // Dropping the last engine ref can dispose its task runner. Do this while
++  // unlocked; the caller independently retains the task runner.
++  g_clear_object(&engine);
+   g_mutex_lock(&self->mutex);
+ }
+ 
+@@ -73,12 +77,11 @@ static void fl_task_runner_tasks_did_change_locked(FlTaskRunner* self);
+ // Invoked from a timeout source. Removes and executes expired tasks
+ // and reschedules timeout if needed.
+ static gboolean fl_task_runner_on_expired_timeout(gpointer data) {
+-  FlTaskRunner* self = FL_TASK_RUNNER(data);
++  g_autoptr(FlTaskRunner) self = FL_TASK_RUNNER(g_object_ref(data));
+ 
+   g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->mutex);
+   (void)locker;  // unused variable
+ 
+-  g_object_ref(self);
+ 
+   self->timeout_source_id = 0;
+   fl_task_runner_process_expired_tasks_locked(self);
+@@ -86,7 +89,6 @@ static gboolean fl_task_runner_on_expired_timeout(gpointer data) {
+   // reschedule timeout
+   fl_task_runner_tasks_did_change_locked(self);
+ 
+-  g_object_unref(self);
+ 
+   return G_SOURCE_REMOVE;
+ }
+@@ -106,6 +108,7 @@ static gint64 fl_task_runner_next_task_expiration_time_locked(
+ }
+ 
+ static void fl_task_runner_tasks_did_change_locked(FlTaskRunner* self) {
++  if (self->stopped) return;
+   // Reschedule timeout
+   if (self->timeout_source_id != 0) {
+     g_source_remove(self->timeout_source_id);
+@@ -120,23 +123,34 @@ static void fl_task_runner_tasks_did_change_locked(FlTaskRunner* self) {
+   }
+ }
+ 
+-void fl_task_runner_dispose(GObject* object) {
+-  FlTaskRunner* self = FL_TASK_RUNNER(object);
+-
+-  g_weak_ref_clear(&self->engine);
+-  g_mutex_clear(&self->mutex);
+-  g_cond_clear(&self->cond);
+-
+-  g_list_free_full(self->pending_tasks, g_free);
++void fl_task_runner_shutdown(FlTaskRunner* self) {
++  g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->mutex);
++  self->stopped = TRUE;
+   if (self->timeout_source_id != 0) {
+     g_source_remove(self->timeout_source_id);
++    self->timeout_source_id = 0;
+   }
++  g_list_free_full(self->pending_tasks, g_free);
++  self->pending_tasks = nullptr;
++  g_cond_broadcast(&self->cond);
++}
+ 
++static void fl_task_runner_dispose(GObject* object) {
++  fl_task_runner_shutdown(FL_TASK_RUNNER(object));
+   G_OBJECT_CLASS(fl_task_runner_parent_class)->dispose(object);
+ }
+ 
++static void fl_task_runner_finalize(GObject* object) {
++  FlTaskRunner* self = FL_TASK_RUNNER(object);
++  g_weak_ref_clear(&self->engine);
++  g_mutex_clear(&self->mutex);
++  g_cond_clear(&self->cond);
++  G_OBJECT_CLASS(fl_task_runner_parent_class)->finalize(object);
++}
++
+ static void fl_task_runner_class_init(FlTaskRunnerClass* klass) {
+   G_OBJECT_CLASS(klass)->dispose = fl_task_runner_dispose;
++  G_OBJECT_CLASS(klass)->finalize = fl_task_runner_finalize;
+ }
+ 
+ static void fl_task_runner_init(FlTaskRunner* self) {
+@@ -157,6 +171,8 @@ void fl_task_runner_post_flutter_task(FlTaskRunner* self,
+   g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->mutex);
+   (void)locker;  // unused variable
+ 
++  if (self->stopped) return;
++
+   FlTaskRunnerTask* runner_task = g_new0(FlTaskRunnerTask, 1);
+   runner_task->task = task;
+   runner_task->task_time_micros =
+@@ -170,8 +186,10 @@ void fl_task_runner_post_flutter_task(FlTaskRunner* self,
+ }
+ 
+ void fl_task_runner_wait(FlTaskRunner* self, gint64 expiry_time) {
++  g_autoptr(FlTaskRunner) retained = FL_TASK_RUNNER(g_object_ref(self));
+   g_autoptr(GMutexLocker) locker = g_mutex_locker_new(&self->mutex);
+   (void)locker;  // unused variable
++  if (self->stopped) return;
+ 
+   gint64 task_expiry_time =
+       fl_task_runner_next_task_expiration_time_locked(self);
+diff --git a/engine/src/flutter/shell/platform/linux/fl_task_runner.h b/engine/src/flutter/shell/platform/linux/fl_task_runner.h
+index 96e7ace8..39cdfc97 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_task_runner.h
++++ b/engine/src/flutter/shell/platform/linux/fl_task_runner.h
+@@ -61,6 +61,10 @@ void fl_task_runner_wait(FlTaskRunner* task_runner, gint64 expiry_time);
+  */
+ void fl_task_runner_stop_wait(FlTaskRunner* self);
+ 
++// Called after the engine has joined its worker threads. Cancels queued
++// platform work and rejects further admission; safe to repeat.
++void fl_task_runner_shutdown(FlTaskRunner* self);
++
+ G_END_DECLS
+ 
+ #endif  // FLUTTER_SHELL_PLATFORM_LINUX_FL_TASK_RUNNER_H_
+diff --git a/engine/src/flutter/shell/platform/linux/fl_view.cc b/engine/src/flutter/shell/platform/linux/fl_view.cc
+index 6a51c262..3d8200a7 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_view.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_view.cc
+@@ -260,12 +260,8 @@ static void fl_view_present_layers(FlRenderable* renderable,
+                                    size_t layers_count) {
+   FlView* self = FL_VIEW(renderable);
+ 
+-  // If widget was destroyed then dispose will have been called and the
+-  // renderer will be null.
+-  if (self->renderer == nullptr) {
+-    return;
+-  }
+-
++  // Admitted raster callbacks hold the view. Retaining its renderer until
++  // finalization makes the pointer immutable for that entire lifetime.
+   fl_view_renderer_present_layers(self->renderer, layers, layers_count);
+ }
+ 
+@@ -576,7 +572,6 @@ static void fl_view_dispose(GObject* object) {
+                           nullptr);
+   }
+ 
+-  g_clear_object(&self->renderer);
+   g_clear_object(&self->engine);
+   g_clear_object(&self->window_state_monitor);
+   g_clear_object(&self->scrolling_manager);
+@@ -657,10 +652,16 @@ static gboolean fl_view_key_release_event(GtkWidget* widget,
+   return handle_key_event(self, key_event);
+ }
+ 
++static void fl_view_finalize(GObject* object) {
++  g_clear_object(&FL_VIEW(object)->renderer);
++  G_OBJECT_CLASS(fl_view_parent_class)->finalize(object);
++}
++
+ static void fl_view_class_init(FlViewClass* klass) {
+   GObjectClass* object_class = G_OBJECT_CLASS(klass);
+   object_class->notify = fl_view_notify;
+   object_class->dispose = fl_view_dispose;
++  object_class->finalize = fl_view_finalize;
+ 
+   GtkWidgetClass* widget_class = GTK_WIDGET_CLASS(klass);
+   widget_class->realize = fl_view_realize;
+@@ -679,9 +680,9 @@ static void fl_view_class_init(FlViewClass* klass) {
+ // Engine related construction.
+ static void setup_engine(FlView* self) {
+   self->view_accessible = fl_view_accessible_new(self->engine, self->view_id);
+-  fl_socket_accessible_embed(
++  fl_socket_accessible_set_child(
+       FL_SOCKET_ACCESSIBLE(gtk_widget_get_accessible(GTK_WIDGET(self))),
+-      atk_plug_get_id(ATK_PLUG(self->view_accessible)));
++      ATK_OBJECT(self->view_accessible));
+ 
+   self->pointer_manager = fl_pointer_manager_new(self->view_id, self->engine);
+ 
+diff --git a/engine/src/flutter/shell/platform/linux/fl_view_accessible.cc b/engine/src/flutter/shell/platform/linux/fl_view_accessible.cc
+index df3a986a..932df755 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_view_accessible.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_view_accessible.cc
+@@ -17,20 +17,34 @@ extern "C" {
+ static constexpr int32_t kRootSemanticsNodeId = 0;
+ 
+ struct _FlViewAccessible {
+-  AtkPlug parent_instance;
++  AtkObject parent_instance;
+ 
+   GWeakRef engine;
+ 
++  // The GTK accessible owns this root; never retain its owner in return.
++  GWeakRef parent;
++
+   FlutterViewId view_id;
+ 
+   // Semantics nodes keyed by ID
+   GHashTable* semantics_nodes_by_id;
+ 
++  // Child IDs in Flutter hit-test order, independent of traversal order.
++  GHashTable* hit_test_children;
++
+   // Flag to track when root node is created.
+   gboolean root_node_created;
+ };
+ 
+-G_DEFINE_TYPE(FlViewAccessible, fl_view_accessible, ATK_TYPE_PLUG)
++static void fl_view_accessible_component_interface_init(
++    AtkComponentIface* iface);
++
++G_DEFINE_TYPE_WITH_CODE(
++    FlViewAccessible,
++    fl_view_accessible,
++    ATK_TYPE_OBJECT,
++    G_IMPLEMENT_INTERFACE(ATK_TYPE_COMPONENT,
++                          fl_view_accessible_component_interface_init))
+ 
+ // Enum copied from ATK 2.50, as the version we are building against doesn't
+ // have this.
+@@ -85,6 +99,110 @@ static FlAccessibleNode* get_node(FlViewAccessible* self,
+   return node;
+ }
+ 
++// Geometry belongs to the native GTK view. A local parent call keeps it on
++// GTK's thread and lets GTK implement screen/window/parent coordinate
++// semantics.
++static void fl_view_accessible_get_extents(AtkComponent* component,
++                                           gint* x,
++                                           gint* y,
++                                           gint* width,
++                                           gint* height,
++                                           AtkCoordType coord_type) {
++  g_autoptr(AtkObject) parent =
++      ATK_OBJECT(g_weak_ref_get(&FL_VIEW_ACCESSIBLE(component)->parent));
++  if (parent != nullptr && ATK_IS_COMPONENT(parent)) {
++    atk_component_get_extents(ATK_COMPONENT(parent), x, y, width, height,
++                              coord_type);
++    return;
++  }
++  // A retained accessible can outlive its destroyed/detached GTK view.
++  if (x != nullptr)
++    *x = G_MININT;
++  if (y != nullptr)
++    *y = G_MININT;
++  if (width != nullptr)
++    *width = 0;
++  if (height != nullptr)
++    *height = 0;
++}
++
++static gboolean fl_view_accessible_contains(AtkComponent* component,
++                                            gint x,
++                                            gint y,
++                                            AtkCoordType coord_type) {
++  gint left, top, width, height;
++  fl_view_accessible_get_extents(component, &left, &top, &width, &height,
++                                 coord_type);
++  return width > 0 && height > 0 && x >= left && y >= top &&
++         static_cast<gint64>(x) < static_cast<gint64>(left) + width &&
++         static_cast<gint64>(y) < static_cast<gint64>(top) + height;
++}
++
++static AtkObject* hit_test_node(FlViewAccessible* self,
++                                int32_t id,
++                                gint x,
++                                gint y,
++                                AtkCoordType coord_type) {
++  FlAccessibleNode* node = lookup_node(self, id);
++  if (node == nullptr)
++    return nullptr;
++  g_autoptr(AtkStateSet) states = atk_object_ref_state_set(ATK_OBJECT(node));
++  if (!atk_state_set_contains_state(states, ATK_STATE_VISIBLE) ||
++      !atk_state_set_contains_state(states, ATK_STATE_SHOWING))
++    return nullptr;
++  gint left, top, width, height;
++  atk_component_get_extents(ATK_COMPONENT(node), &left, &top, &width, &height,
++                            coord_type);
++  if (width <= 0 || height <= 0 || x < left || y < top ||
++      static_cast<gint64>(x) >= static_cast<gint64>(left) + width ||
++      static_cast<gint64>(y) >= static_cast<gint64>(top) + height)
++    return nullptr;
++  FlValue* children = static_cast<FlValue*>(
++      g_hash_table_lookup(self->hit_test_children, GINT_TO_POINTER(id)));
++  if (children != nullptr) {
++    const int32_t* ids = fl_value_get_int32_list(children);
++    for (size_t i = 0; i < fl_value_get_length(children); i++) {
++      AtkObject* child = hit_test_node(self, ids[i], x, y, coord_type);
++      if (child != nullptr)
++        return child;
++    }
++  }
++  return ATK_OBJECT(g_object_ref(node));
++}
++
++static AtkObject* fl_view_accessible_ref_accessible_at_point(
++    AtkComponent* component,
++    gint x,
++    gint y,
++    AtkCoordType coord_type) {
++  if (!fl_view_accessible_contains(component, x, y, coord_type))
++    return nullptr;
++  return hit_test_node(FL_VIEW_ACCESSIBLE(component), kRootSemanticsNodeId, x,
++                       y, coord_type);
++}
++
++static void fl_view_accessible_component_interface_init(
++    AtkComponentIface* iface) {
++  iface->get_extents = fl_view_accessible_get_extents;
++  iface->contains = fl_view_accessible_contains;
++  iface->ref_accessible_at_point = fl_view_accessible_ref_accessible_at_point;
++}
++
++static AtkObject* fl_view_accessible_get_parent(AtkObject* object) {
++  g_autoptr(AtkObject) parent =
++      ATK_OBJECT(g_weak_ref_get(&FL_VIEW_ACCESSIBLE(object)->parent));
++  return parent;
++}
++
++static void fl_view_accessible_set_parent(AtkObject* object,
++                                          AtkObject* parent) {
++  g_weak_ref_set(&FL_VIEW_ACCESSIBLE(object)->parent, parent);
++}
++
++static gint fl_view_accessible_get_index_in_parent(AtkObject* object) {
++  return fl_view_accessible_get_parent(object) != nullptr ? 0 : -1;
++}
++
+ // Implements AtkObject::get_n_children
+ static gint fl_view_accessible_get_n_children(AtkObject* accessible) {
+   FlViewAccessible* self = FL_VIEW_ACCESSIBLE(accessible);
+@@ -125,13 +243,19 @@ static void fl_view_accessible_dispose(GObject* object) {
+   FlViewAccessible* self = FL_VIEW_ACCESSIBLE(object);
+ 
+   g_clear_pointer(&self->semantics_nodes_by_id, g_hash_table_unref);
++  g_clear_pointer(&self->hit_test_children, g_hash_table_unref);
+ 
+   g_weak_ref_clear(&self->engine);
++  g_weak_ref_clear(&self->parent);
+ 
+   G_OBJECT_CLASS(fl_view_accessible_parent_class)->dispose(object);
+ }
+ 
+ static void fl_view_accessible_class_init(FlViewAccessibleClass* klass) {
++  ATK_OBJECT_CLASS(klass)->get_parent = fl_view_accessible_get_parent;
++  ATK_OBJECT_CLASS(klass)->set_parent = fl_view_accessible_set_parent;
++  ATK_OBJECT_CLASS(klass)->get_index_in_parent =
++      fl_view_accessible_get_index_in_parent;
+   ATK_OBJECT_CLASS(klass)->get_n_children = fl_view_accessible_get_n_children;
+   ATK_OBJECT_CLASS(klass)->ref_child = fl_view_accessible_ref_child;
+   ATK_OBJECT_CLASS(klass)->get_role = fl_view_accessible_get_role;
+@@ -141,8 +265,12 @@ static void fl_view_accessible_class_init(FlViewAccessibleClass* klass) {
+ }
+ 
+ static void fl_view_accessible_init(FlViewAccessible* self) {
++  g_weak_ref_init(&self->parent, nullptr);
+   self->semantics_nodes_by_id = g_hash_table_new_full(
+       g_direct_hash, g_direct_equal, nullptr, g_object_unref);
++  self->hit_test_children =
++      g_hash_table_new_full(g_direct_hash, g_direct_equal, nullptr,
++                            reinterpret_cast<GDestroyNotify>(fl_value_unref));
+ }
+ 
+ FlViewAccessible* fl_view_accessible_new(FlEngine* engine,
+@@ -178,6 +306,12 @@ void fl_view_accessible_handle_update_semantics(
+                                           node->text_selection_extent);
+     fl_accessible_node_set_text_direction(atk_node, node->text_direction);
+ 
++    const int32_t* hit_order = node->children_in_hit_test_order != nullptr
++                                   ? node->children_in_hit_test_order
++                                   : node->children_in_traversal_order;
++    g_hash_table_insert(self->hit_test_children, GINT_TO_POINTER(node->id),
++                        fl_value_new_int32_list(hit_order, node->child_count));
++
+     FlValue* children = fl_value_new_int32_list(
+         node->children_in_traversal_order, node->child_count);
+     g_hash_table_insert(pending_children, atk_node, children);
+diff --git a/engine/src/flutter/shell/platform/linux/fl_view_accessible.h b/engine/src/flutter/shell/platform/linux/fl_view_accessible.h
+index 0713d4e8..a272c498 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_view_accessible.h
++++ b/engine/src/flutter/shell/platform/linux/fl_view_accessible.h
+@@ -19,14 +19,14 @@ G_BEGIN_DECLS
+ // ATK g_autoptr macros weren't added until 2.37. Add them manually.
+ // https://gitlab.gnome.org/GNOME/atk/-/issues/10
+ #if !ATK_CHECK_VERSION(2, 37, 0)
+-G_DEFINE_AUTOPTR_CLEANUP_FUNC(AtkPlug, g_object_unref)
++G_DEFINE_AUTOPTR_CLEANUP_FUNC(AtkObject, g_object_unref)
+ #endif
+ 
+ G_DECLARE_FINAL_TYPE(FlViewAccessible,
+                      fl_view_accessible,
+                      FL,
+                      VIEW_ACCESSIBLE,
+-                     AtkPlug)
++                     AtkObject)
+ 
+ /**
+  * FlViewAccessible:
+diff --git a/engine/src/flutter/shell/platform/linux/fl_view_accessible_test.cc b/engine/src/flutter/shell/platform/linux/fl_view_accessible_test.cc
+index bd6b8793..eab185c2 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_view_accessible_test.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_view_accessible_test.cc
+@@ -6,6 +6,7 @@
+ #include "flutter/shell/platform/linux/testing/linux_test.h"
+ #include "gtest/gtest.h"
+ 
++#include "flutter/shell/platform/linux/fl_socket_accessible.h"
+ #include "flutter/shell/platform/linux/fl_view_accessible.h"
+ #include "flutter/shell/platform/linux/public/flutter_linux/fl_engine.h"
+ #include "flutter/shell/platform/linux/testing/mock_signal_handler.h"
+@@ -160,3 +161,125 @@ TEST_F(FlViewAccessibleTest, AddRemoveChildren) {
+ 
+   EXPECT_EQ(atk_object_get_n_accessible_children(root_object), 0);
+ }
++
++TEST_F(FlViewAccessibleTest, LocalContainerOwnsAndDetachesRoot) {
++  g_autoptr(GtkWidget) box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
++  g_object_ref_sink(box);
++
++  g_autoptr(FlSocketAccessible) container = FL_SOCKET_ACCESSIBLE(
++      g_object_new(fl_socket_accessible_get_type(), nullptr));
++  atk_object_initialize(ATK_OBJECT(container), box);
++  EXPECT_EQ(atk_object_get_n_accessible_children(ATK_OBJECT(container)), 0);
++  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
++  fl_socket_accessible_set_child(container, ATK_OBJECT(accessible));
++  EXPECT_FALSE(ATK_IS_PLUG(accessible));
++  EXPECT_EQ(atk_object_get_parent(ATK_OBJECT(accessible)),
++            ATK_OBJECT(container));
++  EXPECT_EQ(atk_object_get_index_in_parent(ATK_OBJECT(accessible)), 0);
++  EXPECT_EQ(atk_object_get_role(ATK_OBJECT(accessible)), ATK_ROLE_PANEL);
++  EXPECT_EQ(atk_object_get_n_accessible_children(ATK_OBJECT(container)), 1);
++
++  g_clear_object(&container);
++  EXPECT_EQ(atk_object_get_parent(ATK_OBJECT(accessible)), nullptr);
++  gint x, y, width, height;
++  atk_component_get_extents(ATK_COMPONENT(accessible), &x, &y, &width, &height,
++                            ATK_XY_SCREEN);
++  EXPECT_EQ(width, 0);
++  EXPECT_EQ(height, 0);
++  EXPECT_EQ(x, G_MININT);
++  EXPECT_EQ(y, G_MININT);
++  EXPECT_FALSE(
++      atk_component_contains(ATK_COMPONENT(accessible), 0, 0, ATK_XY_SCREEN));
++}
++
++// The existing unit-test runner replaces GTK window operations with mocks.
++// Exercise exact component delegation here; real mapped GTK geometry is covered
++// separately through the packaged application's AT-SPI DBus interface.
++struct TestGeometryParent {
++  AtkObject parent;
++};
++struct TestGeometryParentClass {
++  AtkObjectClass parent;
++};
++static void test_geometry_component_init(AtkComponentIface* iface) {
++  iface->get_extents = [](AtkComponent*, gint* x, gint* y, gint* width,
++                          gint* height, AtkCoordType coord_type) {
++    if (x != nullptr)
++      *x = coord_type == ATK_XY_SCREEN ? 123 : 23;
++    if (y != nullptr)
++      *y = coord_type == ATK_XY_SCREEN ? 131 : 31;
++    if (width != nullptr)
++      *width = 320;
++    if (height != nullptr)
++      *height = 240;
++  };
++}
++G_DEFINE_TYPE_WITH_CODE(TestGeometryParent,
++                        test_geometry_parent,
++                        ATK_TYPE_OBJECT,
++                        G_IMPLEMENT_INTERFACE(ATK_TYPE_COMPONENT,
++                                              test_geometry_component_init))
++static void test_geometry_parent_class_init(TestGeometryParentClass*) {}
++static void test_geometry_parent_init(TestGeometryParent*) {}
++
++TEST_F(FlViewAccessibleTest, LocalGeometryAndFlutterHitOrder) {
++  g_autoptr(AtkObject) parent =
++      ATK_OBJECT(g_object_new(test_geometry_parent_get_type(), nullptr));
++  g_autoptr(FlViewAccessible) accessible = fl_view_accessible_new(engine, 456);
++  atk_object_set_parent(ATK_OBJECT(accessible), parent);
++  int32_t traversal[] = {111, 222};
++  int32_t hit_order[] = {222, 111};
++  FlutterSemanticsFlags root_flags = {};
++  FlutterSemanticsFlags button_flags = {.is_button = true};
++  FlutterSemanticsNode2 root_node = {.id = 0,
++                                     .label = "root",
++                                     .rect = {0, 0, 320, 240},
++                                     .child_count = 2,
++                                     .children_in_traversal_order = traversal,
++                                     .children_in_hit_test_order = hit_order,
++                                     .flags2 = &root_flags};
++  FlutterSemanticsNode2 first = {.id = 111,
++                                 .label = "back",
++                                 .rect = {20, 30, 100, 80},
++                                 .flags2 = &button_flags};
++  FlutterSemanticsNode2 second = {.id = 222,
++                                  .label = "front",
++                                  .rect = {20, 30, 100, 80},
++                                  .flags2 = &button_flags};
++  FlutterSemanticsNode2* nodes[] = {&root_node, &first, &second};
++  FlutterSemanticsUpdate2 update = {.node_count = 3, .nodes = nodes};
++  fl_view_accessible_handle_update_semantics(accessible, &update);
++
++  gint expected_x, expected_y, expected_width, expected_height;
++  atk_component_get_extents(ATK_COMPONENT(parent), &expected_x, &expected_y,
++                            &expected_width, &expected_height, ATK_XY_WINDOW);
++  gint x, y, width, height;
++  atk_component_get_extents(ATK_COMPONENT(accessible), &x, &y, &width, &height,
++                            ATK_XY_WINDOW);
++  EXPECT_EQ(x, expected_x);
++  EXPECT_EQ(y, expected_y);
++  EXPECT_EQ(width, expected_width);
++  EXPECT_EQ(height, expected_height);
++  EXPECT_GT(width, 0);
++  EXPECT_GT(height, 0);
++  EXPECT_TRUE(atk_component_contains(ATK_COMPONENT(accessible), x + 25, y + 35,
++                                     ATK_XY_WINDOW));
++  EXPECT_FALSE(atk_component_contains(ATK_COMPONENT(accessible), x - 1, y - 1,
++                                      ATK_XY_WINDOW));
++  g_autoptr(AtkObject) hit = atk_component_ref_accessible_at_point(
++      ATK_COMPONENT(accessible), x + 25, y + 35, ATK_XY_WINDOW);
++  ASSERT_NE(hit, nullptr);
++  EXPECT_STREQ(atk_object_get_name(hit), "front");
++  EXPECT_EQ(atk_object_get_role(hit), ATK_ROLE_PUSH_BUTTON);
++
++  atk_object_set_parent(ATK_OBJECT(accessible), nullptr);
++  EXPECT_EQ(atk_object_get_parent(ATK_OBJECT(accessible)), nullptr);
++  atk_component_get_extents(ATK_COMPONENT(accessible), &x, &y, &width, &height,
++                            ATK_XY_SCREEN);
++  EXPECT_EQ(width, 0);
++  EXPECT_EQ(height, 0);
++  EXPECT_EQ(x, G_MININT);
++  EXPECT_EQ(y, G_MININT);
++  EXPECT_FALSE(
++      atk_component_contains(ATK_COMPONENT(accessible), 0, 0, ATK_XY_SCREEN));
++}
+diff --git a/engine/src/flutter/shell/platform/linux/fl_view_renderer_opengl.cc b/engine/src/flutter/shell/platform/linux/fl_view_renderer_opengl.cc
+index f0c973de..94b1fd11 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_view_renderer_opengl.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_view_renderer_opengl.cc
+@@ -36,6 +36,7 @@ struct _FlViewRendererOpenGL {
+ 
+   // Ensure Flutter and GTK can access the frame stored in the compositor.
+   GMutex frame_mutex;
++  gint disposed;
+ };
+ 
+ G_DEFINE_TYPE(FlViewRendererOpenGL,
+@@ -59,7 +60,7 @@ static void get_frame_size(FlViewRendererOpenGL* self,
+ static gboolean redraw_cb(gpointer user_data) {
+   g_autoptr(FlViewRendererOpenGL) self = FL_VIEW_RENDERER_OPENGL(user_data);
+ 
+-  if (self->compositor == nullptr) {
++  if (g_atomic_int_get(&self->disposed) || self->compositor == nullptr) {
+     return G_SOURCE_REMOVE;
+   }
+ 
+@@ -153,7 +154,7 @@ static gboolean fl_view_renderer_opengl_draw(GtkWidget* widget, cairo_t* cr) {
+ 
+   // The compositor is created when the widget is realized; if it is not yet
+   // available there is nothing to render beyond the background.
+-  if (self->compositor == nullptr) {
++  if (g_atomic_int_get(&self->disposed) || self->compositor == nullptr) {
+     return TRUE;
+   }
+ 
+@@ -201,7 +202,7 @@ static void fl_view_renderer_opengl_present_layers(FlViewRenderer* renderer,
+ 
+   // Frames may be presented before the widget is realized and the compositor
+   // is set up; ignore them.
+-  if (self->compositor == nullptr) {
++  if (g_atomic_int_get(&self->disposed) || self->compositor == nullptr) {
+     return;
+   }
+ 
+@@ -220,10 +221,8 @@ static void fl_view_renderer_opengl_present_layers(FlViewRenderer* renderer,
+ static void fl_view_renderer_opengl_dispose(GObject* object) {
+   FlViewRendererOpenGL* self = FL_VIEW_RENDERER_OPENGL(object);
+ 
+-  g_clear_object(&self->engine);
++  g_atomic_int_set(&self->disposed, TRUE);
+   g_clear_object(&self->render_context);
+-  g_clear_object(&self->task_runner);
+-  g_mutex_clear(&self->frame_mutex);
+ 
+   G_OBJECT_CLASS(fl_view_renderer_opengl_parent_class)->dispose(object);
+ }
+@@ -239,6 +238,12 @@ static void fl_view_renderer_opengl_finalize(GObject* object) {
+   g_clear_object(&self->compositor);
+   g_clear_object(&self->frame);
+ 
++  // In-flight presentations own a strong renderer reference. Keep every
++  // resource they use, including the wakeup task runner and mutex, until here.
++  g_clear_object(&self->task_runner);
++  g_clear_object(&self->engine);
++  g_mutex_clear(&self->frame_mutex);
++
+   G_OBJECT_CLASS(fl_view_renderer_opengl_parent_class)->finalize(object);
+ }
+ 
+diff --git a/engine/src/flutter/shell/platform/linux/fl_view_renderer_software.cc b/engine/src/flutter/shell/platform/linux/fl_view_renderer_software.cc
+index ed3d6db4..8609f7f8 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_view_renderer_software.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_view_renderer_software.cc
+@@ -31,6 +31,7 @@ struct _FlViewRendererSoftware {
+ 
+   // Ensure Flutter and GTK can access the frame stored in the compositor.
+   GMutex frame_mutex;
++  gint disposed;
+ };
+ 
+ G_DEFINE_TYPE(FlViewRendererSoftware,
+@@ -55,7 +56,7 @@ static void get_frame_size(FlViewRendererSoftware* self,
+ static gboolean redraw_cb(gpointer user_data) {
+   g_autoptr(FlViewRendererSoftware) self = FL_VIEW_RENDERER_SOFTWARE(user_data);
+ 
+-  if (self->compositor == nullptr) {
++  if (g_atomic_int_get(&self->disposed) || self->compositor == nullptr) {
+     return G_SOURCE_REMOVE;
+   }
+ 
+@@ -133,7 +134,7 @@ static gboolean fl_view_renderer_software_draw(GtkWidget* widget, cairo_t* cr) {
+ 
+   // The compositor is created when the widget is realized; if it is not yet
+   // available there is nothing to render beyond the background.
+-  if (self->compositor == nullptr) {
++  if (g_atomic_int_get(&self->disposed) || self->compositor == nullptr) {
+     return TRUE;
+   }
+ 
+@@ -171,7 +172,7 @@ static void fl_view_renderer_software_present_layers(
+ 
+   // Frames may be presented before the widget is realized and the compositor
+   // is set up; ignore them.
+-  if (self->compositor == nullptr) {
++  if (g_atomic_int_get(&self->disposed) || self->compositor == nullptr) {
+     return;
+   }
+ 
+@@ -229,9 +230,7 @@ static void fl_view_renderer_software_present_layers(
+ static void fl_view_renderer_software_dispose(GObject* object) {
+   FlViewRendererSoftware* self = FL_VIEW_RENDERER_SOFTWARE(object);
+ 
+-  g_clear_object(&self->engine);
+-  g_clear_object(&self->task_runner);
+-  g_mutex_clear(&self->frame_mutex);
++  g_atomic_int_set(&self->disposed, TRUE);
+ 
+   G_OBJECT_CLASS(fl_view_renderer_software_parent_class)->dispose(object);
+ }
+@@ -247,6 +246,12 @@ static void fl_view_renderer_software_finalize(GObject* object) {
+   g_clear_object(&self->compositor);
+   g_clear_pointer(&self->surface, cairo_surface_destroy);
+ 
++  // In-flight presentations own a strong renderer reference. Keep every
++  // resource they use, including the wakeup task runner and mutex, until here.
++  g_clear_object(&self->task_runner);
++  g_clear_object(&self->engine);
++  g_mutex_clear(&self->frame_mutex);
++
+   G_OBJECT_CLASS(fl_view_renderer_software_parent_class)->finalize(object);
+ }
+ 
+diff --git a/engine/src/flutter/shell/platform/linux/fl_view_renderer_subsurface.cc b/engine/src/flutter/shell/platform/linux/fl_view_renderer_subsurface.cc
+index 2fb99cdc..6545f173 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_view_renderer_subsurface.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_view_renderer_subsurface.cc
+@@ -53,6 +53,7 @@ struct _FlViewRendererSubsurface {
+ 
+   // Ensure Flutter and GTK can access the frame stored in the compositor.
+   GMutex frame_mutex;
++  gint disposed;
+ };
+ 
+ G_DEFINE_TYPE(FlViewRendererSubsurface,
+@@ -161,7 +162,7 @@ static void create_subsurface(FlViewRendererSubsurface* self,
+ // the new surface.
+ static void update_parent_surface(FlViewRendererSubsurface* self) {
+   // Nothing to do before the widget is realized or after it is unrealized.
+-  if (self->compositor == nullptr) {
++  if (g_atomic_int_get(&self->disposed) || self->compositor == nullptr) {
+     return;
+   }
+ 
+@@ -199,7 +200,7 @@ static gboolean redraw_cb(gpointer user_data) {
+   g_autoptr(FlViewRendererSubsurface) self =
+       FL_VIEW_RENDERER_SUBSURFACE(user_data);
+ 
+-  if (self->compositor == nullptr) {
++  if (g_atomic_int_get(&self->disposed) || self->compositor == nullptr) {
+     return G_SOURCE_REMOVE;
+   }
+ 
+@@ -433,9 +434,7 @@ static void fl_view_renderer_subsurface_present_layers(
+ static void fl_view_renderer_subsurface_dispose(GObject* object) {
+   FlViewRendererSubsurface* self = FL_VIEW_RENDERER_SUBSURFACE(object);
+ 
+-  g_clear_object(&self->engine);
+-  g_clear_object(&self->task_runner);
+-  g_mutex_clear(&self->frame_mutex);
++  g_atomic_int_set(&self->disposed, TRUE);
+ 
+   G_OBJECT_CLASS(fl_view_renderer_subsurface_parent_class)->dispose(object);
+ }
+@@ -451,6 +450,12 @@ static void fl_view_renderer_subsurface_finalize(GObject* object) {
+   g_clear_object(&self->compositor);
+   g_clear_object(&self->framebuffer);
+ 
++  // In-flight presentations own a strong renderer reference. Keep every
++  // resource they use, including the wakeup task runner and mutex, until here.
++  g_clear_object(&self->task_runner);
++  g_clear_object(&self->engine);
++  g_mutex_clear(&self->frame_mutex);
++
+   G_OBJECT_CLASS(fl_view_renderer_subsurface_parent_class)->finalize(object);
+ }
+ 
+diff --git a/engine/src/flutter/shell/platform/linux/public/flutter_linux/fl_engine.h b/engine/src/flutter/shell/platform/linux/public/flutter_linux/fl_engine.h
+index 94e13e21..55a3f5de 100644
+--- a/engine/src/flutter/shell/platform/linux/public/flutter_linux/fl_engine.h
++++ b/engine/src/flutter/shell/platform/linux/public/flutter_linux/fl_engine.h
+@@ -67,6 +67,25 @@ FlBinaryMessenger* fl_engine_get_binary_messenger(FlEngine* engine);
+  */
+ FlTextureRegistrar* fl_engine_get_texture_registrar(FlEngine* engine);
+ 
++/**
++ * fl_engine_runs_aot_compiled_dart_code:
++ *
++ * Returns: TRUE when this library contains the Release/Profile AOT runtime.
++ * This can be queried before GTK or an engine instance is initialized.
++ */
++gboolean fl_engine_runs_aot_compiled_dart_code(void);
++
++/**
++ * fl_engine_shutdown:
++ * @engine: a #FlEngine, called on its GTK/platform thread.
++ * @error: return location for a shutdown error.
++ *
++ * Stops and joins the engine while its GTK views are still alive. The engine
++ * GObject remains valid for view disposal. Repeated calls succeed. On failure
++ * the caller must retain its views and data-session ownership.
++ */
++gboolean fl_engine_shutdown(FlEngine* engine, GError** error);
++
+ G_END_DECLS
+ 
+ #endif  // FLUTTER_SHELL_PLATFORM_LINUX_PUBLIC_FLUTTER_LINUX_FL_ENGINE_H_

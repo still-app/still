@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "templates": [
+    {
+      "id": "feh",
+      "name": {"en": "feh · X11", "zh": "feh · X11"},
+      "description": {"en": "Set a static image on X11. Uses all displays together; no current-wallpaper query or reliable Undo.", "zh": "在 X11 设置静态壁纸，所有显示器一起更换；不提供当前壁纸查询和可靠撤销。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "feh", "command": {"executable": "feh", "arguments": ["--no-fehbg", "--bg-fill", "{image}"], "timeoutSeconds": 10, "perDisplay": false, "placements": ["fill"]}}
+    },
+    {
+      "id": "xwallpaper",
+      "name": {"en": "xwallpaper · X11", "zh": "xwallpaper · X11"},
+      "description": {"en": "Set a static image on X11 with xwallpaper. Uses all displays together; no current-wallpaper query or reliable Undo.", "zh": "通过 xwallpaper 设置 X11 静态壁纸，所有显示器一起更换；不提供当前壁纸查询和可靠撤销。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "xwallpaper", "command": {"executable": "xwallpaper", "arguments": ["--zoom", "{image}"], "timeoutSeconds": 10, "perDisplay": false, "placements": ["fill"]}}
+    },
+    {
+      "id": "xwallpaper-per-display",
+      "name": {"en": "xwallpaper (per display) · X11", "zh": "xwallpaper（逐屏）· X11"},
+      "description": {"en": "Set a static image per XRandR output on X11 using xwallpaper --output.", "zh": "在 X11 上通过 xwallpaper --output 按显示器分别设置静态壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "xwallpaper-per-display", "command": {"executable": "xwallpaper", "arguments": ["--output", "{display}", "--zoom", "{image}"], "timeoutSeconds": 10, "perDisplay": true, "placements": ["fill"]}}
+    },
+    {
+      "id": "nitrogen",
+      "name": {"en": "Nitrogen · X11", "zh": "Nitrogen · X11"},
+      "description": {"en": "Use an installed Nitrogen executable. Uses all displays together; no current-wallpaper query or reliable Undo.", "zh": "使用已安装的 Nitrogen 设置壁纸，所有显示器一起更换；不提供当前壁纸查询和可靠撤销。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "nitrogen", "command": {"executable": "nitrogen", "arguments": ["--set-zoom", "--save", "{image}"], "timeoutSeconds": 10, "perDisplay": false, "placements": ["fill"]}}
+    },
+    {
+      "id": "hsetroot",
+      "name": {"en": "hsetroot · X11", "zh": "hsetroot · X11"},
+      "description": {"en": "Set a static image on X11 with hsetroot (-cover).", "zh": "在 X11 上通过 hsetroot (-cover) 设置静态壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "hsetroot", "command": {"executable": "hsetroot", "arguments": ["-cover", "{image}"], "timeoutSeconds": 10, "perDisplay": false, "placements": ["fill"]}}
+    },
+    {
+      "id": "swaymsg",
+      "name": {"en": "swaymsg · Sway (Wayland)", "zh": "swaymsg · Sway (Wayland)"},
+      "description": {"en": "Set a per-output background on Sway via swaymsg.", "zh": "在 Sway 上通过 swaymsg 按显示器设置壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "swaymsg", "command": {"executable": "swaymsg", "arguments": ["output", "{display}", "bg", "{image}", "{placement}"], "timeoutSeconds": 10, "perDisplay": true, "placements": ["fill", "fit", "stretch", "center", "tile"]}}
+    },
+    {
+      "id": "awww",
+      "name": {"en": "awww · Wayland", "zh": "awww · Wayland"},
+      "description": {"en": "Set a per-output wallpaper using a running awww daemon.", "zh": "通过运行中的 awww 守护进程按显示器设置 Wayland 壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "awww", "command": {"executable": "awww", "arguments": ["img", "--resize", "crop", "--outputs", "{display}", "{image}"], "timeoutSeconds": 10, "perDisplay": true, "placements": ["fill"]}}
+    },
+    {
+      "id": "swww",
+      "name": {"en": "swww · Wayland", "zh": "swww · Wayland"},
+      "description": {"en": "Set a per-output wallpaper using a running swww daemon.", "zh": "通过运行中的 swww 守护进程按显示器设置 Wayland 壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "swww", "command": {"executable": "swww", "arguments": ["img", "--resize", "crop", "--outputs", "{display}", "{image}"], "timeoutSeconds": 10, "perDisplay": true, "placements": ["fill"]}}
+    },
+    {
+      "id": "hyprpaper",
+      "name": {"en": "hyprpaper · Hyprland (Wayland)", "zh": "hyprpaper · Hyprland (Wayland)"},
+      "description": {"en": "Use current hyprpaper wallpaper IPC. Older preload-based versions are handled by automatic detection.", "zh": "使用当前 hyprpaper 的 wallpaper IPC；需要 preload 的旧版本由自动适配处理。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "hyprpaper", "command": {"executable": "hyprctl", "arguments": ["hyprpaper", "wallpaper", "{display},{image},cover"], "timeoutSeconds": 10, "perDisplay": true, "placements": ["fill"]}}
+    },
+    {
+      "id": "pcmanfm-qt",
+      "name": {"en": "pcmanfm-qt · LXQt", "zh": "pcmanfm-qt · LXQt"},
+      "description": {"en": "Set desktop wallpaper via pcmanfm-qt.", "zh": "通过 pcmanfm-qt 设置 LXQt 桌面壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "pcmanfm-qt", "command": {"executable": "pcmanfm-qt", "arguments": ["--set-wallpaper={image}", "--wallpaper-mode=crop"], "timeoutSeconds": 10, "perDisplay": false, "placements": ["fill"]}}
+    },
+    {
+      "id": "scrollmsg",
+      "name": {"en": "scrollmsg · Scroll (Wayland)", "zh": "scrollmsg · Scroll (Wayland)"},
+      "description": {"en": "Set a per-output background on Scroll via scrollmsg.", "zh": "在 Scroll 上通过 scrollmsg 按显示器设置壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "scrollmsg", "command": {"executable": "scrollmsg", "arguments": ["output", "{display}", "bg", "{image}", "{placement}"], "timeoutSeconds": 10, "perDisplay": true, "placements": ["fill", "fit", "stretch", "center", "tile"]}}
+    },
+    {
+      "id": "ogurictl",
+      "name": {"en": "oguri · Wayland", "zh": "oguri · Wayland"},
+      "description": {"en": "Set a per-output wallpaper using a running oguri daemon.", "zh": "通过运行中的 oguri 守护进程按显示器设置 Wayland 壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "ogurictl", "command": {"executable": "ogurictl", "arguments": ["output", "{display}", "--image", "{image}", "--scaling-mode", "{placement}"], "timeoutSeconds": 10, "perDisplay": true, "placements": ["fill", "fit", "stretch", "center", "tile"]}}
+    },
+    {
+      "id": "dms",
+      "name": {"en": "DMS · DankMaterialShell (Wayland)", "zh": "DMS · DankMaterialShell (Wayland)"},
+      "description": {"en": "Set a per-output wallpaper through a running DankMaterialShell IPC session.", "zh": "通过运行中的 DankMaterialShell IPC 按显示器设置壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "dms", "command": {"executable": "dms", "arguments": ["ipc", "call", "wallpaper", "setFor", "{display}", "{image}"], "timeoutSeconds": 10, "perDisplay": true, "placements": ["fill"]}}
+    },
+    {
+      "id": "noctalia",
+      "name": {"en": "Noctalia Shell · Quickshell (Wayland)", "zh": "Noctalia Shell · Quickshell (Wayland)"},
+      "description": {"en": "Set a per-output wallpaper through a running Noctalia Shell Quickshell IPC session.", "zh": "通过运行中的 Noctalia Shell IPC 按显示器设置壁纸。"},
+      "configuration": {"schemaVersion": 1, "mode": "command", "template": "noctalia", "command": {"executable": "qs", "arguments": ["-c", "noctalia-shell", "ipc", "call", "wallpaper", "set", "{image}", "{display}"], "timeoutSeconds": 10, "perDisplay": true, "placements": ["fill"]}}
+    }
+  ],
+  "placeholders": [
+    {"token": "{image}", "description": {"en": "Final local image prepared by Still; required. Do not add shell quotes.", "zh": "Still 已下载并适配的最终本地图片，必须使用；不用再加 shell 引号。"}},
+    {"token": "{display}", "description": {"en": "Stable display connector, required for per-display commands.", "zh": "稳定的显示器连接器标识，逐屏命令必须使用。"}},
+    {"token": "{placement}", "description": {"en": "fill, fit, stretch, center or tile; after Still processes an image this is fill.", "zh": "fill、fit、stretch、center 或 tile；Still 完成图像适配后传入 fill。"}}
+  ]
+}

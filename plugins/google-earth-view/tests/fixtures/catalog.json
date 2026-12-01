@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "greenland-1",
+      "title": "Qaasuitsup",
+      "image_url": "https://images.example/greenland.jpg",
+      "source_page_url": "https://earth.google.com/view/greenland",
+      "country": "Greenland",
+      "region": "Qaasuitsup",
+      "latitude": 70.0,
+      "longitude": -50.0,
+      "attribution": "Google Earth View",
+      "width": 3840,
+      "height": 2160
+    },
+    {
+      "id": "egypt-1",
+      "title": "Egypt",
+      "image_url": "https://images.example/egypt.jpg",
+      "source_page_url": "https://earth.google.com/view/egypt",
+      "country": "Egypt",
+      "region": "Sahara",
+      "attribution": "Google Earth View"
+    }
+  ]
+}
