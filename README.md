@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>A quiet, local-first wallpaper gallery for Windows, macOS, and Linux.</strong>
+  <strong>The last wallpaper app you'll ever need — multi-source aggregation, sandboxed Wasm extensibility, native speed, minimal footprint.</strong>
 </p>
 
 <p align="center">
@@ -16,6 +16,8 @@
   <a href="https://still.numolen.com/download">Download</a>
   ·
   <a href="https://still.numolen.com/docs">Documentation</a>
+  ·
+  <a href="https://still.numolen.com/docs/reference/translations/">Help translate Still</a>
   ·
   <a href="https://github.com/still-app/still-cloud">Still Cloud</a>
   ·
@@ -42,13 +44,15 @@
 
 ## About
 
-Still is a cross-platform desktop wallpaper manager designed around permanence, restraint, and local ownership. It pairs a Flutter gallery interface with a Rust core, native per-display wallpaper drivers, and a zero-WASI WebAssembly plugin sandbox.
+Still is the last wallpaper app you'll ever need — unifying online feeds and local collections in one fast, extensible desktop gallery powered by Flutter, a Rust core, native per-display drivers, and a zero-WASI WebAssembly plugin sandbox.
 
-Everything lives in a single portable directory (`StillData/`) or standard XDG paths — no account required, no background telemetry, and exact rollback whenever you change your desktop.
+Built for speed and minimal footprint, Still gives you instant access to Bing Daily, NASA APOD, Unsplash, Wallhaven, Reddit, and local folders, exact rollback on every display, 12 interface languages across desktop and web, and portable data in `StillData/` or standard XDG paths.
 
 ## Key Features
 
-- **Local-First & Portable**: Library metadata, schedules, plugin packages, caches, and `age`-encrypted backups live inside one self-contained folder. Move it anywhere without losing favorites or history.
+- **Multi-Source Aggregation**: Interleave Bing Daily, NASA APOD, Unsplash, Wallhaven, Reddit, Google Earth View, ArtStation, Media RSS, and local folders in one unified gallery.
+- **Sandboxed Wasm Extensibility**: 17 built-in plugins run inside a pure `wasm32-unknown-unknown` sandbox without WASI, filesystem, or raw network access — covering sources, Image Fit, Super-Resolution, Story Translation, Source Frequency, Desktop Widgets, and Wallpaper Sync.
+- **Fast & Low Footprint**: Lightweight Rust SQLite core, incremental background loading, bounded caches, and exact rollback whenever you change your desktop.
 - **Native Per-Display Drivers & Exact Undo**:
   - **Windows 10/11**: Native `IDesktopWallpaper` COM driver with per-monitor targeting, lock-screen support, and PerMonitorV2 DPI handling.
   - **macOS 12+**: Native AppKit `NSWorkspace` driver with CoreGraphics display UUID binding and exact scaling/fill-color restoration.
@@ -56,7 +60,7 @@ Everything lives in a single portable directory (`StillData/`) or standard XDG p
 - **Sandboxed WebAssembly Plugins**: 17 built-in plugins run inside a pure `wasm32-unknown-unknown` sandbox without WASI, filesystem, or raw network access — covering Bing Daily, NASA APOD, Google Earth View, Unsplash, Wallhaven, Reddit, ArtStation, Media RSS, Local Folders, Image Fit, Super-Resolution, Story Translation, Source Frequency, Desktop Widgets, and Wallpaper Sync.
 - **Per-Display Fitting & Super-Resolution**: Five image-fit modes (including adaptive blurred backdrop that preserves low-resolution subjects cleanly on 4K/5K displays) plus optional CPU SIMD, Vulkan/DirectML GPU, and Apple Silicon CoreML/Metal super-resolution.
 - **Encrypted LAN & Optional Cloud Sync**: Sync across devices over your local network with mDNS discovery, 6-digit pairing, and TLS 1.3 transfer — or connect to self-hosted [Still Cloud](https://github.com/still-app/still-cloud) (`AGPL-3.0-only`).
-- **12 Interface Languages**: English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português, Italiano, Русский, and العربية.
+- **12 Interface Languages**: English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português, Italiano, Русский, and العربية. Contributions welcome via the [Translation Guide](https://still.numolen.com/docs/reference/translations/).
 
 ## Screenshots
 

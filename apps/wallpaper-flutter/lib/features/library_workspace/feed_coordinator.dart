@@ -104,7 +104,7 @@ class LibraryFeedCoordinator {
             ),
       ),
     );
-    if (reset) {
+    if (reset || _feed.shouldReinterleaveInitialFeed) {
       _loaded = false;
       _feed.reset();
     }

@@ -41,8 +41,8 @@ impl SourcePlugin for RedditPlugin {
                     "可选：如果你有获批的 Reddit API 应用，可填写 client ID 和 client secret（或已有 OAuth access token）以直接访问 oauth.reddit.com 并使用 hot/top 排序。",
                 ),
                 text(
-                    "Save and Test connection. Still renews application-only OAuth tokens automatically when configured.",
-                    "保存并“测试连接”。配置后，Still 会自动续期应用 OAuth 令牌。",
+                    "Save and Test connection. Still renews application-only OAuth tokens automatically when configured. Credentials stay locally on your device and are never uploaded to Still servers.",
+                    "保存并“测试连接”。配置后，Still 会在本地自动续期应用 OAuth 令牌；个人凭据仅保存在本地设备，绝不会上传到 Still 服务器。",
                 ),
             ],
             links: vec![
@@ -55,12 +55,16 @@ impl SourcePlugin for RedditPlugin {
                     url: Url::parse("https://support.reddithelp.com/hc/en-us/articles/14945211791892-Reddit-API-Access").unwrap(),
                 },
                 SourceSetupLink {
-                    label: text("Registered applications", "已登记的应用"),
+                    label: text("Get Reddit OAuth App", "申请 Reddit 应用凭据"),
                     url: Url::parse("https://www.reddit.com/prefs/apps").unwrap(),
                 },
                 SourceSetupLink {
                     label: text("OAuth documentation", "OAuth 文档"),
                     url: Url::parse("https://github.com/reddit-archive/reddit/wiki/OAuth2#application-only-oauth").unwrap(),
+                },
+                SourceSetupLink {
+                    label: text("Still credentials guide", "Still 凭据获取指南"),
+                    url: Url::parse("https://still.numolen.com/docs/guides/source-credentials/#reddit").unwrap(),
                 },
             ],
             credential_groups: Vec::new(),

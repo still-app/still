@@ -84,6 +84,10 @@ final class AccountWorkspaceController extends ChangeNotifier {
     final PasswordAuthSyncService service => service.serverInfo,
     _ => null,
   };
+  List<String> get socialLoginProviders =>
+      serverInfo?.socialProviders ?? const <String>[];
+  bool get isOfficialCloud =>
+      currentConfiguration?.isOfficialCloud == true && !isSelfHostedMode;
   bool get isSelfHostedMode =>
       configuredAuthMode == SyncAuthMode.password ||
       serverInfo?.isSelfHosted == true ||
@@ -166,6 +170,9 @@ final class AccountWorkspaceController extends ChangeNotifier {
       !accepting ? Future.value() : _track(_initialize());
   Future<void> _initialize() async {
     await _session.restore();
+    if (syncAvailable && !_disposed) {
+      unawaited(_session.refreshServerInfo());
+    }
     try {
       await _replication.initialize();
     } catch (failure) {
@@ -178,10 +185,11 @@ final class AccountWorkspaceController extends ChangeNotifier {
 
   void startBackground() => _replication.start();
   void notifyLocalChange() => _replication.schedule();
-  Future<void> signIn() => _track(_signIn());
-  Future<void> _signIn() async {
+  Future<void> signIn({bool register = false, String? idpHint}) =>
+      _track(_signIn(register: register, idpHint: idpHint));
+  Future<void> _signIn({bool register = false, String? idpHint}) async {
     if (!syncAvailable) return;
-    if (await _session.signIn()) {
+    if (await _session.signIn(register: register, idpHint: idpHint)) {
       await _afterSignIn();
     }
   }
@@ -304,6 +312,7 @@ final class AccountWorkspaceController extends ChangeNotifier {
       _replication.reset();
       _tools.clear();
       _savePreferences(_preferences.copyWith(enabled: false));
+      unawaited(_session.refreshServerInfo());
     }
     return success;
   }

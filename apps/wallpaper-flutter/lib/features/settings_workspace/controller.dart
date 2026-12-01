@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../l10n/l10n.dart';
 import '../../models/persisted_app_data.dart';
 import '../../platform/portable_paths.dart';
+import '../../services/app_update_service.dart';
 import '../../services/application_data_session.dart';
 import '../../services/core_cache_service.dart';
 import '../../services/portable_data_service.dart';
@@ -34,6 +35,7 @@ final class SettingsWorkspaceController extends ChangeNotifier {
     required void Function(Set<String>) invalidateThumbnails,
     required Future<SettingsDiagnosticsSnapshot> Function() diagnostics,
     required StillLogSink logs,
+    AppUpdateService? updateService,
     void Function(String, Object)? onError,
   }) : _startup = startup,
        _cache = cache,
@@ -44,7 +46,11 @@ final class SettingsWorkspaceController extends ChangeNotifier {
        _invalidateThumbnails = invalidateThumbnails,
        _diagnostics = diagnostics,
        _logs = logs,
-       _onError = onError;
+       _updateService = updateService ?? AppUpdateService(),
+       _ownsUpdateService = updateService == null,
+       _onError = onError {
+    _updateService.addListener(_changed);
+  }
   final StartupService _startup;
   final CoreCacheStore _cache;
   final PortableDataStore _portableData;
@@ -54,6 +60,8 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   final void Function(Set<String>) _invalidateThumbnails;
   final Future<SettingsDiagnosticsSnapshot> Function() _diagnostics;
   final StillLogSink _logs;
+  final AppUpdateService _updateService;
+  final bool _ownsUpdateService;
   final void Function(String, Object)? _onError;
   SettingsPreferences _preferences = const SettingsPreferences();
   final ValueNotifier<Locale?> _locale = ValueNotifier(null);
@@ -83,6 +91,14 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   double get cacheLimitGb => _preferences.cacheLimitGb;
   String get downloadQuality => _preferences.downloadQuality;
   String get localePreference => _preferences.localePreference;
+  bool get autoCheckUpdates => _preferences.autoCheckUpdates;
+  String get currentAppVersion => _updateService.currentVersion;
+  AppUpdateStatus get updateStatus => _updateService.status;
+  AppReleaseInfo? get availableRelease => _updateService.availableRelease;
+  DateTime? get lastUpdateCheckAt => _updateService.lastCheckedAt;
+  String? get updateErrorMessage => _updateService.errorMessage;
+  bool get updateAvailable => _updateService.status == AppUpdateStatus.available;
+  bool get checkingForUpdates => _updateService.checking;
   bool get startupBusy => _startupBusy;
   String? get startupError => _startupError;
   bool get coreCacheBusy => _cacheTask != null;
@@ -149,6 +165,20 @@ final class SettingsWorkspaceController extends ChangeNotifier {
     _persist();
     _changed();
   }
+
+  void setAutoCheckUpdates(bool value) {
+    if (!accepting || value == autoCheckUpdates) return;
+    _preferences = _preferences.copyWith(autoCheckUpdates: value);
+    _persist();
+    _changed();
+  }
+
+  Future<void> checkForUpdates({bool silent = false}) {
+    if (_disposed || !accepting) return Future.value();
+    return _updateService.checkForUpdates(silent: silent);
+  }
+
+  Future<bool> openUpdateDownload() => _updateService.openDownload();
 
   Future<void> applySharedPreferences({
     bool? wifiOnly,
@@ -452,6 +482,8 @@ final class SettingsWorkspaceController extends ChangeNotifier {
     _disposed = true;
     _accepting = false;
     _cacheTimer?.cancel();
+    _updateService.removeListener(_changed);
+    if (_ownsUpdateService) _updateService.dispose();
     _locale.dispose();
     super.dispose();
   }

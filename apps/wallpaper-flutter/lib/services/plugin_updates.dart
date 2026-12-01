@@ -127,7 +127,7 @@ class PluginUpdates extends ChangeNotifier {
     } else {
       const official = String.fromEnvironment(
         'STILL_PLUGIN_CHANNEL',
-        defaultValue: 'https://raw.githubusercontent.com/zjhv4/still-plugins/main/catalog.json',
+        defaultValue: 'https://raw.githubusercontent.com/still-app/still-plugins/main/catalog.json',
       );
       if (official.isNotEmpty)
         _channels.add(normalizeChannel(official).toString());

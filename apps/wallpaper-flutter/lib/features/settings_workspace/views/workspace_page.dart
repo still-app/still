@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n.dart';
+import '../../../services/app_update_service.dart';
+import '../../../services/external_link.dart';
 import '../../../widgets/pages/page_components.dart';
 import '../../../widgets/still_glass_switch.dart';
 import '../controller.dart';
@@ -245,6 +247,23 @@ class SettingsWorkspacePage extends StatelessWidget {
                             controller.setLocalePreference(value);
                         },
                 ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const ValueKey('help-translate-still-link'),
+                    onPressed: () =>
+                        ExternalLink.open(defaultTranslationsGuideUrl),
+                    icon: const Icon(Icons.translate_outlined, size: 18),
+                    label: Text(l10n.helpTranslateStill),
+                  ),
+                ),
+                Text(
+                  l10n.helpTranslateStillSubtitle,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
                 const SizedBox(height: 24),
                 Text(
                   l10n.cacheLimit(controller.cacheLimitGb.round()),
@@ -361,10 +380,131 @@ class SettingsWorkspacePage extends StatelessWidget {
               ],
               const SizedBox(height: 12),
               PortableDataPanel(controller: controller),
+              const SizedBox(height: 12),
+              _UpdatesSection(controller: controller),
               if (extensions != null) extensions!(context),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _UpdatesSection extends StatelessWidget {
+  const _UpdatesSection({required this.controller});
+  final SettingsWorkspaceController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+    final statusText = switch (controller.updateStatus) {
+      AppUpdateStatus.checking => l10n.checkingForUpdates,
+      AppUpdateStatus.available => l10n.updateAvailableStatus(
+        'v${controller.availableRelease?.version ?? controller.currentAppVersion}',
+      ),
+      AppUpdateStatus.upToDate => l10n.upToDateStatus,
+      AppUpdateStatus.error => l10n.updateCheckFailed,
+      AppUpdateStatus.idle =>
+        l10n.currentVersionLabel('v${controller.currentAppVersion}'),
+    };
+    return TonalSection(
+      key: const ValueKey('settings-updates-section'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, bounds) {
+              final info = Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const Icon(Icons.system_update_outlined, size: 22),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${l10n.updatesTitle} · v${controller.currentAppVersion}',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          statusText,
+                          key: const ValueKey('settings-update-status-text'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: controller.updateStatus == AppUpdateStatus.error
+                                ? theme.colorScheme.error
+                                : controller.updateAvailable
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              final actions = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('check-for-updates-button'),
+                    onPressed: !controller.accepting ||
+                            controller.checkingForUpdates
+                        ? null
+                        : controller.checkForUpdates,
+                    icon: controller.checkingForUpdates
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh, size: 18),
+                    label: Text(
+                      controller.checkingForUpdates
+                          ? l10n.checkingForUpdates
+                          : l10n.checkForUpdates,
+                    ),
+                  ),
+                  if (controller.updateAvailable)
+                    FilledButton.icon(
+                      key: const ValueKey('download-update-button'),
+                      onPressed: controller.openUpdateDownload,
+                      icon: const Icon(Icons.download_outlined, size: 18),
+                      label: Text(l10n.downloadUpdate),
+                    ),
+                ],
+              );
+              if (bounds.maxWidth < 520) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [info, const SizedBox(height: 12), actions],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: info),
+                  const SizedBox(width: 16),
+                  actions,
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          StillGlassSwitchListTile(
+            key: const ValueKey('auto-check-updates-switch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.autorenew_outlined),
+            title: Text(l10n.autoCheckUpdatesTitle),
+            subtitle: Text(l10n.autoCheckUpdatesSubtitle),
+            value: controller.autoCheckUpdates,
+            onChanged: controller.accepting
+                ? controller.setAutoCheckUpdates
+                : null,
+          ),
+        ],
       ),
     );
   }

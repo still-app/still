@@ -9,6 +9,7 @@ import '../../services/content_policy_controller.dart';
 import '../../services/core_bridge.dart';
 import '../../services/core_favorites.dart';
 import '../../services/core_hidden_assets.dart';
+import '../../services/gallery_feed.dart';
 import '../../services/library_metadata_service.dart';
 import '../../services/local_library_repository.dart';
 import '../../services/local_taste_profile.dart';

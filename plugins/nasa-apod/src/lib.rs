@@ -108,7 +108,7 @@ impl SourcePlugin for NasaApodPlugin {
             .append_pair("per_page", &request.limit.clamp(1, 25).to_string())
             .append_pair(
                 "_fields",
-                "date,title,permalink,media_type,explanation,hdurl,credit,copyright",
+                "date,title,permalink,media_type,explanation,hdurl,credit,copyright,alt",
             );
         Ok(HostHttpRequest {
             method: HttpMethod::Get,
@@ -180,11 +180,54 @@ struct ApodEntry {
     credit: Option<String>,
     #[serde(default)]
     copyright: Option<String>,
+    #[serde(default)]
+    alt: Option<String>,
 }
 
 impl ApodEntry {
+    fn is_unsuitable_wallpaper(&self) -> bool {
+        let hdurl_lower = self.hdurl.as_deref().unwrap_or("").to_ascii_lowercase();
+        let filename_flagged = [
+            "_annotated",
+            "-annotated",
+            "annotated.",
+            "_labeled",
+            "_labelled",
+            "_labels",
+            "_diagram",
+            "_chart",
+            "infographic",
+        ]
+        .iter()
+        .any(|marker| hdurl_lower.contains(marker));
+        if filename_flagged {
+            return true;
+        }
+        let haystack = format!(
+            "{} {} {} {}",
+            self.permalink.as_str(),
+            self.title,
+            self.alt.as_deref().unwrap_or(""),
+            hdurl_lower
+        )
+        .to_ascii_lowercase();
+        [
+            "cosmic-latte",
+            "cosmic latte",
+            "average-color-of-the-universe",
+            "average color of the universe",
+            "apod.nasa.gov",
+            "science.nasa.gov/apod",
+            "noted in text",
+            "a single color",
+            "solid color",
+        ]
+        .iter()
+        .any(|needle| haystack.contains(needle))
+    }
+
     fn into_item(self) -> Option<WallpaperItem> {
-        if self.media_type != "image" {
+        if self.media_type != "image" || self.is_unsuitable_wallpaper() {
             return None;
         }
         let image = original_image_url(self.hdurl.as_deref()?)?;
@@ -527,5 +570,46 @@ mod tests {
         ] {
             assert!(original_image_url(value).is_none(), "{value}");
         }
+    }
+
+    #[test]
+    fn filters_out_cosmic_latte_solid_color_apod_entry() {
+        let body = serde_json::json!([
+            {
+                "date": "2026-09-28",
+                "title": "Cosmic Latte: The Average Color of the Universe",
+                "permalink": "https://science.nasa.gov/image-article/apod-2026-september-28-cosmic-latte-the-average-color-of-the-universe/",
+                "media_type": "image",
+                "alt": "A single color covers the image: that similar to a latte cup of coffee. It is noted in text that apod.nasa.gov is moving to science.nasa.gov/apod.",
+                "hdurl": "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/apod/apod/2026/september/CosmicLatte_jhu_960_annotated.jpg?w=960&h=640&fit=clip"
+            },
+            {
+                "date": "2026-09-28",
+                "title": "Annotated Chart",
+                "permalink": "https://science.nasa.gov/image-article/apod-2026-september-27-chart/",
+                "media_type": "image",
+                "hdurl": "https://assets.science.nasa.gov/content/dam/science/cds/apod/2026/09/Galaxy_annotated.jpg"
+            },
+            {
+                "date": "2026-09-29",
+                "title": "Andromeda over Alpine Peaks",
+                "permalink": "https://science.nasa.gov/image-article/apod-2026-september-29-andromeda/",
+                "media_type": "image",
+                "hdurl": "https://assets.science.nasa.gov/content/dam/science/cds/apod/2026/09/Andromeda.jpg"
+            }
+        ])
+        .to_string();
+        let page = NasaApodPlugin
+            .parse_list_response(
+                &request(),
+                HostHttpResponse {
+                    status: 200,
+                    content_type: Some("application/json".into()),
+                    body: body.into_bytes(),
+                },
+            )
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].id, "2026-09-29");
     }
 }

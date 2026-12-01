@@ -87,6 +87,11 @@ export default defineConfig({
               translations: { 'zh-CN': '壁纸来源' },
             },
             {
+              slug: 'guides/source-credentials',
+              label: 'Source Credentials',
+              translations: { 'zh-CN': '来源凭据指南' },
+            },
+            {
               slug: 'guides/displays-and-fit',
               label: 'Displays & Image Fit',
               translations: { 'zh-CN': '显示器与画面适配' },
@@ -210,6 +215,11 @@ export default defineConfig({
               slug: 'reference/troubleshooting',
               label: 'Troubleshooting',
               translations: { 'zh-CN': '故障排查' },
+            },
+            {
+              slug: 'reference/translations',
+              label: 'Help Translate Still',
+              translations: { 'zh-CN': '参与多语言翻译' },
             },
           ],
         },

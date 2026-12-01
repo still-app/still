@@ -12,6 +12,9 @@ use wallpaper_plugin_sdk::{
 
 use parser::parse_response;
 
+const STILL_UNSPLASH_RELAY_BASE: &str = "https://still.numolen.com/v1/public/unsplash";
+const OFFICIAL_UNSPLASH_API_BASE: &str = "https://api.unsplash.com";
+
 #[derive(Debug, Default)]
 pub struct UnsplashPlugin;
 
@@ -25,43 +28,33 @@ impl SourcePlugin for UnsplashPlugin {
             BTreeMap::from([("en".into(), en.into()), ("zh".into(), zh.into())])
         };
         Some(SourceSetupGuide {
-            title: text(
-                "Picsum catalogue / authorized Unsplash API",
-                "Picsum 图库 / 获准的 Unsplash API",
-            ),
+            title: text("Unsplash photography", "Unsplash 精选摄影"),
             steps: vec![
                 text(
-                    "Without a key, this plugin reads the independent Lorem Picsum catalogue of Unsplash photos. It supports catalogue browsing and random selection, not current Unsplash latest listings or keyword search.",
-                    "免密钥时连接独立的 Lorem Picsum 图库，提供来自 Unsplash 的照片目录与随机浏览，不提供 Unsplash 实时最新图片或关键词搜索。",
+                    "Works out of the box with curated photography (defaulting to landscape wallpapers) with no setup required.",
+                    "无需配置密钥即可开箱获取 Unsplash 精选摄影（默认获取横屏壁纸主题）。",
                 ),
                 text(
-                    "Optional: if you have separate Unsplash authorization covering this application's wallpaper use and its Access Key, enter it in source settings to enable official api.unsplash.com search, topics, collections, and photographer feeds.",
-                    "可选：如果你已获得覆盖本应用壁纸用途的 Unsplash 单独授权及 Access Key，可在来源设置中填入以启用官方 api.unsplash.com 搜索、主题、合集与摄影师列表。",
+                    "Optional: enter your own Unsplash Developer Access Key below to connect directly to api.unsplash.com with your personal rate limit. Local credentials stay on this device and are never sent to Still servers.",
+                    "可选：如需使用独立配额直连 api.unsplash.com，可在下方填入你自己的 Unsplash Access Key；个人凭据仅保存在本地设备，绝不会上传到 Still 服务器。",
                 ),
                 text(
-                    "Official Unsplash API responses automatically preserve photographer attribution links with UTM parameters and API download tracking.",
-                    "使用官方 Unsplash API 时，会自动保留带 UTM 参数的摄影师署名链接与下载追踪请求。",
+                    "Need a personal key? Open the Unsplash Developer Applications page below to create an app and copy its Access Key.",
+                    "需要个人密钥？点击下方“申请 Unsplash Access Key”直达官方开发者控制台创建应用并复制 Access Key。",
                 ),
             ],
             links: vec![
                 SourceSetupLink {
-                    label: text("Lorem Picsum documentation", "Lorem Picsum 文档"),
-                    url: Url::parse("https://picsum.photos/").unwrap(),
-                },
-                SourceSetupLink {
-                    label: text("Current API guidelines", "当前 API 指南"),
-                    url: Url::parse(
-                        "https://help.unsplash.com/en/articles/2511245-unsplash-api-guidelines",
-                    )
-                    .unwrap(),
-                },
-                SourceSetupLink {
-                    label: text("Unsplash website", "Unsplash 官网"),
-                    url: Url::parse("https://unsplash.com/").unwrap(),
-                },
-                SourceSetupLink {
-                    label: text("Already authorized applications", "已获授权的应用"),
+                    label: text("Get Unsplash Access Key", "申请 Unsplash Access Key"),
                     url: Url::parse("https://unsplash.com/oauth/applications").unwrap(),
+                },
+                SourceSetupLink {
+                    label: text("Unsplash API documentation", "Unsplash API 文档"),
+                    url: Url::parse("https://unsplash.com/documentation").unwrap(),
+                },
+                SourceSetupLink {
+                    label: text("Still credentials guide", "Still 凭据获取指南"),
+                    url: Url::parse("https://still.numolen.com/docs/guides/source-credentials/#unsplash").unwrap(),
                 },
             ],
             credential_groups: Vec::new(),
@@ -74,18 +67,18 @@ impl SourcePlugin for UnsplashPlugin {
             "Unsplash",
             env!("CARGO_PKG_VERSION"),
             "Wallpaper contributors",
-            "Curated Unsplash photos via open Picsum feed or official Unsplash API v1 with optional Access Key",
+            "Curated high-resolution photography from Unsplash ready out of the box or with a personal Access Key",
             [
-                "picsum.photos",
-                "fastly.picsum.photos",
+                "still.numolen.com",
                 "api.unsplash.com",
                 "images.unsplash.com",
                 "unsplash.com",
             ],
         );
-        manifest.documentation_url = Url::parse("https://unsplash.com/documentation").ok();
+        manifest.documentation_url =
+            Url::parse("https://still.numolen.com/docs/guides/source-credentials/#unsplash").ok();
         manifest.network = NetworkPolicy {
-            requests_per_minute: 90,
+            requests_per_minute: 60,
             max_concurrent_requests: 4,
             timeout_seconds: 20,
             max_retries: 1,
@@ -101,19 +94,19 @@ impl SourcePlugin for UnsplashPlugin {
                     key: "mode".into(),
                     label: "Source mode".into(),
                     description: Some(
-                        "Without a key: Picsum catalogue or random photos. Search, User, Collection and Topic require an official key authorized for this use"
+                        "Topic (default: wallpapers), Latest, Random, Search, Collection, or Photographer."
                             .into(),
                     ),
                     required: false,
                     sensitive: false,
                     kind: ConfigFieldKind::Select {
                         options: [
-                            ("latest", "Picsum catalogue / official latest"),
+                            ("topic", "Topic (Wallpapers)"),
+                            ("latest", "Latest"),
                             ("random", "Random"),
                             ("search", "Search"),
-                            ("user", "User"),
                             ("collection", "Collection"),
-                            ("topic", "Topic"),
+                            ("user", "Photographer"),
                         ]
                         .into_iter()
                         .map(|(value, label)| SelectOption {
@@ -125,21 +118,21 @@ impl SourcePlugin for UnsplashPlugin {
                 },
                 ConfigField {
                     key: "identifier".into(),
-                    label: "Query or identifier".into(),
+                    label: "Topic, query, or URL".into(),
                     description: Some(
-                        "Official API only: keyword, username, collection ID, topic slug or Unsplash page URL; unused by the Picsum catalogue"
+                        "Topic slug (e.g. wallpapers, nature), search keyword, username, collection ID, or Unsplash page URL."
                             .into(),
                     ),
                     required: false,
                     sensitive: false,
                     kind: ConfigFieldKind::Text {
-                        default: Some("nature".into()),
+                        default: Some("wallpapers".into()),
                     },
                 },
                 ConfigField {
                     key: "content_filter".into(),
                     label: "Content filter".into(),
-                    description: Some("Official search/random only; Picsum does not supply content ratings or this filter".into()),
+                    description: Some("Applies to Search and Random modes.".into()),
                     required: false,
                     sensitive: false,
                     kind: ConfigFieldKind::Select {
@@ -157,9 +150,9 @@ impl SourcePlugin for UnsplashPlugin {
                 },
                 ConfigField {
                     key: "access_key".into(),
-                    label: "Unsplash access key (optional)".into(),
+                    label: "Personal Unsplash Access Key (optional)".into(),
                     description: Some(
-                        "Optional. Leave blank to browse curated Unsplash photos via Picsum; supply a key for official api.unsplash.com access"
+                        "Optional personal Access Key from unsplash.com/oauth/applications. Saved locally on this device only and never sent to Still servers."
                             .into(),
                     ),
                     required: false,
@@ -194,7 +187,7 @@ impl SourcePlugin for UnsplashPlugin {
         &self,
         config: &BTreeMap<String, serde_json::Value>,
     ) -> Result<(), PluginError> {
-        let mode = value(config, "mode", "latest");
+        let mode = value(config, "mode", "topic");
         if !matches!(
             mode,
             "latest" | "random" | "search" | "user" | "collection" | "topic"
@@ -208,21 +201,7 @@ impl SourcePlugin for UnsplashPlugin {
                 "unsupported content filter".into(),
             ));
         }
-        if has_access_key(config) {
-            if matches!(mode, "search" | "user" | "collection" | "topic")
-                && value(config, "identifier", "").trim().is_empty()
-            {
-                return Err(PluginError::InvalidConfig(
-                    "identifier is required for this mode".into(),
-                ));
-            }
-            selection(config, None)?;
-        } else if matches!(mode, "search" | "user" | "collection" | "topic") {
-            return Err(PluginError::InvalidConfig(
-                "Official Unsplash search/user/collection/topic requires an Access Key authorized for this use; keyless Picsum only supports catalogue and random browsing"
-                    .into(),
-            ));
-        }
+        selection(config, None)?;
         Ok(())
     }
 
@@ -274,42 +253,57 @@ impl SourcePlugin for UnsplashPlugin {
         config: &BTreeMap<String, serde_json::Value>,
     ) -> Result<Option<HostHttpRequest>, PluginError> {
         self.validate_config(config)?;
-        if !has_access_key(config)
-            || item
-                .metadata
-                .get("unsplash.provider")
-                .and_then(serde_json::Value::as_str)
-                == Some("picsum")
-        {
-            return Ok(None);
-        }
-        let url = item
+        let Some(raw_url) = item
             .metadata
             .get("unsplash.download_location")
             .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| {
-                PluginError::InvalidResponse("missing Unsplash download location".into())
-            })?;
-        let url =
-            Url::parse(url).map_err(|error| PluginError::InvalidResponse(error.to_string()))?;
+        else {
+            return Ok(None);
+        };
+        let parsed = Url::parse(raw_url)
+            .map_err(|error| PluginError::InvalidResponse(error.to_string()))?;
+
+        if has_access_key(config) {
+            return Ok(Some(HostHttpRequest {
+                method: HttpMethod::Get,
+                url: parsed,
+                headers: BTreeMap::from([
+                    ("Accept".into(), "application/json".into()),
+                    ("Accept-Version".into(), "v1".into()),
+                ]),
+                form_fields: BTreeMap::new(),
+                max_response_bytes: 512 * 1024,
+                network_scope: NetworkScope::DeclaredHost,
+                credential_injections: vec![CredentialInjection {
+                    config_key: "access_key".into(),
+                    target: CredentialTarget::Header {
+                        name: "Authorization".into(),
+                        prefix: "Client-ID ".into(),
+                    },
+                    required: true,
+                }],
+            }));
+        }
+
+        // Route download tracking through Still's official relay so Unsplash
+        // receives the required download event without exposing the server key.
+        let mut relay_url =
+            Url::parse(&format!("{STILL_UNSPLASH_RELAY_BASE}/download")).unwrap();
+        {
+            let mut pairs = relay_url.query_pairs_mut();
+            pairs.append_pair("photo_id", &item.id);
+            if let Some((_, ixid)) = parsed.query_pairs().find(|(k, _)| k == "ixid") {
+                pairs.append_pair("ixid", &ixid);
+            }
+        }
         Ok(Some(HostHttpRequest {
             method: HttpMethod::Get,
-            url,
-            headers: BTreeMap::from([
-                ("Accept".into(), "application/json".into()),
-                ("Accept-Version".into(), "v1".into()),
-            ]),
+            url: relay_url,
+            headers: BTreeMap::from([("Accept".into(), "application/json".into())]),
             form_fields: BTreeMap::new(),
-            max_response_bytes: 512 * 1024,
+            max_response_bytes: 64 * 1024,
             network_scope: NetworkScope::DeclaredHost,
-            credential_injections: vec![CredentialInjection {
-                config_key: "access_key".into(),
-                target: CredentialTarget::Header {
-                    name: "Authorization".into(),
-                    prefix: "Client-ID ".into(),
-                },
-                required: true,
-            }],
+            credential_injections: Vec::new(),
         }))
     }
 }
@@ -322,23 +316,8 @@ impl UnsplashPlugin {
         query_override: Option<&str>,
         force_random: bool,
     ) -> Result<WallpaperPage, PluginError> {
-        let has_key = has_access_key(&request.config);
-        let (mode, query) = if has_key {
-            selection(&request.config, query_override)?
-        } else {
-            let mode = if query_override.is_some() {
-                "search"
-            } else {
-                value(&request.config, "mode", "latest")
-            }
-            .to_owned();
-            let query = query_override
-                .unwrap_or_else(|| value(&request.config, "identifier", ""))
-                .trim()
-                .to_owned();
-            (mode, query)
-        };
-        parse_response(request, response, &mode, &query, has_key, force_random)
+        let (mode, _) = selection(&request.config, query_override)?;
+        parse_response(request, response, &mode, force_random)
     }
 
     fn build_request(
@@ -348,9 +327,6 @@ impl UnsplashPlugin {
         force_random: bool,
     ) -> Result<HostHttpRequest, PluginError> {
         self.validate_config(&request.config)?;
-        if !has_access_key(&request.config) {
-            return build_picsum_request(request, query_override, force_random);
-        }
         let (mode, identifier) = selection(&request.config, query_override)?;
         let random = force_random || mode == "random";
         let path = match if random { "random" } else { mode.as_str() } {
@@ -361,10 +337,13 @@ impl UnsplashPlugin {
             "topic" => format!("/topics/{identifier}/photos"),
             _ => "/photos".to_owned(),
         };
-        let mut url = Url::parse("https://api.unsplash.com")
-            .unwrap()
-            .join(&path)
-            .unwrap();
+        let has_key = has_access_key(&request.config);
+        let base = if has_key {
+            OFFICIAL_UNSPLASH_API_BASE
+        } else {
+            STILL_UNSPLASH_RELAY_BASE
+        };
+        let mut url = Url::parse(&format!("{base}{path}")).unwrap();
         let page = if random {
             1
         } else {
@@ -393,6 +372,9 @@ impl UnsplashPlugin {
                 pairs
                     .append_pair("page", &page.to_string())
                     .append_pair("per_page", &request.limit.clamp(1, 30).to_string());
+                if matches!(mode.as_str(), "topic" | "user" | "collection") {
+                    pairs.append_pair("orientation", "landscape");
+                }
                 if mode == "search" {
                     pairs
                         .append_pair("query", &identifier)
@@ -404,83 +386,30 @@ impl UnsplashPlugin {
                 }
             }
         }
-        Ok(HostHttpRequest {
-            method: HttpMethod::Get,
-            url,
-            headers: BTreeMap::from([
-                ("Accept".into(), "application/json".into()),
-                ("Accept-Version".into(), "v1".into()),
-            ]),
-            form_fields: BTreeMap::new(),
-            max_response_bytes: 4 * 1024 * 1024,
-            network_scope: NetworkScope::DeclaredHost,
-            credential_injections: vec![CredentialInjection {
+        let mut headers = BTreeMap::from([("Accept".into(), "application/json".into())]);
+        let credential_injections = if has_key {
+            headers.insert("Accept-Version".into(), "v1".into());
+            vec![CredentialInjection {
                 config_key: "access_key".into(),
                 target: CredentialTarget::Header {
                     name: "Authorization".into(),
                     prefix: "Client-ID ".into(),
                 },
                 required: true,
-            }],
+            }]
+        } else {
+            Vec::new()
+        };
+        Ok(HostHttpRequest {
+            method: HttpMethod::Get,
+            url,
+            headers,
+            form_fields: BTreeMap::new(),
+            max_response_bytes: 4 * 1024 * 1024,
+            network_scope: NetworkScope::DeclaredHost,
+            credential_injections,
         })
     }
-}
-
-pub(crate) fn parse_picsum_cursor(cursor: Option<&str>) -> Result<(u32, usize), PluginError> {
-    let Some(raw) = cursor.map(str::trim).filter(|value| !value.is_empty()) else {
-        // Skip Picsum page 1 (IDs 0..99), which is dominated by repetitive
-        // 2013 commercial laptop/desk stock photos, and start on curated
-        // landscape photography from page 2 onward.
-        return Ok((2, 0));
-    };
-    if let Some((page_str, offset_str)) = raw.split_once(':') {
-        let page = page_str
-            .parse::<u32>()
-            .ok()
-            .filter(|value| *value >= 1)
-            .ok_or_else(|| PluginError::InvalidConfig("invalid cursor page".into()))?;
-        let offset = offset_str
-            .parse::<usize>()
-            .map_err(|_| PluginError::InvalidConfig("invalid cursor offset".into()))?;
-        return Ok((page, offset));
-    }
-    let logical_page = page_number(Some(raw))?;
-    Ok((logical_page.saturating_add(1), 0))
-}
-
-fn build_picsum_request(
-    request: &SourceRequest,
-    query_override: Option<&str>,
-    force_random: bool,
-) -> Result<HostHttpRequest, PluginError> {
-    let mode = if query_override.is_some() {
-        "search"
-    } else {
-        value(&request.config, "mode", "latest")
-    };
-    if query_override.is_some() || !matches!(mode, "latest" | "random") {
-        return Err(PluginError::InvalidConfig("Picsum does not provide keyword search; configure an authorized official Unsplash API connection for search".into()));
-    }
-    let random = force_random || mode == "random";
-    let page = if random {
-        // Curated pages 2..=10 contain ~900 diverse high-res Unsplash photos.
-        ((request.context.random_seed % 9) + 2) as u32
-    } else {
-        parse_picsum_cursor(request.cursor.as_deref())?.0
-    };
-    let mut url = Url::parse("https://picsum.photos/v2/list").unwrap();
-    url.query_pairs_mut()
-        .append_pair("page", &page.to_string())
-        .append_pair("limit", "100");
-    Ok(HostHttpRequest {
-        method: HttpMethod::Get,
-        url,
-        headers: BTreeMap::from([("Accept".into(), "application/json".into())]),
-        form_fields: BTreeMap::new(),
-        max_response_bytes: 2 * 1024 * 1024,
-        network_scope: NetworkScope::DeclaredHost,
-        credential_injections: Vec::new(),
-    })
 }
 
 fn has_access_key(config: &BTreeMap<String, serde_json::Value>) -> bool {
@@ -494,13 +423,18 @@ fn selection(
     let mut mode = if query_override.is_some() {
         "search"
     } else {
-        value(config, "mode", "latest")
+        value(config, "mode", "topic")
     }
     .to_owned();
+    let default_identifier = if mode == "topic" { "wallpapers" } else { "" };
     let raw = query_override
-        .unwrap_or_else(|| value(config, "identifier", ""))
+        .unwrap_or_else(|| value(config, "identifier", default_identifier))
         .trim();
-    let mut identifier = raw.to_owned();
+    let mut identifier = if raw.is_empty() && mode == "topic" {
+        "wallpapers".to_owned()
+    } else {
+        raw.to_owned()
+    };
     if raw.contains("://") {
         let invalid = || {
             PluginError::InvalidConfig(

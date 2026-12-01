@@ -1,31 +1,32 @@
 {
   "name": "Unsplash",
-  "description": "キー不要の独立サービス Lorem Picsum の写真カタログ、または本用途への個別許可を得た公式 Unsplash API を利用します。",
+  "description": "Unsplash の高解像度写真（壁紙トピック、検索、コレクション、写真家）をすぐ利用できます。個人の Access Key で直接接続することも可能です。",
   "fields": {
     "mode": {
-      "label": "ソースモード",
-      "description": "キーなしでは Picsum カタログ・ランダムのみ対応。検索や各種リソースには許可済みの公式キーが必要です。",
+      "label": "取得モード",
+      "description": "トピック（既定: wallpapers）、新着、ランダム、検索、コレクション、写真家に対応します。",
       "options": {
-        "latest": "Picsum カタログ / 公式最新",
+        "topic": "トピック（壁紙）",
+        "latest": "新着",
         "random": "ランダム",
-        "search": "公式検索",
-        "user": "公式ユーザー",
-        "collection": "公式コレクション",
-        "topic": "公式トピック"
+        "search": "検索",
+        "collection": "コレクション",
+        "user": "写真家"
       }
     },
     "identifier": {
-      "label": "検索語または識別子"
+      "label": "トピック、検索語、または URL"
     },
     "content_filter": {
       "label": "コンテンツフィルター",
       "options": {
         "high": "高",
         "low": "低"
-      }
+      },
+      "description": "検索とランダムモードに適用されます。"
     },
     "access_key": {
-      "label": "Unsplash アクセスキー（任意）"
+      "label": "個人用 Unsplash Access Key（任意）"
     }
   },
   "strings": {}

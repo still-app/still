@@ -95,6 +95,25 @@ final class GalleryFeed {
     policy.reconcileCandidates(_candidates);
   }
 
+  bool get shouldReinterleaveInitialFeed {
+    if (!_started || _assets.isEmpty) return false;
+    final visibleIds = policy.visibleIds;
+    if (visibleIds.isEmpty || visibleIds.length > pageSize * 2) return false;
+    final visibleSources = <String>{
+      for (final id in visibleIds)
+        if (_assets[id] case final asset?) _assetGroupKey(asset),
+    };
+    final catalogSources = <String>{
+      for (final asset in _assets.values) _assetGroupKey(asset),
+    };
+    return catalogSources.length > visibleSources.length;
+  }
+
+  static String _assetGroupKey(WallpaperAsset asset) =>
+      asset.sourceInstanceId ??
+      asset.sourceInstanceIds.firstOrNull ??
+      asset.source.name;
+
   int get bufferedCount {
     final visible = policy.visibleIds.toSet();
     return _candidates.where((item) => !visible.contains(item.id)).length;
@@ -144,4 +163,27 @@ Map<String, WallpaperAsset> _mergeDuplicates(List<WallpaperAsset> records) {
         ),
       ),
   };
+}
+
+/// Round-robin interleaves wallpapers across their source instances while
+/// preserving relative order within each source.
+List<WallpaperAsset> interleaveAssetsBySource(Iterable<WallpaperAsset> assets) {
+  final groups = <String, List<WallpaperAsset>>{};
+  var longest = 0;
+  for (final asset in assets) {
+    final key =
+        asset.sourceInstanceId ??
+        asset.sourceInstanceIds.firstOrNull ??
+        asset.source.name;
+    final bucket = groups.putIfAbsent(key, () => []);
+    bucket.add(asset);
+    if (bucket.length > longest) longest = bucket.length;
+  }
+  if (groups.length <= 1) return assets.toList(growable: false);
+  final buckets = groups.values.toList(growable: false);
+  return [
+    for (var row = 0; row < longest; row++)
+      for (final bucket in buckets)
+        if (row < bucket.length) bucket[row],
+  ];
 }

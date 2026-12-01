@@ -1,31 +1,32 @@
 {
   "name": "Unsplash",
-  "description": "Catalogo indipendente Lorem Picsum senza chiave, oppure API ufficiale Unsplash con autorizzazione specifica per questo utilizzo.",
+  "description": "Fotografia ad alta risoluzione da Unsplash (tema Wallpapers, ricerca, raccolte e fotografi) pronta all'uso o con la tua Access Key.",
   "fields": {
     "mode": {
-      "label": "Modalità fonte",
-      "description": "Senza chiave: solo catalogo/casuale Picsum. Ricerca e risorse richiedono una chiave ufficiale autorizzata.",
+      "label": "Modalità sorgente",
+      "description": "Tema (predefinito: wallpapers), Recenti, Casuale, Ricerca, Raccolta o Fotografo.",
       "options": {
-        "latest": "Catalogo Picsum / Ufficiale recenti",
+        "topic": "Tema (Wallpapers)",
+        "latest": "Recenti",
         "random": "Casuale",
-        "search": "Ricerca ufficiale",
-        "user": "Utente ufficiale",
-        "collection": "Raccolta ufficiale",
-        "topic": "Argomento ufficiale"
+        "search": "Ricerca",
+        "collection": "Raccolta",
+        "user": "Fotografo"
       }
     },
     "identifier": {
-      "label": "Query o identificatore"
+      "label": "Tema, query o URL"
     },
     "content_filter": {
       "label": "Filtro contenuti",
       "options": {
         "high": "Alto",
         "low": "Basso"
-      }
+      },
+      "description": "Si applica alle modalità Ricerca e Casuale."
     },
     "access_key": {
-      "label": "Chiave di accesso Unsplash (opzionale)"
+      "label": "Unsplash Access Key personale (opzionale)"
     }
   },
   "strings": {}

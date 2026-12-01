@@ -1,31 +1,32 @@
 {
   "name": "Unsplash",
-  "description": "صور من كتالوج Lorem Picsum المستقل دون مفتاح، أو من واجهة Unsplash الرسمية بتفويض منفصل لهذا الاستخدام.",
+  "description": "صور عالية الدقة مختارة من Unsplash (موضوع الخلفيات والبحث والمجموعات والمصورين) جاهزة فوراً أو باستخدام مفتاح Access Key الخاص بك.",
   "fields": {
     "mode": {
       "label": "وضع المصدر",
-      "description": "دون مفتاح: كتالوج Picsum أو عشوائي فقط. البحث والموارد الأخرى تتطلب مفتاحاً رسمياً مصرحاً لهذا الاستخدام.",
+      "description": "موضوع (الافتراضي: wallpapers)، الأحدث، عشوائي، بحث، مجموعة، أو مصور.",
       "options": {
-        "latest": "كتالوج Picsum / الأحدث رسمياً",
+        "topic": "موضوع (Wallpapers)",
+        "latest": "الأحدث",
         "random": "عشوائي",
-        "search": "بحث رسمي",
-        "user": "مستخدم رسمي",
-        "collection": "مجموعة رسمية",
-        "topic": "موضوع رسمي"
+        "search": "بحث",
+        "collection": "مجموعة",
+        "user": "مصور"
       }
     },
     "identifier": {
-      "label": "استعلام أو معرّف"
+      "label": "الموضوع أو البحث أو الرابط"
     },
     "content_filter": {
-      "label": "تصفية المحتوى",
+      "label": "مرشح المحتوى",
       "options": {
         "high": "مرتفع",
         "low": "منخفض"
-      }
+      },
+      "description": "ينطبق على وضعي البحث والعشوائي."
     },
     "access_key": {
-      "label": "مفتاح وصول Unsplash (اختياري)"
+      "label": "مفتاح Unsplash Access Key شخصي (اختياري)"
     }
   },
   "strings": {}

@@ -65,7 +65,7 @@ fn verify_image_reachable(url: &str) {
 }
 
 #[test]
-#[ignore = "hits live Picsum curated Unsplash API"]
+#[ignore = "hits live Still cached Unsplash relay and images.unsplash.com"]
 fn live_zero_config_unsplash_returns_reachable_wallpapers() {
     let plugin = UnsplashPlugin;
     let req = SourceRequest {
@@ -80,16 +80,8 @@ fn live_zero_config_unsplash_returns_reachable_wallpapers() {
     let response = fetch_live(&http);
     assert_eq!(response.status, 200);
     let page = plugin.parse_list_response(&req, response).unwrap();
-    assert!(!page.items.is_empty(), "expected non-empty Picsum items");
-    assert_eq!(page.next_cursor.as_deref(), Some("2:10"));
-    assert!(
-        page.items.iter().all(|item| {
-            item.author
-                .as_ref()
-                .is_none_or(|a| a.name != "Alejandro Escamilla" && a.name != "Paul Jarvis")
-        }),
-        "commercial stock bundle authors must be filtered out"
-    );
+    assert!(!page.items.is_empty(), "expected non-empty Unsplash items");
+    assert_eq!(page.next_cursor.as_deref(), Some("2"));
     let first = &page.items[0];
     assert!(
         first
@@ -97,8 +89,8 @@ fn live_zero_config_unsplash_returns_reachable_wallpapers() {
             .as_str()
             .starts_with("https://unsplash.com/photos/")
     );
-    let img_url = first.variants[0].url.as_str();
-    assert!(img_url.starts_with("https://"));
+    let img_url = first.variants[1].url.as_str();
+    assert!(img_url.starts_with("https://images.unsplash.com/"));
     verify_image_reachable(img_url);
     println!(
         "UNSPLASH_LIVE_OK count={} cursor={:?} sample_url={}",

@@ -1,0 +1,45 @@
+---
+title: Help Translate Still
+description: How community translations work across Still desktop (12 languages), Wasm plugins, website copy, and documentation.
+---
+
+Still is built for a global desktop community and welcomes native-speaker improvements and new languages across the entire project.
+
+## Currently Supported Languages
+
+Both the **Still desktop app** (`apps/wallpaper-flutter/lib/l10n/`) and the **Still website** (`website/src/lib/i18n/`) currently ship in 12 languages:
+
+| Code | Language | Website Path |
+| --- | --- | --- |
+| `en` | English | `/en/` |
+| `zh` | 简体中文 (Simplified Chinese) | `/zh/` |
+| `zh_Hant` / `zh-hant` | 繁體中文 (Traditional Chinese) | `/zh-hant/` |
+| `ja` | 日本語 (Japanese) | `/ja/` |
+| `ko` | 한국어 (Korean) | `/ko/` |
+| `de` | Deutsch (German) | `/de/` |
+| `fr` | Français (French) | `/fr/` |
+| `es` | Español (Spanish) | `/es/` |
+| `it` | Italiano (Italian) | `/it/` |
+| `pt` | Português (Portuguese) | `/pt/` |
+| `ru` | Русский (Russian) | `/ru/` |
+| `ar` | العربية (Arabic, RTL) | `/ar/` |
+
+The desktop app also supports **Follow system language**, automatically matching your OS locale cleanly.
+
+## Where Translations Live
+
+1. **Desktop UI (`apps/wallpaper-flutter/lib/l10n/app_<locale>.arb`):**
+   Flutter ARB files drive all menus, source editors, tray labels, and settings. After updating an `.arb` file, run `flutter gen-l10n` (inside `apps/wallpaper-flutter/`) to regenerate the Dart localization bundles.
+2. **Official Plugins (`plugins/<plugin-id>/i18n/<locale>.json`):**
+   Each plugin ships localized names, descriptions, and field labels in `i18n/<locale>.json` so source forms adapt immediately when you switch language.
+3. **Website Copy (`website/src/lib/i18n/messages.ts`):**
+   Contains UI copy for all 12 website locales, including right-to-left (`dir="rtl"`) layout metadata for Arabic.
+4. **Documentation (`apps/docs/src/content/docs/`):**
+   English guides live at the docs root and Simplified Chinese lives under `zh-cn/`. Community translations for additional docs locales are welcome.
+
+## Submitting a Translation PR
+
+1. Fork [still-app/still](https://github.com/still-app/still) and edit the relevant `.arb`, `i18n/*.json`, or `messages.ts` file.
+2. Keep technical identifiers (`org.wallpaper.*`, URLs, keyboard shortcuts, and `{placeholder}` variables) intact.
+3. Run the verification checks (`flutter analyze`, `flutter test`, `python scripts/check_plugins.py`, or `npm run check` in `website/`).
+4. Open a pull request signed off with `git commit -s` (DCO).

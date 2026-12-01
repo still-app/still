@@ -17,20 +17,19 @@ extension _LibraryWorkspaceProjection on LibraryWorkspaceController {
     if (_activeView == LibraryView.home) return _feed.visible;
     final query = _queries[_activeView]!;
     final (minW, minH) = _displayBounds;
-    return catalog.assets
-        .where(
-          (asset) =>
-              !_banned.contains(asset.id) &&
-              (_activeView != LibraryView.saved ||
-                  _isLocalLibraryAsset(asset)) &&
-              (_activeView != LibraryView.favorites || asset.favorite) &&
-              query.matches(
-                asset,
-                minDisplayWidth: minW,
-                minDisplayHeight: minH,
-              ),
-        )
-        .toList();
+    return interleaveAssetsBySource(
+      catalog.assets.where(
+        (asset) =>
+            !_banned.contains(asset.id) &&
+            (_activeView != LibraryView.saved || _isLocalLibraryAsset(asset)) &&
+            (_activeView != LibraryView.favorites || asset.favorite) &&
+            query.matches(
+              asset,
+              minDisplayWidth: minW,
+              minDisplayHeight: minH,
+            ),
+      ),
+    );
   }
 
   void _clearHiddenSelection() {

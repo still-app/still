@@ -47,9 +47,38 @@ class OidcAuthClient {
   bool tokenNeedsRefresh(StoredSyncSession session) => !session.expiresAt
       .isAfter(_clock().toUtc().add(const Duration(minutes: 1)));
 
+  static Uri buildAuthorizationUri({
+    required Uri authorizationEndpoint,
+    required SyncEndpointConfiguration configuration,
+    required Uri redirectUri,
+    required String state,
+    required String challenge,
+    bool register = false,
+    String? idpHint,
+  }) {
+    final normalizedHint = idpHint?.trim();
+    return authorizationEndpoint.replace(
+      queryParameters: {
+        ...authorizationEndpoint.queryParameters,
+        'response_type': 'code',
+        'client_id': configuration.clientId,
+        'redirect_uri': redirectUri.toString(),
+        'scope': configuration.scopes.join(' '),
+        'state': state,
+        'code_challenge': challenge,
+        'code_challenge_method': 'S256',
+        if (register) 'prompt': 'create',
+        if (normalizedHint != null && normalizedHint.isNotEmpty)
+          'kc_idp_hint': normalizedHint,
+      },
+    );
+  }
+
   Future<StoredSyncSession> authorize(
-    SyncEndpointConfiguration configuration,
-  ) async {
+    SyncEndpointConfiguration configuration, {
+    bool register = false,
+    String? idpHint,
+  }) async {
     final metadata = await _loadMetadata(configuration);
     final callbackServer = await HttpServer.bind(
       InternetAddress.loopbackIPv4,
@@ -67,17 +96,14 @@ class OidcAuthClient {
     final challenge = base64Url
         .encode(sha256.convert(utf8.encode(verifier)).bytes)
         .replaceAll('=', '');
-    final authorizationUri = metadata.authorizationEndpoint.replace(
-      queryParameters: {
-        ...metadata.authorizationEndpoint.queryParameters,
-        'response_type': 'code',
-        'client_id': configuration.clientId,
-        'redirect_uri': redirectUri.toString(),
-        'scope': configuration.scopes.join(' '),
-        'state': state,
-        'code_challenge': challenge,
-        'code_challenge_method': 'S256',
-      },
+    final authorizationUri = buildAuthorizationUri(
+      authorizationEndpoint: metadata.authorizationEndpoint,
+      configuration: configuration,
+      redirectUri: redirectUri,
+      state: state,
+      challenge: challenge,
+      register: register,
+      idpHint: idpHint,
     );
 
     try {

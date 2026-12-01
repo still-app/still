@@ -1,31 +1,32 @@
 {
   "name": "Unsplash",
-  "description": "키 없이 독립 Lorem Picsum 사진 목록을 보거나, 이 용도에 대해 별도 승인을 받은 공식 Unsplash API를 사용합니다.",
+  "description": "Unsplash 고해상도 사진(배경화면 토픽, 검색, 컬렉션, 사진작가)을 별도 설정 없이 바로 탐색하거나 개인 Access Key로 직접 연결합니다.",
   "fields": {
     "mode": {
       "label": "소스 모드",
-      "description": "키 없이 Picsum 목록/무작위만 지원합니다. 검색 및 기타 리소스는 승인된 공식 키가 필요합니다.",
+      "description": "토픽(기본값: wallpapers), 최신, 랜덤, 검색, 컬렉션, 사진작가를 지원합니다.",
       "options": {
-        "latest": "Picsum 목록 / 공식 최신",
-        "random": "무작위",
-        "search": "공식 검색",
-        "user": "공식 사용자",
-        "collection": "공식 컬렉션",
-        "topic": "공식 토픽"
+        "topic": "토픽 (배경화면)",
+        "latest": "최신",
+        "random": "랜덤",
+        "search": "검색",
+        "collection": "컬렉션",
+        "user": "사진작가"
       }
     },
     "identifier": {
-      "label": "검색어 또는 식별자"
+      "label": "토픽, 검색어 또는 URL"
     },
     "content_filter": {
       "label": "콘텐츠 필터",
       "options": {
         "high": "높음",
         "low": "낮음"
-      }
+      },
+      "description": "검색 및 랜덤 모드에 적용됩니다."
     },
     "access_key": {
-      "label": "Unsplash 액세스 키(선택)"
+      "label": "개인 Unsplash Access Key (선택 사항)"
     }
   },
   "strings": {}

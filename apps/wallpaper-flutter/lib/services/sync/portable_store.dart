@@ -168,6 +168,9 @@ class SyncPortableStore {
 
   static const configurationSchemaVersion = 1;
   static const sessionSchemaVersion = 1;
+  static const officialCloudBaseUrl = 'https://still.numolen.com';
+  static const officialOidcIssuer = 'https://id.numolen.com/realms/still';
+  static const officialOidcClientId = 'still-desktop';
   static const _bundledCloudBaseUrl = String.fromEnvironment(
     'STILL_CLOUD_BASE_URL',
   );

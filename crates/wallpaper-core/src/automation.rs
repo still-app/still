@@ -64,7 +64,7 @@ impl Default for LegacyRotationPreferences {
             enabled: false,
             interval_seconds: 30,
             favorites_only: false,
-            shuffle: true,
+            shuffle: false,
         }
     }
 }

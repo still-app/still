@@ -39,6 +39,8 @@ class _SyncConfigurationDialog extends StatefulWidget {
       _SyncConfigurationDialogState();
 }
 
+enum _SyncServerPreset { official, selfHosted }
+
 class _SyncConfigurationDialogState extends State<_SyncConfigurationDialog> {
   final _formKey = GlobalKey<FormState>();
   late final _cloudController = TextEditingController(
@@ -52,6 +54,12 @@ class _SyncConfigurationDialogState extends State<_SyncConfigurationDialog> {
   );
   late SyncAuthMode _authMode = widget.draft.authMode;
   late bool _allowPrivateHttp = widget.draft.allowInsecurePrivateNetwork;
+  late _SyncServerPreset _preset =
+      widget.controller.isOfficialCloud ||
+          widget.draft.cloudBaseUrl.trim() ==
+              SyncPortableStore.officialCloudBaseUrl
+      ? _SyncServerPreset.official
+      : _SyncServerPreset.selfHosted;
   SyncServerInfo? _detectedInfo;
   bool _detecting = false;
   String? _detectError;
@@ -63,20 +71,18 @@ class _SyncConfigurationDialogState extends State<_SyncConfigurationDialog> {
   }
 
   void _applyOfficialPreset() {
-    const officialCloud = 'https://still.numolen.com';
-    const officialIssuer = 'https://id.numolen.com/realms/still';
-    const officialClientId = 'still-desktop';
     setState(() {
-      _cloudController.text = officialCloud;
-      _issuerController.text = officialIssuer;
-      _clientController.text = officialClientId;
+      _preset = _SyncServerPreset.official;
+      _cloudController.text = SyncPortableStore.officialCloudBaseUrl;
+      _issuerController.text = SyncPortableStore.officialOidcIssuer;
+      _clientController.text = SyncPortableStore.officialOidcClientId;
       _authMode = SyncAuthMode.oidc;
       _allowPrivateHttp = false;
       _detectError = null;
       widget.draft
-        ..cloudBaseUrl = officialCloud
-        ..issuer = officialIssuer
-        ..clientId = officialClientId
+        ..cloudBaseUrl = SyncPortableStore.officialCloudBaseUrl
+        ..issuer = SyncPortableStore.officialOidcIssuer
+        ..clientId = SyncPortableStore.officialOidcClientId
         ..authMode = SyncAuthMode.oidc
         ..allowInsecurePrivateNetwork = false;
     });
@@ -111,148 +117,178 @@ class _SyncConfigurationDialogState extends State<_SyncConfigurationDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                ActionChip(
-                  key: const ValueKey('use-official-still-cloud'),
-                  avatar: const Icon(Icons.cloud_done_outlined, size: 16),
-                  label: const Text('Still Cloud (still.numolen.com)'),
-                  onPressed: interactive ? _applyOfficialPreset : null,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    key: const ValueKey('sync-cloud-url'),
-                    controller: _cloudController,
-                    enabled: interactive,
-                    onChanged: (value) => widget.draft.cloudBaseUrl = value,
-                    keyboardType: TextInputType.url,
-                    decoration: InputDecoration(
-                      labelText: l10n.cloudServiceUrl,
-                      hintText: 'https://still.example.com',
-                    ),
-                    validator: _validateServerUrl,
-                  ),
-                ),
-                if (widget.controller.supportsServerProbe) ...[
-                  const SizedBox(width: 8),
-                  StillFormAction(
-                    child: OutlinedButton.icon(
-                      key: const ValueKey('detect-sync-server'),
-                      onPressed: interactive ? _detectServer : null,
-                      icon: _detecting
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.radar_outlined, size: 18),
-                      label: Text(l10n.syncServerDetect),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            if (_detectedInfo != null) ...[
-              const SizedBox(height: 10),
-              Row(
-                key: const ValueKey('detected-server-banner'),
-                children: [
-                  Icon(
-                    Icons.check_circle_outline,
-                    size: 18,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _detectedInfo!.isSelfHosted
-                          ? l10n.syncServerDetectedSelfHosted(
-                              _detectedInfo!.version,
-                            )
-                          : l10n.syncServerDetectedHosted(
-                              _detectedInfo!.version,
-                            ),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (_detectError != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _detectError!,
-                key: const ValueKey('detect-server-error'),
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
-            const SizedBox(height: 12),
-            CheckboxListTile(
-              key: const ValueKey('sync-allow-private-http'),
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: _allowPrivateHttp,
-              onChanged: !interactive
-                  ? null
-                  : (value) => setState(() {
-                      _allowPrivateHttp = value ?? false;
-                      widget.draft.allowInsecurePrivateNetwork =
-                          _allowPrivateHttp;
-                    }),
-              title: Text(l10n.syncAllowPrivateHttpTitle),
-              subtitle: Text(l10n.syncAllowPrivateHttpSubtitle),
-            ),
-            const SizedBox(height: 12),
-            SegmentedButton<SyncAuthMode>(
-              key: const ValueKey('sync-auth-mode-selector'),
+            SegmentedButton<_SyncServerPreset>(
+              key: const ValueKey('sync-preset-selector'),
               segments: [
-                ButtonSegment<SyncAuthMode>(
-                  value: SyncAuthMode.password,
-                  label: Text(l10n.syncAuthModePassword),
+                ButtonSegment<_SyncServerPreset>(
+                  value: _SyncServerPreset.official,
+                  icon: const Icon(Icons.cloud_done_outlined, size: 16),
+                  label: Text(
+                    l10n.syncPresetStillCloud,
+                    key: const ValueKey('use-official-still-cloud'),
+                  ),
                 ),
-                const ButtonSegment<SyncAuthMode>(
-                  value: SyncAuthMode.oidc,
-                  label: Text('OIDC'),
+                ButtonSegment<_SyncServerPreset>(
+                  value: _SyncServerPreset.selfHosted,
+                  icon: const Icon(Icons.dns_outlined, size: 16),
+                  label: Text(l10n.syncPresetSelfHosted),
                 ),
               ],
-              selected: {_authMode},
+              selected: {_preset},
               onSelectionChanged: !interactive
                   ? null
-                  : (selection) => setState(() {
-                      _authMode = selection.first;
-                      widget.draft.authMode = _authMode;
-                    }),
+                  : (selection) {
+                      final next = selection.first;
+                      if (next == _SyncServerPreset.official) {
+                        _applyOfficialPreset();
+                      } else {
+                        setState(() => _preset = _SyncServerPreset.selfHosted);
+                      }
+                    },
             ),
-            if (_authMode == SyncAuthMode.oidc) ...[
+            const SizedBox(height: 12),
+            if (_preset == _SyncServerPreset.official)
+              Text(
+                l10n.stillCloudPresetDescription,
+                key: const ValueKey('still-cloud-preset-summary'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              )
+            else ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      key: const ValueKey('sync-cloud-url'),
+                      controller: _cloudController,
+                      enabled: interactive,
+                      onChanged: (value) => widget.draft.cloudBaseUrl = value,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                        labelText: l10n.cloudServiceUrl,
+                        hintText: 'https://still.example.com',
+                      ),
+                      validator: _validateServerUrl,
+                    ),
+                  ),
+                  if (widget.controller.supportsServerProbe) ...[
+                    const SizedBox(width: 8),
+                    StillFormAction(
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('detect-sync-server'),
+                        onPressed: interactive ? _detectServer : null,
+                        icon: _detecting
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.radar_outlined, size: 18),
+                        label: Text(l10n.syncServerDetect),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (_detectedInfo != null) ...[
+                const SizedBox(height: 10),
+                Row(
+                  key: const ValueKey('detected-server-banner'),
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline,
+                      size: 18,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _detectedInfo!.isSelfHosted
+                            ? l10n.syncServerDetectedSelfHosted(
+                                _detectedInfo!.version,
+                              )
+                            : l10n.syncServerDetectedHosted(
+                                _detectedInfo!.version,
+                              ),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (_detectError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _detectError!,
+                  key: const ValueKey('detect-server-error'),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
-              TextFormField(
-                key: const ValueKey('sync-oidc-issuer'),
-                controller: _issuerController,
-                enabled: interactive,
-                onChanged: (value) => widget.draft.issuer = value,
-                keyboardType: TextInputType.url,
-                decoration: InputDecoration(labelText: l10n.oidcIssuer),
-                validator: _validateServerUrl,
+              CheckboxListTile(
+                key: const ValueKey('sync-allow-private-http'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _allowPrivateHttp,
+                onChanged: !interactive
+                    ? null
+                    : (value) => setState(() {
+                        _allowPrivateHttp = value ?? false;
+                        widget.draft.allowInsecurePrivateNetwork =
+                            _allowPrivateHttp;
+                      }),
+                title: Text(l10n.syncAllowPrivateHttpTitle),
+                subtitle: Text(l10n.syncAllowPrivateHttpSubtitle),
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                key: const ValueKey('sync-oidc-client-id'),
-                controller: _clientController,
-                enabled: interactive,
-                onChanged: (value) => widget.draft.clientId = value,
-                decoration: InputDecoration(labelText: l10n.oidcClientId),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? l10n.syncErrorConfiguration
-                    : null,
+              SegmentedButton<SyncAuthMode>(
+                key: const ValueKey('sync-auth-mode-selector'),
+                segments: [
+                  ButtonSegment<SyncAuthMode>(
+                    value: SyncAuthMode.password,
+                    label: Text(l10n.syncAuthModePassword),
+                  ),
+                  const ButtonSegment<SyncAuthMode>(
+                    value: SyncAuthMode.oidc,
+                    label: Text('OIDC'),
+                  ),
+                ],
+                selected: {_authMode},
+                onSelectionChanged: !interactive
+                    ? null
+                    : (selection) => setState(() {
+                        _authMode = selection.first;
+                        widget.draft.authMode = _authMode;
+                      }),
               ),
+              if (_authMode == SyncAuthMode.oidc) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const ValueKey('sync-oidc-issuer'),
+                  controller: _issuerController,
+                  enabled: interactive,
+                  onChanged: (value) => widget.draft.issuer = value,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(labelText: l10n.oidcIssuer),
+                  validator: _validateServerUrl,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const ValueKey('sync-oidc-client-id'),
+                  controller: _clientController,
+                  enabled: interactive,
+                  onChanged: (value) => widget.draft.clientId = value,
+                  decoration: InputDecoration(labelText: l10n.oidcClientId),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? l10n.syncErrorConfiguration
+                      : null,
+                ),
+              ],
             ],
           ],
         ),

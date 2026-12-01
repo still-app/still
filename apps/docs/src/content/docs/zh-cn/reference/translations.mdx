@@ -1,0 +1,45 @@
+---
+title: 参与 Still 多语言翻译
+description: 如何为 Still 桌面端（12 种语言）、Wasm 插件、官网与文档贡献校对或新增语言。
+---
+
+Still 致力于服务全球桌面用户，热烈欢迎母语贡献者改进现有译文或增添新的界面语言。
+
+## 当前支持的 12 种语言
+
+**Still 桌面应用**（`apps/wallpaper-flutter/lib/l10n/`）与 **Still 官方网站**（`website/src/lib/i18n/`）现已完整支持以下 12 种语言：
+
+| 语言代码 | 语言名称 | 官网路径 |
+| --- | --- | --- |
+| `en` | English | `/en/` |
+| `zh` | 简体中文 | `/zh/` |
+| `zh_Hant` / `zh-hant` | 繁體中文 | `/zh-hant/` |
+| `ja` | 日本語 | `/ja/` |
+| `ko` | 한국어 | `/ko/` |
+| `de` | Deutsch | `/de/` |
+| `fr` | Français | `/fr/` |
+| `es` | Español | `/es/` |
+| `it` | Italiano | `/it/` |
+| `pt` | Português | `/pt/` |
+| `ru` | Русский | `/ru/` |
+| `ar` | العربية（阿拉伯语，支持 RTL 右向排版） | `/ar/` |
+
+桌面端还支持 **跟随系统语言**，启动时自动适配当前操作系统语言。
+
+## 各模块词条位置
+
+1. **桌面端界面（`apps/wallpaper-flutter/lib/l10n/app_<locale>.arb`）**：
+   管理菜单、设置页、来源表单与托盘交互文本。修改 `.arb` 后请在 `apps/wallpaper-flutter/` 运行 `flutter gen-l10n` 重新生成本地化代码。
+2. **官方插件（`plugins/<plugin-id>/i18n/<locale>.json`）**：
+   每个内置与目录插件都在 `i18n/` 下包含多语言插件标题、描述与配置项标签，切换语言即时生效。
+3. **官方网站（`website/src/lib/i18n/messages.ts`）**：
+   集中维护官网全部 12 种语言文案与 `rtl` 方向标记。
+4. **文档站点（`apps/docs/src/content/docs/`）**：
+   英文文档位于根目录，简体中文位于 `zh-cn/`，同样欢迎提交其他语言的文档翻译。
+
+## 如何提交翻译贡献
+
+1. Fork [still-app/still](https://github.com/still-app/still)，修改对应的 `.arb`、`i18n/*.json` 或 `messages.ts`。
+2. 保持占位符（如 `{count}`）、快捷键、代码片段与插件 ID（`org.wallpaper.*`）原样不变。
+3. 运行对应校验脚本（`flutter analyze`、`flutter test`、`python scripts/check_plugins.py` 或 `website/` 下的 `npm run check`）。
+4. 使用 `git commit -s`（DCO 署名）提交 Pull Request。

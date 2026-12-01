@@ -17,8 +17,10 @@ export 'sync/models.dart'
         ConfigurableSyncService,
         ExternalUriLauncher,
         LongPollSyncDataService,
+        OidcSignInWithOptionsSyncService,
         PasswordAuthSyncService,
         RemoteSyncChange,
+        ServerInfoRefreshableSyncService,
         SyncAccountExportInfo,
         SyncAccountSession,
         SyncAuthMode,
@@ -45,6 +47,8 @@ final class PortableOidcSyncService
         LongPollSyncDataService,
         ConfigurableSyncService,
         PasswordAuthSyncService,
+        OidcSignInWithOptionsSyncService,
+        ServerInfoRefreshableSyncService,
         AccountDataSyncService,
         CloudBilling {
   PortableOidcSyncService({
@@ -181,13 +185,38 @@ final class PortableOidcSyncService
   }
 
   @override
-  Future<SyncAccountSession> signIn() async {
+  Future<SyncServerInfo?> refreshConfiguredServerInfo() async {
+    if (!available) return null;
+    try {
+      final configuration = await _store.loadConfiguration();
+      _cachedCloudBaseUrl = configuration.cloudBaseUrl;
+      return await probeServer(
+        configuration.cloudBaseUrl.toString(),
+        allowInsecurePrivateNetwork: configuration.allowInsecurePrivateNetwork,
+      );
+    } on Object {
+      return _serverInfo;
+    }
+  }
+
+  @override
+  Future<SyncAccountSession> signIn() => signInWithOptions();
+
+  @override
+  Future<SyncAccountSession> signInWithOptions({
+    bool register = false,
+    String? idpHint,
+  }) async {
     final configuration = await _store.loadConfiguration();
     _cachedCloudBaseUrl = configuration.cloudBaseUrl;
     if (configuration.authMode == SyncAuthMode.password) {
       throw const SyncServiceException('password_credentials_required');
     }
-    final token = await _oidc.authorize(configuration);
+    final token = await _oidc.authorize(
+      configuration,
+      register: register,
+      idpHint: idpHint,
+    );
     return _completeInteractiveSignIn(configuration, token);
   }
 

@@ -17,38 +17,33 @@ fn request() -> SourceRequest {
 }
 
 #[test]
-fn zero_config_uses_picsum_and_skips_api_download_event() {
-    let mut req = SourceRequest {
-        context: wallpaper_plugin_sdk::SourceExecutionContext {
-            requested_at: chrono::DateTime::UNIX_EPOCH,
-            random_seed: 0,
-        },
+fn zero_config_uses_still_relay_wallpapers_topic_and_tracks_downloads() {
+    let req = SourceRequest {
+        context: Default::default(),
         config: BTreeMap::new(),
         query: None,
         cursor: None,
-        limit: 2,
+        limit: 20,
     };
     assert!(UnsplashPlugin.validate_config(&req.config).is_ok());
     let built = UnsplashPlugin.build_list_request(&req).unwrap();
-    assert_eq!(built.url.host_str(), Some("picsum.photos"));
-    assert_eq!(built.url.path(), "/v2/list");
-    let list_pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
-    assert_eq!(list_pairs["page"], "2");
-    assert_eq!(list_pairs["limit"], "100");
+    assert_eq!(built.url.host_str(), Some("still.numolen.com"));
+    assert_eq!(
+        built.url.path(),
+        "/v1/public/unsplash/topics/wallpapers/photos"
+    );
+    let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
+    assert_eq!(pairs["page"], "1");
+    assert_eq!(pairs["per_page"], "20");
+    assert_eq!(pairs["orientation"], "landscape");
     assert!(built.credential_injections.is_empty());
     assert!(request_is_allowed(
         &UnsplashPlugin.manifest(),
         &built,
         &req.config
     ));
-    let body = br#"[
-        {"id":"0","author":"Alejandro Escamilla","width":5000,"height":3333,"url":"https://unsplash.com/photos/yC-Yzbqy7PY","download_url":"https://picsum.photos/id/0/5000/3333"},
-        {"id":"101","author":"Portrait Only","width":1500,"height":2400,"url":"https://unsplash.com/photos/portrait","download_url":"https://picsum.photos/id/101/1500/2400"},
-        {"id":"123","author":"Mark Doda","width":4928,"height":3264,"url":"https://unsplash.com/photos/mark1","download_url":"https://picsum.photos/id/123/4928/3264"},
-        {"id":"124","author":"Mark Doda","width":4928,"height":3264,"url":"https://unsplash.com/photos/mark2","download_url":"https://picsum.photos/id/124/4928/3264"},
-        {"id":"125","author":"Anton Sulsky","width":3504,"height":2336,"url":"https://unsplash.com/photos/anton1","download_url":"https://picsum.photos/id/125/3504/2336"},
-        {"id":"126","author":"Zugr","width":4272,"height":2511,"url":"https://unsplash.com/photos/zugr1","download_url":"https://picsum.photos/id/126/4272/2511"}
-    ]"#;
+
+    let body = include_bytes!("../tests/fixtures/search.json");
     let page = UnsplashPlugin
         .parse_list_response(
             &req,
@@ -59,29 +54,56 @@ fn zero_config_uses_picsum_and_skips_api_download_event() {
             },
         )
         .unwrap();
-    assert_eq!(page.items.len(), 2);
-    assert_eq!(page.items[0].id, "picsum:123");
-    assert_eq!(page.items[1].id, "picsum:125");
-    assert_eq!(page.next_cursor.as_deref(), Some("2:2"));
-    assert_eq!(
-        page.items[0].source_page_url.as_str(),
-        "https://unsplash.com/photos/mark1"
-    );
-    assert_eq!(
-        page.items[0].variants[0].url.as_str(),
-        "https://picsum.photos/id/123/4928/3264"
-    );
+    assert!(!page.items.is_empty());
+    let author_url = page.items[0].author.as_ref().unwrap().url.as_ref().unwrap();
+    assert!(author_url.as_str().contains("utm_source=Still"));
     assert!(
-        UnsplashPlugin
-            .build_download_event_request(&page.items[0], &req.config)
-            .unwrap()
-            .is_none()
+        page.items[0]
+            .source_page_url
+            .as_str()
+            .contains("utm_source=Still")
     );
 
-    req.context.random_seed = 7;
-    let random_http = UnsplashPlugin.build_random_request(&req).unwrap();
-    let pairs: BTreeMap<_, _> = random_http.url.query_pairs().into_owned().collect();
-    assert_eq!(pairs["page"], "9");
+    let dl = UnsplashPlugin
+        .build_download_event_request(&page.items[0], &req.config)
+        .unwrap()
+        .expect("relay download tracking request expected");
+    assert_eq!(dl.url.host_str(), Some("still.numolen.com"));
+    assert_eq!(dl.url.path(), "/v1/public/unsplash/download");
+    let dl_pairs: BTreeMap<_, _> = dl.url.query_pairs().into_owned().collect();
+    assert_eq!(dl_pairs["photo_id"], page.items[0].id);
+    assert!(dl.credential_injections.is_empty());
+    assert!(request_is_allowed(
+        &UnsplashPlugin.manifest(),
+        &dl,
+        &req.config
+    ));
+}
+
+#[test]
+fn keyless_search_routes_through_still_relay() {
+    let mut req = SourceRequest {
+        context: Default::default(),
+        config: BTreeMap::from([
+            ("mode".into(), serde_json::json!("search")),
+            ("identifier".into(), serde_json::json!("alpine mountains")),
+        ]),
+        query: None,
+        cursor: None,
+        limit: 12,
+    };
+    let built = UnsplashPlugin.build_list_request(&req).unwrap();
+    assert_eq!(built.url.host_str(), Some("still.numolen.com"));
+    assert_eq!(built.url.path(), "/v1/public/unsplash/search/photos");
+    let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
+    assert_eq!(pairs["query"], "alpine mountains");
+    assert_eq!(pairs["orientation"], "landscape");
+    assert!(built.credential_injections.is_empty());
+
+    req.query = Some("forest".into());
+    let search_req = UnsplashPlugin.build_search_request(&req).unwrap();
+    let search_pairs: BTreeMap<_, _> = search_req.url.query_pairs().into_owned().collect();
+    assert_eq!(search_pairs["query"], "forest");
 }
 
 #[test]
@@ -113,6 +135,7 @@ fn page_urls_select_the_api_resource_without_leaking_query_parameters() {
             .insert("identifier".into(), serde_json::json!(input));
         req.cursor = Some("2".into());
         let built = UnsplashPlugin.build_list_request(&req).unwrap();
+        assert_eq!(built.url.host_str(), Some("api.unsplash.com"));
         assert_eq!(built.url.path(), path);
         let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
         assert_eq!(pairs.get("query").map(String::as_str), query);
@@ -182,6 +205,12 @@ fn parses_photo_and_preserves_download_tracking_url() {
             .metadata
             .contains_key("unsplash.download_location")
     );
+    let direct_dl = UnsplashPlugin
+        .build_download_event_request(&page.items[0], &request().config)
+        .unwrap()
+        .expect("direct download tracking expected when access_key set");
+    assert_eq!(direct_dl.url.host_str(), Some("api.unsplash.com"));
+    assert_eq!(direct_dl.credential_injections.len(), 1);
 }
 
 #[test]
@@ -211,68 +240,45 @@ fn handles_empty_search_and_http_error() {
 }
 
 #[test]
-fn keyless_search_is_rejected_instead_of_substituting_unrelated_photos() {
-    let mut req = request();
-    req.config.remove("access_key");
-    assert!(
-        UnsplashPlugin
-            .build_list_request(&req)
-            .unwrap_err()
-            .to_string()
-            .contains("requires an Access Key")
-    );
-    req.config
-        .insert("mode".into(), serde_json::json!("latest"));
-    req.query = Some("no-such-photo-keyword".into());
-    assert!(
-        UnsplashPlugin
-            .build_search_request(&req)
-            .unwrap_err()
-            .to_string()
-            .contains("does not provide keyword search")
-    );
-}
+fn user_facing_metadata_does_not_expose_internal_endpoints() {
+    let manifest = UnsplashPlugin.manifest();
+    let guide = UnsplashPlugin
+        .setup_guide()
+        .expect("Unsplash setup guide expected");
+    let schema = UnsplashPlugin.config_schema();
 
-#[test]
-fn catalogue_pagination_is_stable_when_execution_seed_changes() {
-    let mut req = request();
-    req.config.clear();
-    req.limit = 2;
-    let payload: Vec<_> = (0..5)
-        .map(|i| {
-            serde_json::json!({
-                "id":format!("id{i}"),"author":format!("Author{i}"),"width":4000,"height":2400,
-                "url":format!("https://unsplash.com/photos/test{i}"),
-                "download_url":format!("https://picsum.photos/id/{i}/4000/2400")
-            })
-        })
-        .collect();
-    let body = serde_json::to_vec(&payload).unwrap();
-    let mut ids = Vec::new();
-    for seed in [11, 23, 47] {
-        req.context.random_seed = seed;
-        let page = UnsplashPlugin
-            .parse_list_response(
-                &req,
-                HostHttpResponse {
-                    status: 200,
-                    content_type: None,
-                    body: body.clone(),
-                },
-            )
-            .unwrap();
-        ids.extend(page.items.into_iter().map(|i| i.id));
-        req.cursor = page.next_cursor;
+    let mut texts = vec![manifest.description];
+    texts.extend(guide.title.into_values());
+    for step in guide.steps {
+        texts.extend(step.into_values());
     }
-    assert_eq!(
-        ids,
-        vec![
-            "picsum:id0",
-            "picsum:id1",
-            "picsum:id2",
-            "picsum:id3",
-            "picsum:id4"
-        ]
+    for link in &guide.links {
+        texts.extend(link.label.clone().into_values());
+        texts.push(link.url.to_string());
+    }
+    for field in schema.fields {
+        texts.push(field.label);
+        if let Some(desc) = field.description {
+            texts.push(desc);
+        }
+    }
+
+    for text in texts {
+        let lower = text.to_lowercase();
+        assert!(!lower.contains("relay"), "unexpected relay copy: {text}");
+        assert!(
+            !lower.contains("/v1/public/unsplash"),
+            "unexpected internal endpoint in UI copy: {text}"
+        );
+    }
+
+    assert!(
+        guide
+            .links
+            .iter()
+            .any(|link| link.url.as_str() == "https://unsplash.com/oauth/applications")
     );
-    assert!(req.cursor.is_none());
+    assert!(guide.links.iter().any(|link| {
+        link.url.as_str() == "https://still.numolen.com/docs/guides/source-credentials/#unsplash"
+    }));
 }

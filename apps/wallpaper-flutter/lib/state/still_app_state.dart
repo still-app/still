@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../application/bootstrap.dart';
+import '../application/default_sources_bootstrap.dart';
 import '../application/diagnostics.dart';
 import '../application/persistence.dart';
 import '../application/state_snapshots.dart';
@@ -161,6 +162,10 @@ class StillAppState extends ChangeNotifier {
           : const [],
       applyAction: (action, lease) =>
           wallpaperSession.applyAutomatic(action, lease),
+      galleryOrder: () => library.view.visible,
+      currentAssetId: () =>
+          resolveCurrentDesktopAsset(wallpaperSession, library)?.id ??
+          library.view.selected?.id,
     );
     automationWorkspace = AutomationWorkspaceController(
       runtime: runtime,
@@ -608,6 +613,22 @@ class StillAppState extends ChangeNotifier {
       installBundled: _coreBridge is NativeCoreBridge,
     );
     if (_disposed) return;
+    if (_coreBridge is NativeCoreBridge) {
+      try {
+        final bootstrapped = await bootstrapDefaultSources(
+          bridge: _coreBridge,
+          plugins: pluginsWorkspace,
+          sources: sources,
+          localeTag: settingsWorkspace.locale.value?.toLanguageTag(),
+        );
+        if (bootstrapped && !_disposed) {
+          _refreshLibrarySourceCatalog();
+        }
+      } catch (error) {
+        _recordError('sources', 'default_bootstrap_failed', error);
+      }
+    }
+    if (_disposed) return;
     await library.refreshSources();
     if (_disposed) return;
     await Future.wait([_initializePlatform(), settingsWorkspace.initialize()]);
@@ -622,6 +643,10 @@ class StillAppState extends ChangeNotifier {
     _persistence.initialized();
     _scheduleStatePersist();
     _scheduleSettingsPersist();
+    if (_coreBridge is NativeCoreBridge &&
+        settingsWorkspace.autoCheckUpdates) {
+      unawaited(settingsWorkspace.checkForUpdates(silent: true));
+    }
     accountWorkspace.startBackground();
     if (accountWorkspace.syncEnabled) await accountWorkspace.synchronizeNow();
     if (_disposed) return;

@@ -217,11 +217,12 @@ class PersistedAppSettings {
     this.rotationIntervalSeconds = 30,
     this.automationManaged = false,
     this.rotationFavoritesOnly = false,
-    this.rotationShuffle = true,
+    this.rotationShuffle = false,
     this.displayFits = const {},
     this.displayFitsByDisplay = const {},
     this.displayIdAliases = const {},
     this.locale = 'system',
+    this.autoCheckUpdates = true,
     this.syncEnabled = false,
     this.syncCategories = const {},
   });
@@ -248,7 +249,7 @@ class PersistedAppSettings {
         maximum: 86400,
       ),
       rotationFavoritesOnly: json['rotationFavoritesOnly'] == true,
-      rotationShuffle: json['rotationShuffle'] != false,
+      rotationShuffle: json['rotationShuffle'] == true,
       displayFits: fits is Map
           ? {
               for (final entry in fits.entries)
@@ -278,6 +279,7 @@ class PersistedAppSettings {
             }
           : const {},
       locale: _optionalString(json['locale']) ?? 'system',
+      autoCheckUpdates: json['autoCheckUpdates'] != false,
       syncEnabled: json['syncEnabled'] == true,
       syncCategories: categories is Map
           ? {
@@ -301,6 +303,7 @@ class PersistedAppSettings {
   final Map<String, String> displayFitsByDisplay;
   final Map<String, String> displayIdAliases;
   final String locale;
+  final bool autoCheckUpdates;
   final bool syncEnabled;
   final Map<String, bool> syncCategories;
 
@@ -322,6 +325,7 @@ class PersistedAppSettings {
     'displayFitsByDisplay': displayFitsByDisplay,
     'displayIdAliases': displayIdAliases,
     'locale': locale,
+    'autoCheckUpdates': autoCheckUpdates,
     'syncEnabled': syncEnabled,
     'syncCategories': syncCategories,
   };

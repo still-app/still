@@ -179,6 +179,13 @@ void main() {
       'key': 'plugins.updates',
       'value': '{"channels":[],"automatic":false}',
     });
+    await bridge.request('set_setting', {
+      'key': 'sources.default_bootstrap_v1',
+      'value': 'test-disabled',
+    });
+    await stateRepository.saveSettings(
+      const PersistedAppSettings(autoCheckUpdates: false),
+    );
     final model = StillAppState(
       coreBridge: bridge,
       wallpaperService: WallpaperApplicationService(

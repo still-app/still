@@ -1,31 +1,32 @@
 {
   "name": "Unsplash",
-  "description": "免金鑰瀏覽獨立的 Lorem Picsum 照片目錄；官方 Unsplash API 需要涵蓋桌布用途的個別授權。",
+  "description": "開箱即用瀏覽 Unsplash 高畫質精選攝影（桌布主題、關鍵字搜尋、合集與攝影師），亦可填入個人 Access Key 直連官方 API。",
   "fields": {
     "mode": {
       "label": "取得模式",
-      "description": "免金鑰僅支援 Picsum 目錄與隨機瀏覽；搜尋、使用者、精選集與主題需要獲准的官方 API。",
+      "description": "支援主題（預設 wallpapers）、最新、隨機、搜尋、合集與攝影師。",
       "options": {
-        "latest": "Picsum 目錄 / 官方最新",
+        "topic": "主題（桌布精選）",
+        "latest": "最新",
         "random": "隨機",
-        "search": "官方搜尋",
-        "user": "官方使用者",
-        "collection": "官方精選集",
-        "topic": "官方主題"
+        "search": "搜尋",
+        "collection": "合集",
+        "user": "攝影師"
       }
     },
     "identifier": {
-      "label": "關鍵字或識別碼"
+      "label": "主題、關鍵字或連結"
     },
     "content_filter": {
       "label": "內容過濾強度",
       "options": {
         "high": "高",
         "low": "低"
-      }
+      },
+      "description": "適用於搜尋與隨機模式。"
     },
     "access_key": {
-      "label": "Unsplash 存取金鑰（選填）"
+      "label": "個人 Unsplash Access Key（選填）"
     }
   },
   "strings": {}

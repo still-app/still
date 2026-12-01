@@ -1,31 +1,32 @@
 {
   "name": "Unsplash",
-  "description": "Ohne Schlüssel aus dem unabhängigen Lorem-Picsum-Katalog oder über die offizielle Unsplash-API mit gesonderter Genehmigung für diese Nutzung.",
+  "description": "Kuratierte hochauflösende Fotografie von Unsplash (Wallpapers-Thema, Suche, Sammlungen und Fotografen) sofort einsatzbereit oder mit eigenem Access Key.",
   "fields": {
     "mode": {
       "label": "Quellmodus",
-      "description": "Ohne Schlüssel: nur Picsum-Katalog/Zufall. Suche und Ressourcen erfordern einen offiziellen Schlüssel für diese Nutzung.",
+      "description": "Thema (Standard: wallpapers), Neueste, Zufällig, Suche, Sammlung oder Fotograf.",
       "options": {
-        "latest": "Picsum-Katalog / Offiziell aktuell",
+        "topic": "Thema (Wallpapers)",
+        "latest": "Neueste",
         "random": "Zufällig",
-        "search": "Offizielle Suche",
-        "user": "Offizieller Nutzer",
-        "collection": "Offizielle Sammlung",
-        "topic": "Offizielles Thema"
+        "search": "Suche",
+        "collection": "Sammlung",
+        "user": "Fotograf"
       }
     },
     "identifier": {
-      "label": "Suchbegriff oder Kennung"
+      "label": "Thema, Suchbegriff oder URL"
     },
     "content_filter": {
       "label": "Inhaltsfilter",
       "options": {
         "high": "Hoch",
         "low": "Niedrig"
-      }
+      },
+      "description": "Gilt für Suche und Zufallsmodus."
     },
     "access_key": {
-      "label": "Unsplash-Zugriffsschlüssel (optional)"
+      "label": "Persönlicher Unsplash Access Key (optional)"
     }
   },
   "strings": {}

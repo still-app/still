@@ -1427,5 +1427,45 @@
   "wallpaperSyncByosTestButton": "测试连接",
   "wallpaperSyncByosSaveButton": "保存存储配置",
   "wallpaperSyncByosTestSuccess": "连接测试通过。",
-  "wallpaperSyncByosSaved": "本地存储配置已保存。"
+  "wallpaperSyncByosSaved": "本地存储配置已保存。",
+  "helpTranslateStill": "参与 Still 翻译",
+  "helpTranslateStillSubtitle": "在 GitHub 校对译文或贡献新语言",
+  "updatesTitle": "应用更新",
+  "currentVersionLabel": "当前版本 {version}",
+  "autoCheckUpdatesTitle": "自动检查更新",
+  "autoCheckUpdatesSubtitle": "启动 Still 时自动检测新版本",
+  "checkForUpdates": "检查更新",
+  "checkingForUpdates": "正在检查...",
+  "upToDateStatus": "已是最新版本。",
+  "updateAvailableStatus": "发现新版本 {version}。",
+  "downloadUpdate": "下载更新",
+  "updateCheckFailed": "暂时无法检查更新。",
+  "signIn": "登录",
+  "createAccount": "创建账户",
+  "continueWithProvider": "使用 {provider} 继续",
+  "useSelfHostedServer": "自托管服务器",
+  "syncPresetStillCloud": "Still 账户",
+  "syncPresetSelfHosted": "自托管",
+  "stillCloudPresetDescription": "直接使用 Still 账户登录，支持邮箱与第三方关联登录，无需任何手动配置。",
+  "@currentVersionLabel": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@updateAvailableStatus": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@continueWithProvider": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  }
 }

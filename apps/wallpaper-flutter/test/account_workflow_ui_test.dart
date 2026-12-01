@@ -27,7 +27,7 @@ void main() {
       isNull,
     );
 
-    await tester.tap(find.widgetWithText(FilledButton, '登录或创建账户'));
+    await tester.tap(find.byKey(const ValueKey('account-sign-in-button')));
     await tester.pumpAndSettle();
     expect(find.text('Authorized account'), findsOneWidget);
     expect(find.text('still@example.com'), findsNothing);
@@ -75,7 +75,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('账户与同步'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '登录或创建账户'));
+    await tester.tap(find.byKey(const ValueKey('account-sign-in-button')));
     await tester.pumpAndSettle();
     final appState = tester
         .widget<MaterialStillShell>(find.byType(MaterialStillShell))
@@ -141,7 +141,9 @@ void main() {
     expect(find.text('still@example.com'), findsNothing);
     expect(
       tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '登录或创建账户'))
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('account-sign-in-button')),
+          )
           .onPressed,
       isNull,
     );
@@ -202,9 +204,15 @@ void main() {
     );
     expect(
       tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '登录或创建账户'))
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('account-sign-in-button')),
+          )
           .onPressed,
       isNotNull,
+    );
+    expect(
+      find.byKey(const ValueKey('account-register-button')),
+      findsOneWidget,
     );
   });
 }

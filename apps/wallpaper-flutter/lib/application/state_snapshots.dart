@@ -55,6 +55,7 @@ final class ApplicationSnapshots implements ApplicationSnapshotReader {
       cacheLimitGb: preferences.cacheLimitGb,
       downloadQuality: preferences.downloadQuality,
       locale: preferences.localePreference,
+      autoCheckUpdates: preferences.autoCheckUpdates,
       rotationIntervalSeconds: automation.view.interval.inSeconds,
       automationManaged: automation.runtime.config != null,
       rotationFavoritesOnly: automation.view.favoritesOnly,

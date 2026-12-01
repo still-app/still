@@ -151,7 +151,8 @@ class _AccountWorkspacePageState extends State<AccountWorkspacePage>
                             : controller.signOut,
                         child: Text(l10n.signOut),
                       )
-                    : Wrap(
+                    : controller.configuredAuthMode == SyncAuthMode.password
+                    ? Wrap(
                         spacing: 8,
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
@@ -168,6 +169,38 @@ class _AccountWorkspacePageState extends State<AccountWorkspacePage>
                                 ? () => _startSignIn(context)
                                 : null,
                             child: Text(l10n.signInOrCreate),
+                          ),
+                        ],
+                      )
+                    : Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (controller.syncConfigurable)
+                            TextButton(
+                              key: const ValueKey('configure-sync-service'),
+                              onPressed: () =>
+                                  configureSyncService(context, controller),
+                              child: Text(
+                                controller.isOfficialCloud
+                                    ? l10n.useSelfHostedServer
+                                    : l10n.configureSync,
+                              ),
+                            ),
+                          OutlinedButton(
+                            key: const ValueKey('account-register-button'),
+                            onPressed: controller.syncAvailable
+                                ? () => controller.signIn(register: true)
+                                : null,
+                            child: Text(l10n.createAccount),
+                          ),
+                          FilledButton(
+                            key: const ValueKey('account-sign-in-button'),
+                            onPressed: controller.syncAvailable
+                                ? () => _startSignIn(context)
+                                : null,
+                            child: Text(l10n.signIn),
                           ),
                         ],
                       );
@@ -200,6 +233,33 @@ class _AccountWorkspacePageState extends State<AccountWorkspacePage>
               },
             ),
           ),
+          if (!controller.signedIn &&
+              controller.syncAvailable &&
+              controller.configuredAuthMode == SyncAuthMode.oidc &&
+              controller.socialLoginProviders.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            TonalSection(
+              key: const ValueKey('account-social-providers'),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final provider in controller.socialLoginProviders)
+                    OutlinedButton.icon(
+                      key: ValueKey('social-login-$provider'),
+                      onPressed: controller.syncBusy
+                          ? null
+                          : () => controller.signIn(idpHint: provider),
+                      icon: Icon(_socialProviderIcon(provider), size: 18),
+                      label: Text(
+                        l10n.continueWithProvider(_socialProviderLabel(provider)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
           if (visibleSyncError != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -412,4 +472,21 @@ class _AccountWorkspacePageState extends State<AccountWorkspacePage>
     }
     await controller.signIn();
   }
+
+  static IconData _socialProviderIcon(String provider) => switch (provider) {
+    'google' => Icons.g_mobiledata_rounded,
+    'apple' => Icons.apple,
+    'github' => Icons.code,
+    _ => Icons.login,
+  };
+
+  static String _socialProviderLabel(String provider) => switch (provider) {
+    'google' => 'Google',
+    'apple' => 'Apple',
+    'github' => 'GitHub',
+    'microsoft' => 'Microsoft',
+    _ => provider.isEmpty
+        ? provider
+        : '${provider[0].toUpperCase()}${provider.substring(1)}',
+  };
 }

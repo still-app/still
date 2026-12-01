@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 
 import '../models/automation_config.dart';
 import '../models/core_rule_action.dart';
+import '../models/rotation_rule.dart';
+import '../models/wallpaper_asset.dart';
 import 'core_bridge.dart';
 import 'wallpaper_execution_queue.dart';
 
@@ -17,6 +19,8 @@ class AutomationController extends ChangeNotifier {
     required this.configurationPath,
     required this.displayIds,
     required this.applyAction,
+    this.galleryOrder,
+    this.currentAssetId,
   }) {
     execution = WallpaperExecutionQueue(onChanged: _notify);
   }
@@ -26,6 +30,8 @@ class AutomationController extends ChangeNotifier {
   final List<String> Function() displayIds;
   final Future<void> Function(CoreRuleAction, WallpaperExecutionLease)
   applyAction;
+  final List<WallpaperAsset> Function()? galleryOrder;
+  final String? Function()? currentAssetId;
   late final WallpaperExecutionQueue execution;
   AutomationDocument? _document;
   Future<void> _configurationTail = Future.value();
@@ -331,10 +337,10 @@ class AutomationController extends ChangeNotifier {
       lease.checkpoint();
       for (final item in response['actions'] as List) {
         lease.beginTransaction();
-        await applyAction(
-          CoreRuleAction.fromJson((item as Map).cast<String, Object?>()),
-          lease,
+        final planned = CoreRuleAction.fromJson(
+          (item as Map).cast<String, Object?>(),
         );
+        await applyAction(_resolveSequentialGalleryAction(planned), lease);
       }
       error = null;
       if (scheduleNext) {
@@ -358,6 +364,45 @@ class AutomationController extends ChangeNotifier {
     } finally {
       _notify();
     }
+  }
+
+  CoreRuleAction _resolveSequentialGalleryAction(CoreRuleAction action) {
+    final defaultRule = config?.defaultPolicy?.rule;
+    if (defaultRule == null ||
+        action.ruleId != config?.defaultPolicyId ||
+        defaultRule.selectionMode != RotationSelectionMode.sequential ||
+        galleryOrder == null) {
+      return action;
+    }
+    final favoritesOnly =
+        defaultRule.sources.length == 1 &&
+        defaultRule.sources.single.kind == RotationCandidateKind.favorites;
+    final candidates = galleryOrder!()
+        .where(
+          (asset) =>
+              (!favoritesOnly || asset.favorite) &&
+              asset.assetPath.isNotEmpty &&
+              File(asset.assetPath).existsSync(),
+        )
+        .toList(growable: false);
+    if (candidates.isEmpty) return action;
+    final currentId = currentAssetId?.call();
+    final currentIndex = currentId == null
+        ? -1
+        : candidates.indexWhere((asset) => asset.id == currentId);
+    final next = candidates[(currentIndex + 1) % candidates.length];
+    return CoreRuleAction(
+      ruleId: action.ruleId,
+      assetId: next.id,
+      title: next.title,
+      imagePath: next.assetPath,
+      sourcePageUrl: next.sourceUri.isEmpty
+          ? action.sourcePageUrl
+          : next.sourceUri,
+      displayIds: action.displayIds,
+      placement: action.placement,
+      adaptation: action.adaptation,
+    );
   }
 
   void _schedule(Duration delay) {

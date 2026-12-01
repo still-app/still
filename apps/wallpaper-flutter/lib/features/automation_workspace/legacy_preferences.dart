@@ -8,7 +8,7 @@ class LegacyRotationPreferences {
     this.enabled = false,
     this.interval = const Duration(seconds: 30),
     this.favoritesOnly = false,
-    this.shuffle = true,
+    this.shuffle = false,
   });
   final bool enabled, favoritesOnly, shuffle;
   final Duration interval;

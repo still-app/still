@@ -11,6 +11,7 @@ final class SettingsPreferences {
     this.cacheLimitGb = 12,
     this.downloadQuality = 'original',
     this.localePreference = 'system',
+    this.autoCheckUpdates = true,
   });
   factory SettingsPreferences.fromPersisted(PersistedAppSettings value) =>
       SettingsPreferences(
@@ -21,8 +22,9 @@ final class SettingsPreferences {
         localePreference: supportedLocalePreferences.contains(value.locale)
             ? value.locale
             : 'system',
+        autoCheckUpdates: value.autoCheckUpdates,
       );
-  final bool launchAtStartup, wifiOnly;
+  final bool launchAtStartup, wifiOnly, autoCheckUpdates;
   final double cacheLimitGb;
   final String downloadQuality, localePreference;
   SettingsPreferences copyWith({
@@ -31,11 +33,13 @@ final class SettingsPreferences {
     double? cacheLimitGb,
     String? downloadQuality,
     String? localePreference,
+    bool? autoCheckUpdates,
   }) => SettingsPreferences(
     launchAtStartup: launchAtStartup ?? this.launchAtStartup,
     wifiOnly: wifiOnly ?? this.wifiOnly,
     cacheLimitGb: cacheLimitGb ?? this.cacheLimitGb,
     downloadQuality: downloadQuality ?? this.downloadQuality,
     localePreference: localePreference ?? this.localePreference,
+    autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
   );
 }

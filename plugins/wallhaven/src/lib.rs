@@ -18,6 +18,41 @@ pub struct WallhavenPlugin;
 wallpaper_plugin_sdk::export_source_plugin!(WallhavenPlugin);
 
 impl SourcePlugin for WallhavenPlugin {
+    fn setup_guide(&self) -> Option<wallpaper_plugin_sdk::SourceSetupGuide> {
+        use wallpaper_plugin_sdk::{SourceSetupGuide, SourceSetupLink};
+        let text = |en: &str, zh: &str| {
+            BTreeMap::from([("en".into(), en.into()), ("zh".into(), zh.into())])
+        };
+        Some(SourceSetupGuide {
+            title: text("Wallhaven API key (optional)", "Wallhaven API 密钥（可选）"),
+            steps: vec![
+                text(
+                    "Safe and Sketchy Wallhaven results work immediately without an API key.",
+                    "无需 API 密钥即可直接浏览和搜索 Wallhaven 的常规与轻度分级壁纸。",
+                ),
+                text(
+                    "Optional: sign in to Wallhaven and copy your personal API key from Account settings to unlock NSFW filters or private collections. Local keys stay on this device and are never uploaded to Still servers.",
+                    "可选：如需访问 NSFW 筛选或私人收藏，请登录 Wallhaven 账号设置页复制你的个人 API Key；密钥仅保存在本地设备，绝不会上传到 Still 服务器。",
+                ),
+            ],
+            links: vec![
+                SourceSetupLink {
+                    label: text("Get Wallhaven API Key", "获取 Wallhaven API Key"),
+                    url: Url::parse("https://wallhaven.cc/settings/account").unwrap(),
+                },
+                SourceSetupLink {
+                    label: text("Wallhaven API documentation", "Wallhaven API 文档"),
+                    url: Url::parse("https://wallhaven.cc/help/api").unwrap(),
+                },
+                SourceSetupLink {
+                    label: text("Still credentials guide", "Still 凭据获取指南"),
+                    url: Url::parse("https://still.numolen.com/docs/guides/source-credentials/#wallhaven").unwrap(),
+                },
+            ],
+            credential_groups: Vec::new(),
+        })
+    }
+
     fn manifest(&self) -> PluginManifest {
         let mut manifest = PluginManifest::new(
             "org.wallpaper.source.wallhaven",
@@ -27,7 +62,8 @@ impl SourcePlugin for WallhavenPlugin {
             "Search Wallhaven with explicit category, purity and resolution filters",
             ["wallhaven.cc", "w.wallhaven.cc", "th.wallhaven.cc"],
         );
-        manifest.documentation_url = Url::parse("https://wallhaven.cc/help/api").ok();
+        manifest.documentation_url =
+            Url::parse("https://still.numolen.com/docs/guides/source-credentials/#wallhaven").ok();
         manifest.network = NetworkPolicy {
             requests_per_minute: 45,
             max_concurrent_requests: 4,
@@ -694,5 +730,22 @@ mod tests {
             ),
             Err(PluginError::HttpStatus(429))
         ));
+    }
+
+    #[test]
+    fn setup_guide_links_to_wallhaven_api_key_and_docs() {
+        let guide = WallhavenPlugin
+            .setup_guide()
+            .expect("Wallhaven setup guide expected");
+        assert!(
+            guide
+                .links
+                .iter()
+                .any(|link| link.url.as_str() == "https://wallhaven.cc/settings/account")
+        );
+        assert!(guide.links.iter().any(|link| {
+            link.url.as_str()
+                == "https://still.numolen.com/docs/guides/source-credentials/#wallhaven"
+        }));
     }
 }

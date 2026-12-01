@@ -24,6 +24,7 @@ class SyncServerInfo {
     required this.billingEnabled,
     required this.syncEntities,
     this.oidc,
+    this.socialProviders = const [],
     this.maxBlobBytes,
     this.maxUserBlobQuotaBytes,
     this.blobRelayMode,
@@ -45,6 +46,14 @@ class SyncServerInfo {
             requiredSyncMap(oidcRaw, fieldName: 'oidc'),
           )
         : null;
+    final rawSocial = json['socialProviders'];
+    final socialProviders = rawSocial is List
+        ? rawSocial
+              .whereType<String>()
+              .map((v) => v.trim().toLowerCase())
+              .where((v) => v.isNotEmpty)
+              .toList()
+        : const <String>[];
     final limits = json['limits'] is Map
         ? requiredSyncMap(json['limits'], fieldName: 'limits')
         : null;
@@ -58,6 +67,7 @@ class SyncServerInfo {
       billingEnabled: json['billingEnabled'] == true,
       syncEntities: List.unmodifiable(syncEntities),
       oidc: oidc,
+      socialProviders: List.unmodifiable(socialProviders),
       maxBlobBytes: limits?['maxBlobBytes'] is num
           ? (limits!['maxBlobBytes']! as num).toInt()
           : null,
@@ -80,6 +90,7 @@ class SyncServerInfo {
   final bool billingEnabled;
   final List<String> syncEntities;
   final SyncServerOidcInfo? oidc;
+  final List<String> socialProviders;
   final int? maxBlobBytes;
   final int? maxUserBlobQuotaBytes;
   final String? blobRelayMode;
@@ -261,6 +272,13 @@ class SyncServiceConfiguration {
   final String issuer;
   final String clientId;
   final bool allowInsecurePrivateNetwork;
+
+  bool get isOfficialCloud {
+    final uri = Uri.tryParse(cloudBaseUrl.trim());
+    return uri != null &&
+        uri.host.toLowerCase() == 'still.numolen.com' &&
+        authMode == SyncAuthMode.oidc;
+  }
 }
 
 abstract interface class SyncService {
@@ -277,6 +295,17 @@ abstract interface class SyncService {
   Future<SyncAccountSession> signIn();
 
   Future<void> signOut();
+}
+
+abstract interface class OidcSignInWithOptionsSyncService implements SyncService {
+  Future<SyncAccountSession> signInWithOptions({
+    bool register = false,
+    String? idpHint,
+  });
+}
+
+abstract interface class ServerInfoRefreshableSyncService implements SyncService {
+  Future<SyncServerInfo?> refreshConfiguredServerInfo();
 }
 
 /// The authenticated incremental sync transport used by the local-first
