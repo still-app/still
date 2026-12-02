@@ -6,71 +6,120 @@
   </picture>
 </p>
 
+<h3 align="center">最后一个你需要的桌面壁纸软件。</h3>
+
 <p align="center">
-  <strong>最后一个你需要的壁纸软件 — 多源聚合、Wasm 沙箱扩展、原生极速运行、极低系统占用。</strong>
+  <a href="https://still.numolen.com/zh/download/">下载</a>
+  ·
+  <a href="https://still.numolen.com/zh/">官网</a>
+  ·
+  <a href="https://still.numolen.com/docs/">文档</a>
+  ·
+  <a href="https://still.numolen.com/docs/reference/translations/">协助翻译</a>
+  ·
+  <a href="README.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://still.numolen.com/zh">官网</a>
-  ·
-  <a href="https://still.numolen.com/zh/download">下载</a>
-  ·
-  <a href="https://still.numolen.com/docs/zh-cn/">文档</a>
-  ·
-  <a href="https://still.numolen.com/docs/zh-cn/reference/translations/">帮助翻译 Still</a>
-  ·
-  <a href="https://github.com/still-app/still-cloud">Still Cloud</a>
-  ·
-  <a href="CONTRIBUTING.md">参与贡献</a>
+  <a href="LICENSE"><img alt="License: MPL-2.0" src="https://img.shields.io/badge/license-MPL--2.0-1E2226?style=flat-square&labelColor=ECE7DC" /></a>
+  <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-785C31?style=flat-square&labelColor=ECE7DC" />
+  <a href="https://still.numolen.com/docs/reference/translations/"><img alt="Languages: 12" src="https://img.shields.io/badge/languages-12-1E2226?style=flat-square&labelColor=ECE7DC" /></a>
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> | 简体中文
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-desktop-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-desktop-light.png" />
+    <img alt="Still 桌面图库与悬浮详情栏" src="assets/readme/hero-desktop-light.png" width="100%" />
+  </picture>
 </p>
-
-<p align="center">
-  <a href="https://still.numolen.com/zh/experience">
-    <img src="assets/screenshots/library.webp" alt="Still 桌面画廊" width="100%" />
-  </a>
-</p>
-
----
 
 ## 简介
 
-Still 致力于成为最后一个你需要的壁纸软件——在统一画廊中聚合全球在线壁纸源与本地收藏，由 Flutter 界面、Rust 核心引擎、原生多屏驱动以及无 WASI 的 WebAssembly 插件沙箱强力驱动。
+Still 是面向 Windows、macOS 与 Linux 的跨平台壁纸引擎，核心由 Rust 编写，桌面界面采用 Flutter。它将多来源图库与本地图片文件夹聚合进同一个快速、低占用的图库，通过 WebAssembly 沙箱隔离扩展插件，并直接调用各系统原生显示驱动完成壁纸设置。
 
-兼顾原生极速响应与极低内存及磁盘占用，开箱即用 Bing、NASA APOD、Unsplash 等精选源，并可通过 Wasm 插件自由扩展数据源与画质增强；所有数据保存在便携目录（`StillData/`）或标准 XDG 路径中，无需强制账号、支持精确撤销恢复。
+内置来源开箱即用；若在设置中填写你自己的 Unsplash 或 Reddit 等个人凭据，凭据仅保存在本机设备中，不会上传至任何同步服务器。
 
 ## 核心特性
 
-- **多源混排聚合**：在统一画廊中自然混排 Bing 每日一图、NASA APOD、Unsplash、Wallhaven、Reddit、Google Earth View、ArtStation、Media RSS 与本地文件夹。
-- **Wasm 沙箱自由扩展**：内置 17 个独立 `wasm32-unknown-unknown` 插件，覆盖来源、多模式图像适配、画质增强超分、故事翻译、来源权重、桌面小组件与跨设备壁纸同步，安全可扩展。
-- **极速与低资源占用**：轻量 Rust + SQLite 核心、增量加载、可控缓存上限以及精确的壁纸状态撤销恢复。
-- **全平台原生多屏驱动与精确撤销**：
-  - **Windows 10/11**：原生 `IDesktopWallpaper` COM 逐屏驱动、锁屏设置与 PerMonitorV2 DPI 适配。
-  - **macOS 12+**：原生 AppKit `NSWorkspace` 驱动，支持 CoreGraphics 显示器 UUID 绑定与缩放/填充色精确还原。
-  - **Linux（Wayland & X11）**：原生驱动覆盖 Hyprland、Niri、Sway、COSMIC、Wayfire、GNOME、KDE Plasma 5/6、Xfce、Cinnamon、MATE、Budgie、LXQt/LXDE 及自定义工具（`awww`/`swww`、`swaybg`、`feh`、`xwallpaper`、`nitrogen` 等）。
-- **Wasm 沙箱插件生态**：内置 17 个独立 `wasm32-unknown-unknown` 插件，涵盖 Bing 每日一图、NASA APOD、Google Earth View、Unsplash、Wallhaven、Reddit、ArtStation、Media RSS、本地文件夹、多模式图像适配、画质增强超分、故事翻译、来源权重、桌面小组件与跨设备壁纸同步。
-- **逐屏画面适配与硬件加速超分**：提供 5 种适配模式（默认智能虚化背景，避免低清图片在 4K/5K 屏上糊边），并支持开箱即用的多核 SIMD CPU、Vulkan/DirectML 显卡及 Apple Silicon Metal/CoreML 超分辨率。
-- **加密局域网直连与可选云同步**：局域网内通过 mDNS 发现、6 位配对码与 TLS 1.3 直连同步；也可接入自托管的 [Still Cloud](https://github.com/still-app/still-cloud)（`AGPL-3.0-only`）。
-- **内置 12 种界面语言（含官网）**：完整覆盖中、英、日、韩、德、法、西、葡、意、俄与阿拉伯语（含 RTL 排版）。欢迎通过[翻译指南](https://still.numolen.com/docs/zh-cn/reference/translations/)贡献或完善译文。
+- **多来源混排与逐行轮播**：将 Bing、NASA APOD、Unsplash、Wallhaven、Reddit、Google Earth View、ArtStation、MediaRSS 与本地文件夹按权重混排入同一图库，按行顺序播放并过滤重复项。
+- **零 WASI 的 WebAssembly 插件沙箱**：17 个内置来源、适配裁剪、超分辨率、故事翻译与桌面小组件插件全部编译为 `wasm32-unknown-unknown`，无 WASI 导入并受能力清单约束，支持通过 [still-plugins](https://github.com/zjhv4/still-plugins) 更新。
+- **分屏适配与精确撤销**：直接调用 Windows `IDesktopWallpaper` COM 与锁屏接口、macOS `NSWorkspace` 与显示器 UUID，以及 Linux Wayland / KDE / GNOME / X11 原生后端，保留基于文件快照的一键回退。
+- **硬件超分与定时规则**：集成 Real-CUGAN / Real-ESRGAN 超分辨率放大，支持固定间隔、每日定时、开机、唤醒与外接显示器热插拔触发规则，并提供可关闭的后台更新检查。
+- **局域网与可选云同步**：支持基于 mDNS 与 TLS 1.3 六位配对码的局域网设备直连同步，也支持连接自托管或托管 [Still Cloud](https://github.com/still-app/still-cloud#readme) 同步收藏与规则。
+- **轻量与便携部署**：Rust 核心配合 SQLite 索引，支持绿色便携目录 `StillData/`（或 Linux XDG 目录）及 `age` 加密备份导出。
 
-## 生态仓库
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/showcase-workspace-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/showcase-workspace-light.png" />
+    <img alt="分屏定向应用、原生显示驱动与轮播自动化" src="assets/readme/showcase-workspace-light.png" width="100%" />
+  </picture>
+</p>
 
-| 仓库 | 说明 | 协议 |
-| --- | --- | --- |
-| [**`still-app/still`**](https://github.com/still-app/still) | 桌面客户端、Rust 核心、CLI、原生平台驱动、Wasm SDK 与内置插件 | MPL-2.0 |
-| [**`still-app/still-cloud`**](https://github.com/still-app/still-cloud) | 可自托管的 Rust + PostgreSQL 同步服务端 | AGPL-3.0-only |
-| [**`still-plugins`**](https://github.com/zjhv4/still-plugins) | 官方 HTTPS 插件更新频道（`catalog.json` + SHA-256 校验） | MPL-2.0 |
+## 下载安装
+
+前往 [still.numolen.com/zh/download/](https://still.numolen.com/zh/download/) 或 [GitHub Releases](https://github.com/still-app/still/releases) 获取 Windows、macOS 与 Linux 安装包或便携压缩包。内置自动检测更新功能，可在设置中随时关闭。
+
+## 架构概览
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme/architecture-light.png" />
+    <img alt="Still 工作区系统架构" src="assets/readme/architecture-light.png" width="100%" />
+  </picture>
+</p>
+
+| 路径 | 职责 |
+| --- | --- |
+| `apps/wallpaper-flutter` | Windows / macOS / Linux 桌面客户端（[目录说明](apps/wallpaper-flutter/README.md)） |
+| `apps/wallpaper-cli` | 无界面命令行工具，用于图库索引、显示器切换与规则测试 |
+| `crates/` | Rust 核心工作区（`wallpaper-core`、`wallpaper-storage`、`wallpaper-platform`、`wallpaper-source-host`、`wallpaper-plugin-registry`、`wallpaper-plugin-sdk`、`wallpaper-flutter-bridge`） |
+| `plugins/` | 17 个内置 WebAssembly 插件源码与模板 |
+| `platform-drivers/` | 各平台原生壁纸驱动辅助程序与集成测试 |
+
+更多技术文档：[系统架构](docs/ARCHITECTURE.md) · [桌面行为规范](docs/DESKTOP.md) · [平台驱动协议](docs/PLATFORM_DRIVERS.md) · [插件开发指南](docs/PLUGIN_DEVELOPMENT.md) · [同步协议](docs/SYNC.md)。
 
 ## 从源码构建
 
-完整构建步骤、架构文档与开发规范请查阅英文主文档 [README.md](README.md#building-from-source) 及 [docs/](docs/ARCHITECTURE.md)。
+需要安装 Rust（stable 工具链与 `wasm32-unknown-unknown` 目标）、Python 3.11+ 与 Flutter（CI 固定版本为 `3.50.1`，配合 `scripts/prepare_flutter_sdk.py`）。
 
-## 许可与社区
+```bash
+# 1. 运行契约检查与 Rust 工作区测试 / Clippy / 格式检查
+python scripts/check.py contracts
+python scripts/check.py rust
 
-- **贡献指南**：[CONTRIBUTING.md](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md)
-- **安全反馈**：[SECURITY.md](SECURITY.md)
-- **商标规范**：[TRADEMARKS.md](TRADEMARKS.md)
-- **开源协议**：桌面端、SDK、平台驱动与内置插件采用 [MPL-2.0](LICENSE)。
+# 2. 构建 Rust FFI 动态库、内置 Wasm 插件与原生驱动
+cargo build --locked -p wallpaper-flutter-bridge
+python scripts/package_plugins.py
+python scripts/package_drivers.py
+
+# 3. 生成多语言代码并启动桌面端
+cd apps/wallpaper-flutter
+flutter pub get
+flutter gen-l10n
+flutter run
+```
+
+运行命令行工具：
+
+```bash
+cargo run --locked -p wallpaper-cli -- --help
+```
+
+## 语言与贡献翻译
+
+Still 在桌面客户端、CLI 与文档中支持 12 种语言：English、简体中文、繁體中文、日本語、한국어、Français、Deutsch、Español、Italiano、Português、Русский 与 العربية（RTL）。
+
+界面词条位于 `apps/wallpaper-flutter/lib/l10n/*.arb`。欢迎协助润色现有译文或补充新语言，详情请参阅[翻译贡献指南](https://still.numolen.com/docs/reference/translations/)与 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 参与贡献与安全反馈
+
+- 提交 Pull Request 前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 安全漏洞请按 [SECURITY.md](SECURITY.md) 指引私密报告。
+- 请共同控制依赖与产物体积，避免引入不必要的重型运行时依赖。
+
+## 开源许可与商标
+
+本仓库中的桌面端、命令行工具、Rust 核心、平台驱动及内置插件均基于 [MPL-2.0](LICENSE) 许可证开源。`Still` 名称、图标及字标受 [TRADEMARKS.md](TRADEMARKS.md) 约束。

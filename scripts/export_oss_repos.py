@@ -253,7 +253,7 @@ def export_desktop(out_dir: Path, org: str, *, dry_run: bool) -> int:
                 if not dry_run:
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     dst.write_text(sanitize_public_audit_doc(src.read_text(encoding="utf-8"), org), encoding="utf-8")
-            elif rel_posix in {"README.md", "TRADEMARKS.md", "CONTRIBUTING.md", "SECURITY.md", "docs/OPEN_SOURCE_ARCHITECTURE.md"}:
+            elif rel_posix in {"README.md", "README.zh-CN.md", "TRADEMARKS.md", "CONTRIBUTING.md", "SECURITY.md", "docs/OPEN_SOURCE_ARCHITECTURE.md"}:
                 if not dry_run:
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     dst.write_text(rewrite_public_desktop_links(src.read_text(encoding="utf-8"), org), encoding="utf-8")
@@ -297,7 +297,7 @@ def export_cloud(out_dir: Path, org: str, *, dry_run: bool) -> int:
         raise FileExistsError(f"Refusing to overwrite existing Cloud export: {out_dir}")
     cloud_src = ROOT / "apps/still-cloud"
     files = []
-    for name in ("src", "migrations", "tests"):
+    for name in ("src", "migrations", "tests", "assets"):
         base = cloud_src / name
         if base.exists():
             for source in sorted(base.rglob("*")):
@@ -424,11 +424,17 @@ still.example.com {
 
 **Self-hostable sync server for Still Desktop.**
 
-English | [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) · [License (AGPL-3.0-only)](LICENSE)
 
-Still Cloud is a lightweight Rust and PostgreSQL server that synchronizes wallpaper metadata, favorites, notes, schedules, and bounded wallpaper relays across your devices. It runs standalone in `self_hosted` mode with built-in email/password authentication — no external identity provider or managed account is required.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cloud-architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/cloud-architecture-light.png" />
+    <img alt="Still Cloud sync server architecture" src="assets/cloud-architecture-light.png" width="100%" />
+  </picture>
+</p>
 
-Licensed under **AGPL-3.0-only**; see [LICENSE](LICENSE).
+Still Cloud is a lightweight Rust and PostgreSQL server that synchronizes wallpaper metadata, favorites, notes, schedules, and bounded wallpaper relays across your devices. In `self_hosted` mode it includes built-in email/password authentication with no external identity provider or billing dependency, and personal wallpaper-source API keys always stay on your client devices.
 
 ---
 
@@ -450,13 +456,13 @@ curl --fail http://127.0.0.1:8080/readyz
 curl --fail http://127.0.0.1:8080/v1/server-info
 ```
 
-`/v1/server-info` reports `self_hosted` mode and password authentication. In **Still Desktop**, open **Account & Sync**, enter your server URL, click **Detect**, and create an account or sign in.
+`/v1/server-info` reports `self_hosted` mode and built-in password authentication. In **Still Desktop**, open **Account & Sync**, enter your server URL, click **Detect**, and create an account or sign in.
 
 ## Networking & HTTPS
 
 By default, the container binds only to `127.0.0.1:8080`.
 
-- **Private LAN / Tailscale**: Set `STILL_BIND_HOST` to your private interface (or `0.0.0.0`) and enable private-network HTTP in Still Desktop.
+- **Private LAN / Tailscale**: Set `STILL_BIND_HOST` to your private interface (or `0.0.0.0`) and allow private-network HTTP in Still Desktop.
 - **Public Internet**: Terminate TLS with a reverse proxy. A minimal [Caddyfile](Caddyfile) is included — replace `still.example.com` with your domain and run `caddy run --config Caddyfile`.
 
 ## Configuration
@@ -466,46 +472,57 @@ Edit `.env` and apply changes with `docker compose up -d`:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `POSTGRES_PASSWORD` | *(required)* | Random PostgreSQL password (must match the initialized volume) |
-| `STILL_JWT_SECRET` | *(auto)* | Optional ≥32-byte signing key; auto-generated in `still_blobs/.jwt-secret` if omitted |
+| `STILL_JWT_SECRET` | *(auto)* | Optional >=32-byte signing key; auto-generated in `still_blobs/.jwt-secret` if omitted |
 | `STILL_ALLOW_REGISTRATION` | `true` | Set `false` after creating your accounts |
 | `STILL_REGISTRATION_INVITE_CODE` | *(empty)* | Optional invite code required for new registrations |
 | `STILL_MAX_USER_BLOB_QUOTA_MB` | `4096` | Wallpaper relay storage quota per user (MiB) |
 | `STILL_BIND_HOST` / `STILL_PORT` | `127.0.0.1` / `8080` | Published interface and port |
 
+## API Endpoints
+
+| Scope | Endpoints |
+| --- | --- |
+| Discovery & probes | `GET /healthz`, `GET /readyz`, `GET /v1/server-info` |
+| Built-in auth | `POST /v1/auth/register`, `POST /v1/auth/login`, `POST /v1/auth/refresh`, `POST /v1/auth/logout` |
+| Devices | `GET /v1/devices`, `PUT /v1/devices/:id`, `DELETE /v1/devices/:id` |
+| Sync & relay | `POST /v1/sync/push`, `GET /v1/sync/pull`, `/v1/wallpaper-sync/*` |
+| Account | `GET /v1/account`, `GET /v1/entitlement`, `GET /v1/account/export`, `DELETE /v1/account` |
+
 ## Backups & Upgrades
 
 Data persists in the `still_postgres` and `still_blobs` Docker named volumes.
 
-- Before upgrading, stop API writes and back up both volumes (including `still_blobs/.jwt-secret`).
+- Before upgrading, stop API writes and back up both volumes (`docker compose exec -T db pg_dump -U still -Fc still > still-backup.dump`, plus `still_blobs/.jwt-secret`).
 - Never run `docker compose down -v` during upgrades — that deletes persistent volumes.
 - Update source files and run `docker compose up -d --build`. Database migrations run automatically on startup.
 
 ## Building from Source
 
-Requires **Rust 1.97+** and **PostgreSQL 16**.
+Requires **Rust 1.88+** (Docker build uses `1.97`) and **PostgreSQL 16**.
 
 ```sh
 export STILL_CLOUD_MODE=self_hosted
+export DATABASE_URL=postgres://still:password@127.0.0.1:5432/still
 export STILL_CLOUD_BLOB_DIR=./blobs
 cargo test --locked
 cargo run --locked --release
 ```
-
-### Local Auth Endpoints
-
-- `POST /v1/auth/register` — register with `email`, `password` (and optional `inviteCode`)
-- `POST /v1/auth/login` — sign in with `email` and `password`
-- `POST /v1/auth/refresh` / `POST /v1/auth/logout` — rotate or revoke `refreshToken`
 """,
         "README.zh-CN.md": """# Still Cloud
 
 **面向 Still 桌面端的独立自托管同步服务端。**
 
-[English](README.md) | 简体中文
+[English](README.md) · 简体中文 · [开源许可（AGPL-3.0-only）](LICENSE)
 
-Still Cloud 是基于 Rust 与 PostgreSQL 的轻量级同步服务端，用于在多台设备之间同步壁纸元数据、收藏、备注、自动轮换规则与壁纸中转。默认以 `self_hosted` 模式运行并内置邮箱/密码认证，无需外部认证中心或托管账户。
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cloud-architecture-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/cloud-architecture-light.png" />
+    <img alt="Still Cloud 同步服务端架构" src="assets/cloud-architecture-light.png" width="100%" />
+  </picture>
+</p>
 
-采用 **AGPL-3.0-only** 协议开源，详见 [LICENSE](LICENSE)。
+Still Cloud 是基于 Rust 与 PostgreSQL 的轻量级同步服务端，用于在多台设备之间同步壁纸元数据、收藏、备注、轮播规则与限时壁纸中转。`self_hosted` 模式下内置邮箱/密码认证，无需外部认证中心或订阅系统；用户在桌面端填写的图源个人凭据始终保存在本机，不会上传至服务端。
 
 ---
 
@@ -513,7 +530,7 @@ Still Cloud 是基于 Rust 与 PostgreSQL 的轻量级同步服务端，用于�
 
 ```sh
 cp .env.example .env
-# 生成高强度随机密码：openssl rand -hex 32
+# 生成高强度随机数据库密码：openssl rand -hex 32
 # 将密码写入 .env 中的 POSTGRES_PASSWORD
 chmod 600 .env
 docker compose up -d --build
@@ -526,12 +543,13 @@ curl --fail http://127.0.0.1:8080/readyz
 curl --fail http://127.0.0.1:8080/v1/server-info
 ```
 
-在 Still 桌面端进入 **账户与同步**，填写服务器地址并点击 **检测**，随后注册或登录即可。
+在 **Still 桌面端** 打开 **账户与同步**，填写你的服务器地址并点击 **检测**，随后注册或登录即可。
 
-## 公网与备份说明
+## 网络、配置与备份
 
-- 默认仅监听 `127.0.0.1:8080`；局域网访问请调整 `STILL_BIND_HOST`，公网访问请配合 [Caddyfile](Caddyfile) 启用 HTTPS。
-- 数据与图片中转分别持久化在 `still_postgres` 与 `still_blobs` 卷中；升级前请先停止写入并备份两卷（含 `.jwt-secret`），切勿执行 `docker compose down -v`。
+- 默认仅监听 `127.0.0.1:8080`；局域网/内网穿透访问请调整 `STILL_BIND_HOST`，公网部署请配合反向代理或内置 [Caddyfile](Caddyfile) 启用 HTTPS。
+- 可通过 `.env` 调整 `STILL_ALLOW_REGISTRATION`、`STILL_REGISTRATION_INVITE_CODE`、`STILL_MAX_USER_BLOB_QUOTA_MB`（默认 `4096` MiB）等参数。
+- 持久化数据存放在 `still_postgres` 与 `still_blobs` 两个命名卷中；升级前请使用 `pg_dump` 备份数据库并保留 `.jwt-secret`，切勿执行 `docker compose down -v`。
 """,
     }
     if dry_run:
@@ -590,12 +608,17 @@ def export_ops(out_dir: Path, org: str, *, dry_run: bool) -> int:
             encoding="utf-8",
         )
         (out_dir / "README.md").write_text(
-            f"# {org}/still-ops (PRIVATE)\n\n"
-            "Private operational repository for official Still hosted services:\n"
-            "- `website/`: Astro SSR official website & web account portal\n"
-            "- `deploy/still-production/`: Production Docker Compose, Caddy, GPG backup & Paddle activation\n"
-            "- `docs/LAUNCH_KIT.md`, `docs/AUDIT.md` & `docs/verification/`: Launch materials & internal verification records\n\n"
-            "**Keep this repository PRIVATE. Never commit raw secret files (`secrets/`, `paddle/`, `.env`).**\n",
+            f"# {org}/still-ops\n\n"
+            "> Private operational repository for Still hosted web and release operations.\n\n"
+            "## Repository Layout\n\n"
+            "| Path | Purpose |\n"
+            "| --- | --- |\n"
+            "| `website/` | Official Astro SSR website, localized product pages, docs entrypoints, and account portal |\n"
+            "| `deploy/still-production/` | Hosted deployment manifests, backups, identity/CMS configuration, and release tooling |\n"
+            "| `docs/LAUNCH_KIT.md`, `docs/AUDIT.md`, `docs/verification/` | Internal audit logs and verification records |\n\n"
+            "## Secret Hygiene\n\n"
+            "- Keep this repository **PRIVATE**.\n"
+            "- Never commit unencrypted secret files, host keys, `.env` overrides, `deploy/still-production/secrets/`, or `deploy/still-production/releases/` archives.\n",
             encoding="utf-8",
         )
     count += 2
@@ -606,11 +629,18 @@ def export_org_profile(out_dir: Path, org: str, *, dry_run: bool) -> int:
     src = ROOT / ".github/org-profile/README.md"
     if not src.is_file():
         return 0
+    count = 1
     if not dry_run:
         dst = out_dir / "profile/README.md"
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(rewrite_org_refs(src.read_text(encoding="utf-8"), org), encoding="utf-8")
-    return 1
+    assets_dir = ROOT / ".github/org-profile/assets"
+    if assets_dir.is_dir():
+        for asset in sorted(assets_dir.iterdir()):
+            if asset.is_file() and asset.suffix.lower() in {".png", ".svg", ".webp"}:
+                copy_file(asset, out_dir / "profile/assets" / asset.name, dry_run=dry_run)
+                count += 1
+    return count
 
 
 def main() -> None:
