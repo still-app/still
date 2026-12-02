@@ -9,7 +9,7 @@ Still minimizes its trust surface by isolating plugins in a zero-WASI WebAssembl
 Instead, use one of the following private channels:
 
 1. **GitHub Private Vulnerability Reporting** (preferred): Open a draft advisory in the **Security → Advisories** tab of [`still-app/still`](https://github.com/still-app/still/security/advisories) or [`still-app/still-cloud`](https://github.com/still-app/still-cloud/security/advisories).
-2. **Email**: Send details to `still@numolen.com`.
+2. **Email**: Send details to `still_support@numolen.com`.
 
 Please include:
 - Affected component and version (e.g., Still Desktop 0.1.0, Linux driver, Still Cloud, or specific plugin ID).

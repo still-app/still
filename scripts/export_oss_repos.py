@@ -812,7 +812,7 @@ def export_org_profile(out_dir: Path, org: str, *, dry_run: bool) -> int:
         f"- **Questions & Ideas**: [GitHub Discussions](https://github.com/{org}/still/discussions)\n"
         f"- **Desktop Bug Reports**: [{org}/still Issues](https://github.com/{org}/still/issues)\n"
         f"- **Self-Hosted Cloud Issues**: [{org}/still-cloud Issues](https://github.com/{org}/still-cloud/issues)\n"
-        f"- **Security Vulnerabilities**: Report privately via GitHub Advisories or `still@numolen.com` (see [SECURITY.md](SECURITY.md))\n"
+        f"- **Security Vulnerabilities**: Report privately via GitHub Advisories or `still_support@numolen.com` (see [SECURITY.md](SECURITY.md))\n"
     )
     if not dry_run:
         out_dir.mkdir(parents=True, exist_ok=True)

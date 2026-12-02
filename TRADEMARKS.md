@@ -30,4 +30,4 @@ If you distribute a **modified build**, a **fork**, a **repackaged app store lis
 
 ## Questions
 
-For trademark permissions, official distribution partnerships, or commercial licensing inquiries, contact `still@numolen.com`.
+For trademark permissions, official distribution partnerships, or commercial licensing inquiries, contact `still_support@numolen.com`.
