@@ -9,7 +9,7 @@ source_homepage = "https://www.artstation.com/"
 terms = "https://www.artstation.com/tos"
 update_channel = "catalog"
 module = "plugin.wasm"
-module_sha256 = "89325cc92b832b650d373babdfcff84b612e00ce18f547f7a3b39a14668ab3de"
+module_sha256 = "04a92dfe108bc107c259d4a041e307df8cead26700194cf00b6b7220f5a1e7ec"
 logo = "logo.png"
 logo_sha256 = "1e96dfeb3ba634258ef25db77845265ca80d6e3d4b6155a86844f707ee84235b"
 

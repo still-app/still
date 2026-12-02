@@ -108,9 +108,52 @@ def write_catalog(output_root: Path) -> Path:
     path = output_root / "catalog.json"
     temporary = output_root / ".catalog.json.tmp"
     temporary.write_text(json.dumps({"schema_version": 1, "plugins": entries},
-                                   ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                                   ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     temporary.replace(path)
     return path
+
+
+def _find_wasm_opt() -> Path | None:
+    which = shutil.which("wasm-opt")
+    if which:
+        return Path(which)
+    binaryen_root = ROOT / ".tools" / "binaryen"
+    for candidate in (
+        binaryen_root / "bin" / "wasm-opt.exe",
+        binaryen_root / "bin" / "wasm-opt",
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _optimize_wasm(source: Path, destination: Path) -> bytes:
+    raw = source.read_bytes()
+    tool = _find_wasm_opt() if raw.startswith(b"\x00asm") else None
+    if tool is None:
+        destination.write_bytes(raw)
+        return raw
+    subprocess.run(
+        [
+            str(tool),
+            "-Oz",
+            "--strip-debug",
+            "--strip-producers",
+            "--enable-bulk-memory",
+            "--enable-sign-ext",
+            "--enable-mutable-globals",
+            "--enable-nontrapping-float-to-int",
+            str(source),
+            "-o",
+            str(destination),
+        ],
+        check=True,
+    )
+    optimized = destination.read_bytes()
+    if len(optimized) >= len(raw):
+        destination.write_bytes(raw)
+        return raw
+    return optimized
 
 
 def package_plugin(
@@ -137,7 +180,8 @@ def package_plugin(
             [
                 "cargo",
                 "build",
-                "--release",
+                "--profile",
+                "wasm-release",
                 "--target",
                 TARGET,
                 "-p",
@@ -147,17 +191,13 @@ def package_plugin(
             check=True,
             env=cargo_env,
         )
-    artifact = (
-        ROOT
-        / "target"
-        / TARGET
-        / "release"
-        / f"{crate_name.replace('-', '_')}.wasm"
-    )
+    wasm_name = f"{crate_name.replace('-', '_')}.wasm"
+    artifact = ROOT / "target" / TARGET / "wasm-release" / wasm_name
+    if not build and not artifact.is_file():
+        artifact = ROOT / "target" / TARGET / "release" / wasm_name
     if not artifact.is_file():
         raise SystemExit(f"missing Wasm artifact: {artifact}")
 
-    module_checksum = hashlib.sha256(artifact.read_bytes()).hexdigest()
     logo_relative = Path(manifest["logo"])
     if logo_relative.is_absolute() or ".." in logo_relative.parts:
         raise SystemExit(f"{directory.name}: logo must stay inside its package")
@@ -176,18 +216,21 @@ def package_plugin(
     )
     if module_index is None:
         raise SystemExit(f"{directory.name}: plugin.toml does not declare module")
-    lines.insert(module_index + 1, f'module_sha256 = "{module_checksum}"')
     logo_index = next(
         (index for index, line in enumerate(lines) if line.startswith("logo =")), None
     )
     if logo_index is None:
         raise SystemExit(f"{directory.name}: plugin.toml does not declare logo")
-    lines.insert(logo_index + 1, f'logo_sha256 = "{logo_checksum}"')
     output_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".package-", dir=output_root) as temporary:
         staging = Path(temporary) / "package"
         staging.mkdir()
-        shutil.copyfile(artifact, staging / "plugin.wasm")
+        wasm_bytes = _optimize_wasm(artifact, staging / "plugin.wasm")
+        module_checksum = hashlib.sha256(wasm_bytes).hexdigest()
+        # Insert checksums after optimization so module_sha256 matches the final binary.
+        lines.insert(module_index + 1, f'module_sha256 = "{module_checksum}"')
+        adjusted_logo_index = logo_index + (1 if logo_index > module_index else 0)
+        lines.insert(adjusted_logo_index + 1, f'logo_sha256 = "{logo_checksum}"')
         logo = staging / logo_relative
         logo.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(logo_source, logo)

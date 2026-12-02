@@ -7,15 +7,17 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use reqwest::{Client, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use ureq::Agent;
 use url::Url;
 use wallpaper_core::{
     PortablePaths,
     private_storage::{ensure_private_directory, protect_private_file},
 };
 use wallpaper_plugin_sdk::{WidgetTextEntry, WidgetTextInputDefinition};
+
+use crate::http_client::{self, HttpError, Method};
 
 use super::{
     decode::decode,
@@ -175,7 +177,7 @@ pub fn load(
             error: None,
         });
     }
-    let downloaded = shared_runtime()?.block_on(download(url, format, definition));
+    let downloaded = download(url, format, definition);
     match downloaded {
         Ok(entries) => {
             let error = write_cache(&directory, &path, fingerprint, &entries, now)
@@ -199,34 +201,17 @@ pub fn load(
     }
 }
 
-fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
-    static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-                .map_err(|e| e.to_string())
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-fn shared_client() -> Result<&'static Client, String> {
-    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            Client::builder()
-                .redirect(Policy::none())
-                .connect_timeout(Duration::from_secs(4))
-                .timeout(Duration::from_secs(8))
-                .user_agent("Still/0.1 widget-text")
-                .build()
-                .map_err(|e| e.to_string())
-        })
-        .as_ref()
-        .map_err(Clone::clone)
+fn shared_agent() -> &'static Agent {
+    static AGENT: OnceLock<Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        http_client::build_agent(
+            Duration::from_secs(4),
+            Duration::from_secs(8),
+            true,
+            None,
+            None,
+        )
+    })
 }
 
 fn is_non_public_host(url: &Url) -> bool {
@@ -264,25 +249,39 @@ fn is_non_public_host(url: &Url) -> bool {
     false
 }
 
-async fn download(
+fn download(
     url: &str,
     format: &str,
     definition: &WidgetTextInputDefinition,
 ) -> Result<Vec<WidgetTextEntry>, String> {
-    let client = shared_client()?;
+    let agent = shared_agent();
     let mut target = validate_url(url)?;
     let initial_was_public = !is_non_public_host(&target);
+    let max_bytes = definition.max_bytes as usize;
     for _ in 0..4 {
-        let mut response = client
-            .get(target.clone())
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        if response.status().is_redirection() {
-            let location = response
-                .headers()
-                .get(reqwest::header::LOCATION)
-                .and_then(|v| v.to_str().ok())
+        let (meta, bytes) = http_client::send_and_read(
+            agent,
+            Method::Get,
+            &target,
+            "Still/0.1 widget-text",
+            &[],
+            None,
+            None,
+            max_bytes,
+            None,
+            |_, _| Ok(()),
+        )
+        .map_err(|err| match err {
+            HttpError::Cancelled => "Text source request cancelled".into(),
+            HttpError::Transport(msg) if msg.contains("size limit") => {
+                "Text source exceeds its size limit".into()
+            }
+            HttpError::Transport(msg) => msg,
+        })?;
+        if (300..400).contains(&meta.status) {
+            let location = meta
+                .location
+                .as_deref()
                 .ok_or("Text source redirect has no location")?;
             let next = target.join(location).map_err(|e| e.to_string())?;
             if target.scheme() == "https" && next.scheme() != "https" {
@@ -294,19 +293,8 @@ async fn download(
             target = validate_url(next.as_str())?;
             continue;
         }
-        response.error_for_status_ref().map_err(|e| e.to_string())?;
-        if response
-            .content_length()
-            .is_some_and(|n| n > u64::from(definition.max_bytes))
-        {
-            return Err("Text source exceeds its size limit".into());
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-            if bytes.len().saturating_add(chunk.len()) > definition.max_bytes as usize {
-                return Err("Text source exceeds its size limit".into());
-            }
-            bytes.extend_from_slice(&chunk);
+        if !(200..300).contains(&meta.status) {
+            return Err(format!("HTTP status error ({}) for url ({})", meta.status, target));
         }
         let entries = decode(
             &bytes,
@@ -317,7 +305,7 @@ async fn download(
         validate_entries(
             &entries,
             usize::from(definition.max_entries),
-            definition.max_bytes as usize,
+            max_bytes,
         )?;
         return Ok(entries);
     }

@@ -8,7 +8,7 @@ status = "experimental"
 source_homepage = "https://www.microsoft.com/bing/bing-wallpaper"
 update_channel = "catalog"
 module = "plugin.wasm"
-module_sha256 = "f54d097d8cfdd4602beb526d404d9bf680ccf5a785248a01691fddd5c82319d7"
+module_sha256 = "fd176a9e20490e9ea2cf9e5c25a685587b794b8a009f3677e86b0e403eac0c17"
 logo = "logo.png"
 logo_sha256 = "a86ad79f29297270f8024050cfa14314989492b661be1e3b5b56904dcc94c070"
 

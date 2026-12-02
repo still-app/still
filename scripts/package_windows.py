@@ -97,6 +97,7 @@ def build_inno_installer(
                 for p in (
                     Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
                     Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
+                    Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 6" / "ISCC.exe",
                 )
                 if p.is_file()
             ),
@@ -211,7 +212,7 @@ def main() -> None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         temporary = args.output.with_suffix(".zip.tmp")
         try:
-            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
                 for path in sorted(staging.rglob("*")):
                     if path.is_symlink():
                         raise SystemExit(f"Refusing linked package file: {path}")

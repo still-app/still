@@ -1,11 +1,12 @@
 use super::{Configuration, Job, decode, png, resample};
+use crate::http_client::{self, HttpError, Method};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{DynamicImage, GenericImageView, ImageBuffer, Luma, Rgba, imageops};
-use reqwest::{Client, Method, redirect::Policy};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
+    net::ToSocketAddrs,
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
@@ -34,37 +35,6 @@ pub fn invalidate_probe_cache(id: &str) {
     if let Ok(mut guard) = probe_cache().lock() {
         guard.retain(|k, _| k.id != id);
     }
-}
-
-fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
-    static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .thread_name("still-enhance-http")
-                .build()
-                .map_err(|e| e.to_string())
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-fn shared_client() -> Result<&'static Client, String> {
-    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            Client::builder()
-                .redirect(Policy::none())
-                .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(1200))
-                .user_agent("Still/0.1 image-enhancement")
-                .build()
-                .map_err(|_| "Cannot initialize image API client".into())
-        })
-        .as_ref()
-        .map_err(Clone::clone)
 }
 
 pub fn endpoint(value: &str) -> Result<Url, String> {
@@ -102,8 +72,6 @@ pub fn endpoint(value: &str) -> Result<Url, String> {
 }
 
 /// No redirects for user-selected APIs: tokens and images stay on that origin.
-/// Dropping the future on cancellation closes the request, without interrupting
-/// unrelated work on a shared server's global /interrupt endpoint.
 pub fn request(
     url: Url,
     method: Method,
@@ -113,99 +81,75 @@ pub fn request(
     limit: usize,
     download: bool,
 ) -> Result<Vec<u8>, String> {
-    let runtime = shared_runtime()?;
-    runtime.block_on(async {
-        let operation = async {
-            let mut url = url;
-            // Download redirects are handled explicitly so every HTTPS origin
-            // is DNS-checked and pinned to public addresses before connecting.
-            let mut redirects = 0;
-            loop {
-                job.check()?;
-                let pinned_client;
-                let client = if download {
-                    let addresses = public_download_addresses(&url).await?;
-                    pinned_client = Client::builder()
-                        .redirect(Policy::none())
-                        .connect_timeout(Duration::from_secs(15))
-                        .timeout(Duration::from_secs(1200))
-                        .user_agent("Still/0.1 image-enhancement")
-                        .no_proxy()
-                        .resolve_to_addrs(
-                            url.host_str().ok_or("Missing download host")?,
-                            &addresses,
-                        )
-                        .build()
-                        .map_err(|_| "Cannot initialize image API client")?;
-                    &pinned_client
-                } else {
-                    shared_client()?
-                };
-                let mut request = client.request(method.clone(), url.clone());
-                if let Some(secret) = secret {
-                    request = request.header("Authorization", secret);
-                }
-                if let Some(body) = &body {
-                    request = request.json(body);
-                }
-                let mut response = request.send().await.map_err(
-                |_| "Image service connection failed (check address, credentials and service logs)",
-            )?;
-                if download && response.status().is_redirection() {
-                    if redirects >= 5 {
-                        return Err("Too many resource redirects".into());
-                    }
-                    let location = response
-                        .headers()
-                        .get(reqwest::header::LOCATION)
-                        .and_then(|v| v.to_str().ok())
-                        .ok_or("Invalid resource redirect")?;
-                    url = url
-                        .join(location)
-                        .map_err(|_| "Invalid resource redirect")?;
-                    redirects += 1;
-                    continue;
-                }
-                if !response.status().is_success() {
-                    return Err(format!(
-                        "Image service returned HTTP {}",
-                        response.status().as_u16()
-                    ));
-                }
-                let total = response.content_length();
-                if total.is_some_and(|v| v > limit as u64) {
-                    return Err("Image service response exceeds the size limit".into());
-                }
-                let mut bytes = Vec::new();
-                while let Some(chunk) = response
-                    .chunk()
-                    .await
-                    .map_err(|_| "Image service response was interrupted")?
-                {
-                    if bytes.len().saturating_add(chunk.len()) > limit {
-                        return Err("Image service response exceeds the size limit".into());
-                    }
-                    bytes.extend_from_slice(&chunk);
-                    if download {
-                        job.progress(
-                            "downloading",
-                            total.map(|size| bytes.len() as f64 / size as f64),
-                        );
-                    }
-                }
-                return Ok(bytes);
-            }
+    let mut url = url;
+    let mut redirects = 0;
+    let payload = body
+        .as_ref()
+        .map(|v| serde_json::to_vec(v).map_err(|e| e.to_string()))
+        .transpose()?;
+    loop {
+        job.check()?;
+        let pinned = if download {
+            let host = url.host_str().ok_or("Missing download host")?.to_owned();
+            let addresses = public_download_addresses(&url)?;
+            Some((host, addresses))
+        } else {
+            None
         };
-        tokio::pin!(operation);
-        loop {
-            tokio::select! {
-                value=&mut operation=>return value,
-                _=tokio::time::sleep(Duration::from_millis(100))=>job.check()?,
-            }
+        let agent = http_client::build_agent(
+            Duration::from_secs(15),
+            Duration::from_secs(1200),
+            !download,
+            pinned.as_ref().map(|(h, a)| (h.as_str(), a.clone())),
+            Some(job.cancelled.clone()),
+        );
+        let mut headers = Vec::new();
+        if let Some(secret) = secret {
+            headers.push(("Authorization", secret));
         }
-    })
+        let (meta, bytes) = http_client::send_and_read(
+            &agent,
+            method,
+            &url,
+            "Still/0.1 image-enhancement",
+            &headers,
+            payload.as_deref(),
+            payload.as_ref().map(|_| "application/json"),
+            limit,
+            Some(&job.cancelled),
+            |received, total| {
+                job.check()?;
+                if download {
+                    job.progress("downloading", total.map(|size| received as f64 / size as f64));
+                }
+                Ok(())
+            },
+        )
+        .map_err(|err| match err {
+            HttpError::Cancelled => "Image enhancement cancelled".to_owned(),
+            HttpError::Transport(_) => {
+                "Image service connection failed (check address, credentials and service logs)"
+                    .to_owned()
+            }
+        })?;
+        if download && (300..400).contains(&meta.status) {
+            if redirects >= 5 {
+                return Err("Too many resource redirects".into());
+            }
+            let location = meta.location.as_deref().ok_or("Invalid resource redirect")?;
+            url = url
+                .join(location)
+                .map_err(|_| "Invalid resource redirect")?;
+            redirects += 1;
+            continue;
+        }
+        if !(200..300).contains(&meta.status) {
+            return Err(format!("Image service returned HTTP {}", meta.status));
+        }
+        return Ok(bytes);
+    }
 }
-async fn public_download_addresses(url: &Url) -> Result<Vec<std::net::SocketAddr>, String> {
+fn public_download_addresses(url: &Url) -> Result<Vec<std::net::SocketAddr>, String> {
     if url.scheme() != "https"
         || !url.username().is_empty()
         || url.password().is_some()
@@ -214,13 +158,11 @@ async fn public_download_addresses(url: &Url) -> Result<Vec<std::net::SocketAddr
         return Err("Runtime downloads require credential-free public HTTPS".into());
     }
     let host = url.host_str().ok_or("Missing resource host")?;
-    let addresses: Vec<_> = tokio::net::lookup_host((
-        host.trim_matches(['[', ']']),
-        url.port_or_known_default().unwrap_or(443),
-    ))
-    .await
-    .map_err(|_| "Cannot resolve runtime resource host")?
-    .collect();
+    let port = url.port_or_known_default().unwrap_or(443);
+    let addresses: Vec<_> = (host.trim_matches(['[', ']']), port)
+        .to_socket_addrs()
+        .map_err(|_| "Cannot resolve runtime resource host")?
+        .collect();
     if addresses.is_empty() || addresses.iter().any(|address| !public_ip(address.ip())) {
         return Err("Runtime resources must resolve only to public network addresses".into());
     }
@@ -261,48 +203,41 @@ pub(super) fn post_raw(
     secret: Option<&str>,
     job: &Job,
 ) -> Result<Vec<u8>, String> {
-    let runtime = shared_runtime()?;
-    runtime.block_on(async {
-        let operation = async {
-            job.check()?;
-            let mut req = shared_client()?
-                .request(Method::POST, url)
-                .header(reqwest::header::CONTENT_TYPE, content_type)
-                .body(body);
-            if let Some(secret) = secret {
-                req = req.header("Authorization", secret);
-            }
-            let mut response = req.send().await.map_err(
-                |_| "Image service connection failed (check address, credentials and service logs)",
-            )?;
-            if !response.status().is_success() {
-                return Err(format!(
-                    "Image service returned HTTP {}",
-                    response.status().as_u16()
-                ));
-            }
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|_| "Image service response was interrupted")?
-            {
-                if bytes.len().saturating_add(chunk.len()) > 140 * 1024 * 1024 {
-                    return Err("Image service response exceeds the size limit".into());
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            Ok(bytes)
-        };
-        tokio::select! {
-            result = operation => result,
-            _ = async {
-                while job.check().is_ok() {
-                    tokio::time::sleep(Duration::from_millis(25)).await;
-                }
-            } => Err("Image enhancement cancelled".into()),
+    job.check()?;
+    let agent = http_client::build_agent(
+        Duration::from_secs(15),
+        Duration::from_secs(1200),
+        true,
+        None,
+        Some(job.cancelled.clone()),
+    );
+    let mut headers = Vec::new();
+    if let Some(secret) = secret {
+        headers.push(("Authorization", secret));
+    }
+    let (meta, bytes) = http_client::send_and_read(
+        &agent,
+        Method::Post,
+        &url,
+        "Still/0.1 image-enhancement",
+        &headers,
+        Some(&body),
+        Some(content_type),
+        140 * 1024 * 1024,
+        Some(&job.cancelled),
+        |_, _| job.check(),
+    )
+    .map_err(|err| match err {
+        HttpError::Cancelled => "Image enhancement cancelled".to_owned(),
+        HttpError::Transport(_) => {
+            "Image service connection failed (check address, credentials and service logs)"
+                .to_owned()
         }
-    })
+    })?;
+    if !(200..300).contains(&meta.status) {
+        return Err(format!("Image service returned HTTP {}", meta.status));
+    }
+    Ok(bytes)
 }
 
 pub(super) fn call_with_secret(
@@ -318,9 +253,9 @@ pub(super) fn call_with_secret(
     let bytes = request(
         url,
         if body.is_some() {
-            Method::POST
+            Method::Post
         } else {
-            Method::GET
+            Method::Get
         },
         body,
         secret,
@@ -752,7 +687,7 @@ mod tests {
         let pending = std::thread::spawn(move || {
             request(
                 Url::parse(&format!("http://{address}")).unwrap(),
-                Method::GET,
+                Method::Get,
                 None,
                 None,
                 &job,

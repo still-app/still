@@ -69,9 +69,11 @@ def collect_bundle_entries(bundle: Path, *, include_plugins: bool) -> list[tuple
 def build_tarball(bundle: Path, output: Path, *, include_plugins: bool) -> None:
     entries = collect_bundle_entries(bundle, include_plugins=include_plugins)
     output.parent.mkdir(parents=True, exist_ok=True)
-    tmp = output.with_suffix(".tar.gz.tmp")
+    tmp = output.with_name(output.name + ".tmp")
+    mode = "w:xz" if output.name.endswith(".tar.xz") else "w:gz"
+    open_kwargs = {"preset": 9} if mode == "w:xz" else {"compresslevel": 9}
     try:
-        with tarfile.open(tmp, "w:gz") as archive:
+        with tarfile.open(tmp, mode, **open_kwargs) as archive:
             for path, arcname in entries:
                 info = archive.gettarinfo(str(path), arcname=arcname)
                 if arcname == "still_desktop":
@@ -170,7 +172,7 @@ def build_deb(bundle: Path, output: Path, *, version: str, arch: str = "amd64", 
         )
         tmp_deb = output.with_suffix(".deb.tmp")
         tmp_deb.unlink(missing_ok=True)
-        subprocess.run([dpkg_deb, "--root-owner-group", "--build", str(staging), str(tmp_deb)], check=True)
+        subprocess.run([dpkg_deb, "-Zxz", "-z9", "--root-owner-group", "--build", str(staging), str(tmp_deb)], check=True)
         tmp_deb.replace(output)
 
 

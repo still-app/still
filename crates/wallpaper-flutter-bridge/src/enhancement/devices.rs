@@ -1,9 +1,12 @@
 //! Driver discovery is separate from model compatibility. Vulkan ordinals are
 //! never assumed to match NCNN's private device order.
-use ash::{Entry, vk};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, ffi::CStr};
+use std::{
+    collections::BTreeMap,
+    ffi::CStr,
+    ptr,
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Device {
@@ -34,63 +37,362 @@ pub fn inventory_fingerprint(devices: &[Device]) -> String {
     format!("{:x}", Sha256::digest(serde_json::to_vec(devices).unwrap()))
 }
 
+/// Minimal runtime-loaded Vulkan 1.1 surface (`vulkan-1.dll` / `libvulkan.so.1` / `libvulkan.dylib`),
+/// avoiding ~65 MB of static `ash` bindings for device inventory alone.
+mod vk_loader {
+    use std::ffi::{c_char, c_void};
+    use std::ptr;
+
+    pub const API_VERSION_1_0: u32 = 1 << 22;
+    pub const API_VERSION_1_1: u32 = (1 << 22) | (1 << 12);
+    pub const STRUCTURE_TYPE_APPLICATION_INFO: i32 = 0;
+    pub const STRUCTURE_TYPE_INSTANCE_CREATE_INFO: i32 = 1;
+    pub const STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2: i32 = 1_000_059_001;
+    pub const STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES: i32 = 1_000_071_004;
+    pub const PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: i32 = 1;
+    pub const PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: i32 = 2;
+    pub const PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: i32 = 3;
+    pub const MEMORY_HEAP_DEVICE_LOCAL_BIT: u32 = 1;
+
+    pub type VkInstance = *mut c_void;
+    pub type VkPhysicalDevice = *mut c_void;
+    pub type VkResult = i32;
+
+    #[repr(C)]
+    pub struct VkApplicationInfo {
+        pub s_type: i32,
+        pub p_next: *const c_void,
+        pub p_application_name: *const c_char,
+        pub application_version: u32,
+        pub p_engine_name: *const c_char,
+        pub engine_version: u32,
+        pub api_version: u32,
+    }
+
+    #[repr(C)]
+    pub struct VkInstanceCreateInfo {
+        pub s_type: i32,
+        pub p_next: *const c_void,
+        pub flags: u32,
+        pub p_application_info: *const VkApplicationInfo,
+        pub enabled_layer_count: u32,
+        pub pp_enabled_layer_names: *const *const c_char,
+        pub enabled_extension_count: u32,
+        pub pp_enabled_extension_names: *const *const c_char,
+    }
+
+    #[repr(C)]
+    pub struct VkPhysicalDeviceProperties {
+        pub api_version: u32,
+        pub driver_version: u32,
+        pub vendor_id: u32,
+        pub device_id: u32,
+        pub device_type: i32,
+        pub device_name: [c_char; 256],
+        pub pipeline_cache_uuid: [u8; 16],
+        // 8-byte aligned storage exceeding sizeof(VkPhysicalDeviceLimits + VkPhysicalDeviceSparseProperties).
+        pub _limits_and_sparse: [u64; 96],
+    }
+
+    #[repr(C)]
+    pub struct VkPhysicalDeviceProperties2 {
+        pub s_type: i32,
+        pub p_next: *mut c_void,
+        pub properties: VkPhysicalDeviceProperties,
+    }
+
+    #[repr(C)]
+    pub struct VkPhysicalDeviceIDProperties {
+        pub s_type: i32,
+        pub p_next: *mut c_void,
+        pub device_uuid: [u8; 16],
+        pub driver_uuid: [u8; 16],
+        pub device_luid: [u8; 8],
+        pub device_node_mask: u32,
+        pub device_luid_valid: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct VkMemoryType {
+        pub property_flags: u32,
+        pub heap_index: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct VkMemoryHeap {
+        pub size: u64,
+        pub flags: u32,
+    }
+
+    #[repr(C)]
+    pub struct VkPhysicalDeviceMemoryProperties {
+        pub memory_type_count: u32,
+        pub memory_types: [VkMemoryType; 32],
+        pub memory_heap_count: u32,
+        pub memory_heaps: [VkMemoryHeap; 16],
+    }
+
+    pub type PfnGetInstanceProcAddr =
+        unsafe extern "system" fn(VkInstance, *const c_char) -> *const c_void;
+    pub type PfnEnumerateInstanceVersion = unsafe extern "system" fn(*mut u32) -> VkResult;
+    pub type PfnCreateInstance =
+        unsafe extern "system" fn(*const VkInstanceCreateInfo, *const c_void, *mut VkInstance) -> VkResult;
+    pub type PfnDestroyInstance = unsafe extern "system" fn(VkInstance, *const c_void);
+    pub type PfnEnumeratePhysicalDevices =
+        unsafe extern "system" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> VkResult;
+    pub type PfnGetPhysicalDeviceProperties =
+        unsafe extern "system" fn(VkPhysicalDevice, *mut VkPhysicalDeviceProperties);
+    pub type PfnGetPhysicalDeviceProperties2 =
+        unsafe extern "system" fn(VkPhysicalDevice, *mut VkPhysicalDeviceProperties2);
+    pub type PfnGetPhysicalDeviceMemoryProperties =
+        unsafe extern "system" fn(VkPhysicalDevice, *mut VkPhysicalDeviceMemoryProperties);
+
+    pub struct VulkanLib {
+        handle: *mut c_void,
+        pub get_instance_proc_addr: PfnGetInstanceProcAddr,
+    }
+
+    impl VulkanLib {
+        pub fn load() -> Result<Self, ()> {
+            let candidates: &[&[u8]] = if cfg!(target_os = "windows") {
+                &[b"vulkan-1.dll\0"]
+            } else if cfg!(target_os = "macos") {
+                &[
+                    b"libvulkan.dylib\0",
+                    b"libvulkan.1.dylib\0",
+                    b"libMoltenVK.dylib\0",
+                ]
+            } else {
+                &[b"libvulkan.so.1\0", b"libvulkan.so\0"]
+            };
+            for candidate in candidates {
+                let handle = unsafe { open_lib(candidate.as_ptr().cast()) };
+                if handle.is_null() {
+                    continue;
+                }
+                let sym = unsafe { lookup_sym(handle, b"vkGetInstanceProcAddr\0".as_ptr().cast()) };
+                if !sym.is_null() {
+                    let get_instance_proc_addr: PfnGetInstanceProcAddr =
+                        unsafe { std::mem::transmute(sym) };
+                    return Ok(Self {
+                        handle,
+                        get_instance_proc_addr,
+                    });
+                }
+                unsafe { close_lib(handle) };
+            }
+            Err(())
+        }
+
+        pub unsafe fn proc_addr(&self, instance: VkInstance, name: &[u8]) -> Option<*const c_void> {
+            let ptr = unsafe { (self.get_instance_proc_addr)(instance, name.as_ptr().cast()) };
+            if ptr.is_null() { None } else { Some(ptr) }
+        }
+    }
+
+    impl Drop for VulkanLib {
+        fn drop(&mut self) {
+            if !self.handle.is_null() {
+                unsafe { close_lib(self.handle) };
+                self.handle = ptr::null_mut();
+            }
+        }
+    }
+
+    pub struct VulkanInstance {
+        pub handle: VkInstance,
+        pub destroy: PfnDestroyInstance,
+    }
+
+    impl Drop for VulkanInstance {
+        fn drop(&mut self) {
+            if !self.handle.is_null() {
+                unsafe { (self.destroy)(self.handle, ptr::null()) };
+                self.handle = ptr::null_mut();
+            }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryA(lp_lib_file_name: *const c_char) -> *mut c_void;
+        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const c_char) -> *mut c_void;
+        fn FreeLibrary(h_lib_module: *mut c_void) -> i32;
+    }
+
+    #[cfg(target_os = "windows")]
+    unsafe fn open_lib(name: *const c_char) -> *mut c_void {
+        unsafe { LoadLibraryA(name) }
+    }
+
+    #[cfg(target_os = "windows")]
+    unsafe fn lookup_sym(handle: *mut c_void, name: *const c_char) -> *mut c_void {
+        unsafe { GetProcAddress(handle, name) }
+    }
+
+    #[cfg(target_os = "windows")]
+    unsafe fn close_lib(handle: *mut c_void) {
+        unsafe {
+            let _ = FreeLibrary(handle);
+        }
+    }
+
+    #[cfg(unix)]
+    unsafe fn open_lib(name: *const c_char) -> *mut c_void {
+        unsafe { libc::dlopen(name, libc::RTLD_NOW | libc::RTLD_LOCAL) }
+    }
+
+    #[cfg(unix)]
+    unsafe fn lookup_sym(handle: *mut c_void, name: *const c_char) -> *mut c_void {
+        unsafe { libc::dlsym(handle, name) }
+    }
+
+    #[cfg(unix)]
+    unsafe fn close_lib(handle: *mut c_void) {
+        unsafe {
+            let _ = libc::dlclose(handle);
+        }
+    }
+}
+
 pub fn enumerate() -> Result<Vec<Device>, String> {
     // Load the OS Vulkan loader on demand; no SDK, linked Vulkan dependency,
     // logical device, queue, command buffer or model allocation is required.
-    let entry = unsafe { Entry::load() }
+    let lib = vk_loader::VulkanLib::load()
         .map_err(|_| "No usable system Vulkan loader; neural GPU enhancement is unavailable")?;
-    let version = unsafe { entry.try_enumerate_instance_version() }
-        .map_err(|error| format!("Could not query Vulkan loader: {error}"))?
-        .unwrap_or(vk::API_VERSION_1_0);
-    if version < vk::API_VERSION_1_1 {
+    let version = match unsafe { lib.proc_addr(ptr::null_mut(), b"vkEnumerateInstanceVersion\0") } {
+        Some(ptr) => {
+            let enumerate_version: vk_loader::PfnEnumerateInstanceVersion =
+                unsafe { std::mem::transmute(ptr) };
+            let mut v = 0u32;
+            let res = unsafe { enumerate_version(&mut v) };
+            if res < 0 {
+                return Err(format!("Could not query Vulkan loader: VkResult({res})"));
+            }
+            v
+        }
+        None => vk_loader::API_VERSION_1_0,
+    };
+    if version < vk_loader::API_VERSION_1_1 {
         return Err(
             "Vulkan 1.1 is required to bind a tested device to its hardware/driver identity".into(),
         );
     }
-    let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_1);
-    let create = vk::InstanceCreateInfo::default().application_info(&app);
-    let instance = unsafe { entry.create_instance(&create, None) }
-        .map_err(|error| format!("Could not create a Vulkan discovery instance: {error}"))?;
-    struct Instance(ash::Instance);
-    impl Drop for Instance {
-        fn drop(&mut self) {
-            unsafe { self.0.destroy_instance(None) };
-        }
+    let create_ptr = unsafe { lib.proc_addr(ptr::null_mut(), b"vkCreateInstance\0") }.ok_or_else(
+        || "Could not create a Vulkan discovery instance: missing vkCreateInstance".to_owned(),
+    )?;
+    let create_instance: vk_loader::PfnCreateInstance = unsafe { std::mem::transmute(create_ptr) };
+
+    let app = vk_loader::VkApplicationInfo {
+        s_type: vk_loader::STRUCTURE_TYPE_APPLICATION_INFO,
+        p_next: ptr::null(),
+        p_application_name: ptr::null(),
+        application_version: 0,
+        p_engine_name: ptr::null(),
+        engine_version: 0,
+        api_version: vk_loader::API_VERSION_1_1,
+    };
+    let create = vk_loader::VkInstanceCreateInfo {
+        s_type: vk_loader::STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        p_next: ptr::null(),
+        flags: 0,
+        p_application_info: &app,
+        enabled_layer_count: 0,
+        pp_enabled_layer_names: ptr::null(),
+        enabled_extension_count: 0,
+        pp_enabled_extension_names: ptr::null(),
+    };
+    let mut raw_instance: vk_loader::VkInstance = ptr::null_mut();
+    let res = unsafe { create_instance(&create, ptr::null(), &mut raw_instance) };
+    if res < 0 || raw_instance.is_null() {
+        return Err(format!(
+            "Could not create a Vulkan discovery instance: VkResult({res})"
+        ));
     }
-    let instance = Instance(instance);
-    let handles = unsafe { instance.0.enumerate_physical_devices() }
-        .map_err(|error| format!("Could not enumerate Vulkan devices: {error}"))?;
-    if handles.len() > 32 {
+    let destroy_ptr = unsafe { lib.proc_addr(raw_instance, b"vkDestroyInstance\0") }
+        .ok_or_else(|| "Could not resolve vkDestroyInstance".to_owned())?;
+    let instance = vk_loader::VulkanInstance {
+        handle: raw_instance,
+        destroy: unsafe { std::mem::transmute(destroy_ptr) },
+    };
+
+    let enumerate_pd: vk_loader::PfnEnumeratePhysicalDevices = unsafe {
+        std::mem::transmute(
+            lib.proc_addr(instance.handle, b"vkEnumeratePhysicalDevices\0")
+                .ok_or_else(|| "Could not resolve vkEnumeratePhysicalDevices".to_owned())?,
+        )
+    };
+    let get_props: vk_loader::PfnGetPhysicalDeviceProperties = unsafe {
+        std::mem::transmute(
+            lib.proc_addr(instance.handle, b"vkGetPhysicalDeviceProperties\0")
+                .ok_or_else(|| "Could not resolve vkGetPhysicalDeviceProperties".to_owned())?,
+        )
+    };
+    let get_props2: vk_loader::PfnGetPhysicalDeviceProperties2 = unsafe {
+        std::mem::transmute(
+            lib.proc_addr(instance.handle, b"vkGetPhysicalDeviceProperties2\0")
+                .ok_or_else(|| "Could not resolve vkGetPhysicalDeviceProperties2".to_owned())?,
+        )
+    };
+    let get_mem_props: vk_loader::PfnGetPhysicalDeviceMemoryProperties = unsafe {
+        std::mem::transmute(
+            lib.proc_addr(instance.handle, b"vkGetPhysicalDeviceMemoryProperties\0")
+                .ok_or_else(|| {
+                    "Could not resolve vkGetPhysicalDeviceMemoryProperties".to_owned()
+                })?,
+        )
+    };
+
+    let mut count = 0u32;
+    let res = unsafe { enumerate_pd(instance.handle, &mut count, ptr::null_mut()) };
+    if res < 0 {
+        return Err(format!("Could not enumerate Vulkan devices: VkResult({res})"));
+    }
+    if count > 32 {
         return Err("Vulkan device inventory exceeds the supported discovery bound".into());
     }
+    let mut handles = vec![ptr::null_mut(); count as usize];
+    if count > 0 {
+        let res = unsafe { enumerate_pd(instance.handle, &mut count, handles.as_mut_ptr()) };
+        if res < 0 {
+            return Err(format!("Could not enumerate Vulkan devices: VkResult({res})"));
+        }
+        handles.truncate(count as usize);
+    }
+
     let mut devices = Vec::new();
     for handle in handles {
-        let basic = unsafe { instance.0.get_physical_device_properties(handle) };
+        let mut basic: vk_loader::VkPhysicalDeviceProperties = unsafe { std::mem::zeroed() };
+        unsafe { get_props(handle, &mut basic) };
         // CPU/software Vulkan implementations are not advertised as GPU or as
         // a neural CPU backend. Older drivers lack the identity query we need.
         let kind = match basic.device_type {
-            vk::PhysicalDeviceType::DISCRETE_GPU => "discrete_gpu",
-            vk::PhysicalDeviceType::INTEGRATED_GPU => "integrated_gpu",
-            vk::PhysicalDeviceType::VIRTUAL_GPU => "virtual_gpu",
+            vk_loader::PHYSICAL_DEVICE_TYPE_DISCRETE_GPU => "discrete_gpu",
+            vk_loader::PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU => "integrated_gpu",
+            vk_loader::PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU => "virtual_gpu",
             _ => continue,
         };
-        if basic.api_version < vk::API_VERSION_1_1 {
+        if basic.api_version < vk_loader::API_VERSION_1_1 {
             continue;
         }
-        let mut identity = vk::PhysicalDeviceIDProperties::default();
-        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut identity);
-        unsafe {
-            instance
-                .0
-                .get_physical_device_properties2(handle, &mut properties)
-        };
+        let mut identity: vk_loader::VkPhysicalDeviceIDProperties = unsafe { std::mem::zeroed() };
+        identity.s_type = vk_loader::STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
+        let mut properties: vk_loader::VkPhysicalDeviceProperties2 = unsafe { std::mem::zeroed() };
+        properties.s_type = vk_loader::STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+        properties.p_next = (&raw mut identity).cast();
+        unsafe { get_props2(handle, &mut properties) };
         if identity.device_uuid == [0; 16] || identity.driver_uuid == [0; 16] {
             continue;
         }
-        let memory = unsafe { instance.0.get_physical_device_memory_properties(handle) };
-        let memory_bytes = memory.memory_heaps[..memory.memory_heap_count as usize]
+        let mut memory: vk_loader::VkPhysicalDeviceMemoryProperties = unsafe { std::mem::zeroed() };
+        unsafe { get_mem_props(handle, &mut memory) };
+        let heap_count = (memory.memory_heap_count as usize).min(memory.memory_heaps.len());
+        let memory_bytes = memory.memory_heaps[..heap_count]
             .iter()
-            .filter(|heap| heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+            .filter(|heap| (heap.flags & vk_loader::MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0)
             .map(|heap| heap.size)
             .sum();
         let name = unsafe { CStr::from_ptr(basic.device_name.as_ptr()) }

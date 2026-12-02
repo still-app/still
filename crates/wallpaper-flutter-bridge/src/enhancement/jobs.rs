@@ -15,7 +15,7 @@ fn jobs() -> &'static Mutex<HashMap<Key, Arc<Job>>> {
 }
 
 pub struct Job {
-    pub cancelled: AtomicBool,
+    pub cancelled: Arc<AtomicBool>,
     state: Mutex<Value>,
 }
 
@@ -23,7 +23,7 @@ impl Job {
     #[cfg(test)]
     pub fn for_test(_label: PathBuf) -> Self {
         Self {
-            cancelled: AtomicBool::new(false),
+            cancelled: Arc::new(AtomicBool::new(false)),
             state: Mutex::new(json!({"stage":"preparing","fraction":null})),
         }
     }
@@ -62,7 +62,7 @@ impl Ticket {
             return Err("Too many enhancement tasks".into());
         }
         let job = Arc::new(Job {
-            cancelled: AtomicBool::new(false),
+            cancelled: Arc::new(AtomicBool::new(false)),
             state: Mutex::new(json!({"stage":"preparing","fraction":null})),
         });
         active.insert(key.clone(), job.clone());

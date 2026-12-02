@@ -9,7 +9,7 @@ source_homepage = "https://wallhaven.cc/"
 api_docs = "https://wallhaven.cc/help/api"
 update_channel = "catalog"
 module = "plugin.wasm"
-module_sha256 = "f40c905be679e2637b92dd8c42ee5a7183b6035cd3e72c7573687afec99b4b47"
+module_sha256 = "812a904aa3cd85d630be9dd9e8514cb06a34f5ef904f3a41f44eb7570dd04698"
 logo = "logo.png"
 logo_sha256 = "36a7b1c5f8bc68ae12f4464e9ede7bbb24033f6a75c7b5f73825eb5468e1db3c"
 

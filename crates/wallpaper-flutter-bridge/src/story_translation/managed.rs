@@ -15,7 +15,7 @@ use std::{
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::atomic::AtomicBool,
+    sync::{Arc, atomic::AtomicBool},
     time::{Duration, Instant},
 };
 use wallpaper_core::PortablePaths;
@@ -145,7 +145,7 @@ fn reserve_loopback_port() -> Result<u16, String> {
 pub(super) fn start_ephemeral(
     root: &Path,
     preferred_model: &str,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<ManagedServer, String> {
     let data = data_root(root)?;
     let binary = find_server_binary(&data).ok_or(
@@ -226,7 +226,7 @@ mod tests {
         assert_eq!(st["runtime_installed"], false);
         assert_eq!(st["models"].as_array().unwrap().len(), 0);
         assert!(st["recommended_threads"].as_u64().unwrap() >= 2);
-        let cancel = AtomicBool::new(false);
+        let cancel = Arc::new(AtomicBool::new(false));
         assert!(start_ephemeral(root.path(), "", &cancel).is_err());
 
         // Seed a dummy model & confirm status + remove_runtime frees it cleanly.

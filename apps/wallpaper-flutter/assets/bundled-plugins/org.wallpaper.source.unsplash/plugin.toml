@@ -10,7 +10,7 @@ api_docs = "https://still.numolen.com/docs/guides/source-credentials/#unsplash"
 terms = "https://unsplash.com/api-terms"
 update_channel = "catalog"
 module = "plugin.wasm"
-module_sha256 = "f273c92ae3af773b2f562870319575176d9218f8da4d82d7f560029138c4f9f5"
+module_sha256 = "d44b22b21219d0e69b8a857efa8946de029aeb3f993834f55a10c2661e1f9b1d"
 logo = "logo.png"
 logo_sha256 = "afc5203cb2608e983a5d34a136a35c2de2461f38e4fe6f94edbaeb17e78eec67"
 

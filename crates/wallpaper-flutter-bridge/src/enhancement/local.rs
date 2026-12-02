@@ -134,7 +134,7 @@ pub fn prepare(
     }
     let bytes = api::request(
         url,
-        reqwest::Method::GET,
+        crate::http_client::Method::Get,
         None,
         None,
         job,

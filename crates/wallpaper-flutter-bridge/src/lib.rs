@@ -3,6 +3,7 @@ mod content_policy;
 mod dispatch;
 mod enhancement;
 mod file_hashes;
+mod http_client;
 mod image_processing;
 mod leases;
 mod library_metadata;

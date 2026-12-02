@@ -1,64 +1,21 @@
 //! OpenAI-compatible chat transport. Local service is an explicit execution
 //! location, with loopback-only, proxy-free connections and no cloud fallback.
 use super::{Configuration, Execution};
-use reqwest::{Client, Method, redirect::Policy};
+use crate::http_client::{self, HttpError, Method};
 use serde_json::{Value, json};
 use std::{
+    net::SocketAddr,
     sync::{
-        OnceLock,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
 use url::{Host, Url};
 
-fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
-    static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
-    RUNTIME
-        .get_or_init(|| {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .thread_name("still-translate-http")
-                .build()
-                .map_err(|e| e.to_string())
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-fn base_client_builder() -> reqwest::ClientBuilder {
-    Client::builder()
-        .redirect(Policy::none())
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(180))
-        .user_agent("Still/0.1 story-translation")
-}
-
-fn shared_api_client() -> Result<&'static Client, String> {
-    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            base_client_builder()
-                .build()
-                .map_err(|_| "Cannot initialize translation connection".into())
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-fn shared_local_client() -> Result<&'static Client, String> {
-    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            base_client_builder()
-                .no_proxy()
-                .build()
-                .map_err(|_| "Cannot initialize translation connection".into())
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(180);
+const USER_AGENT: &str = "Still/0.1 story-translation";
 
 pub(super) const RESPONSE_LIMIT: usize = 512 * 1024;
 pub(super) fn endpoint(config: &Configuration) -> Result<Url, String> {
@@ -112,96 +69,87 @@ fn call(
     secret: Option<&str>,
     path: &str,
     body: Option<Value>,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<Value, String> {
     let base = endpoint(config)?;
     check(cancel)?;
-    let runtime = shared_runtime()?;
-    runtime.block_on(async {
-        let operation = async {
-            let pinned_client;
-            let client = if config.execution == Execution::LocalService {
-                // Pin localhost instead of trusting mutable resolver mappings.
-                if base.host_str() == Some("localhost") {
-                    let port = base.port_or_known_default().unwrap_or(80);
-                    pinned_client = base_client_builder()
-                        .no_proxy()
-                        .resolve_to_addrs(
-                            "localhost",
-                            &[
-                                std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-                                std::net::SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], port)),
-                            ],
-                        )
-                        .build()
-                        .map_err(|_| "Cannot initialize translation connection")?;
-                    &pinned_client
-                } else {
-                    shared_local_client()?
-                }
-            } else {
-                shared_api_client()?
-            };
-            let mut request = client.request(
-                if body.is_some() {
-                    Method::POST
-                } else {
-                    Method::GET
-                },
-                base.join(path)
-                    .map_err(|_| "Invalid translation API path")?,
-            );
-            if let Some(secret) = secret.filter(|s| !s.is_empty()) {
-                request = request.bearer_auth(secret);
-            }
-            if let Some(body) = body {
-                request = request.json(&body);
-            }
-            let mut response = request.send().await.map_err(
-                |_| "Translation service connection failed; check its address and model service",
-            )?;
-            if !response.status().is_success() {
-                return Err(format!(
-                    "Translation service returned HTTP {}",
-                    response.status().as_u16()
-                ));
-            }
-            if response
-                .content_length()
-                .is_some_and(|v| v > RESPONSE_LIMIT as u64)
-            {
-                return Err("Translation response exceeds 512 KiB".into());
-            }
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|_| "Translation response was interrupted")?
-            {
-                if bytes.len().saturating_add(chunk.len()) > RESPONSE_LIMIT {
-                    return Err("Translation response exceeds 512 KiB".into());
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            serde_json::from_slice(&bytes)
-                .map_err(|_| "Translation service returned invalid JSON".into())
-        };
-        tokio::pin!(operation);
-        loop {
-            tokio::select! {
-                value = &mut operation => {
-                    check(cancel)?;
-                    return value;
-                }
-                _ = tokio::time::sleep(Duration::from_millis(50)) => check(cancel)?,
-            }
+    let use_proxy = config.execution != Execution::LocalService;
+    // Pin localhost instead of trusting mutable resolver mappings.
+    let pinned = if config.execution == Execution::LocalService
+        && base.host_str() == Some("localhost")
+    {
+        let port = base.port_or_known_default().unwrap_or(80);
+        Some((
+            "localhost",
+            vec![
+                SocketAddr::from(([127, 0, 0, 1], port)),
+                SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], port)),
+            ],
+        ))
+    } else {
+        None
+    };
+    let agent = http_client::build_agent(
+        CONNECT_TIMEOUT,
+        TOTAL_TIMEOUT,
+        use_proxy,
+        pinned,
+        Some(Arc::clone(cancel)),
+    );
+    let url = base
+        .join(path)
+        .map_err(|_| "Invalid translation API path")?;
+    let auth_header = secret
+        .filter(|s| !s.is_empty())
+        .map(|s| format!("Bearer {s}"));
+    let headers_vec: Vec<(&str, &str)> = match auth_header.as_deref() {
+        Some(value) => vec![("Authorization", value)],
+        None => Vec::new(),
+    };
+    let payload = body
+        .map(|v| serde_json::to_vec(&v).map_err(|_| "Cannot encode translation request".to_string()))
+        .transpose()?;
+    let method = if payload.is_some() {
+        Method::Post
+    } else {
+        Method::Get
+    };
+    let content_type = payload.as_ref().map(|_| "application/json");
+    let (meta, bytes) = http_client::send_and_read(
+        &agent,
+        method,
+        &url,
+        USER_AGENT,
+        &headers_vec,
+        payload.as_deref(),
+        content_type,
+        RESPONSE_LIMIT,
+        Some(cancel.as_ref()),
+        |_, _| Ok(()),
+    )
+    .map_err(|err| match err {
+        HttpError::Cancelled => "Story translation cancelled".to_owned(),
+        HttpError::Transport(msg) if msg.contains("size limit") => {
+            "Translation response exceeds 512 KiB".to_owned()
         }
-    })
+        HttpError::Transport(_) => {
+            "Translation service connection failed; check its address and model service".to_owned()
+        }
+    })?;
+    check(cancel)?;
+    if !(200..300).contains(&meta.status) {
+        return Err(format!(
+            "Translation service returned HTTP {}",
+            meta.status
+        ));
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|_| "Translation service returned invalid JSON".into())
 }
 pub(super) fn probe(
     config: &Configuration,
     secret: Option<&str>,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<Value, String> {
     let response = call(config, secret, "models", None, cancel)?;
     let data = response["data"]
@@ -222,7 +170,7 @@ pub(super) fn translate(
     secret: Option<&str>,
     system: &str,
     user: &str,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<String, String> {
     let response = call(
         config,
@@ -356,7 +304,7 @@ mod transport_tests {
             Some("fixture-secret"),
             "Translate faithfully",
             "A chapel © Jane",
-            &AtomicBool::new(false),
+            &Arc::new(AtomicBool::new(false)),
         )
         .unwrap();
         assert_eq!(text, "Une chapelle © Jane");
@@ -382,7 +330,7 @@ mod transport_tests {
                 None,
                 "Translate",
                 "source",
-                &AtomicBool::new(false)
+                &Arc::new(AtomicBool::new(false))
             )
             .unwrap_err()
             .contains("partial")
