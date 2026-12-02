@@ -241,8 +241,8 @@ void main() {
       core.nextActions = [
         {
           'ruleId': state.automationWorkspace.runtime.config!.defaultPolicyId,
-          'assetId': coreFixtureIds['alpine']!,
-          'imagePath': File('test/fixtures/images/alpine-stillness.png')
+          'assetId': coreFixtureIds['iceland']!,
+          'imagePath': File('test/fixtures/images/iceland-coast.png')
               .absolute
               .path,
           'displayIds': ['test-1'],
@@ -254,7 +254,7 @@ void main() {
       unawaited(state.automationWorkspace.runtime.event('timer'));
       await pumpUntil(tester, () => platform.calls.length == 1);
       state.wallpaperSession.displays.selectTargetIndex(1);
-      state.library.select(coreFixtureIds['iceland']!);
+      state.library.select(coreFixtureIds['alpine']!);
       state.setSelectedAsDesktopWallpaper();
       await tester.pump();
       gate.complete();
@@ -263,14 +263,14 @@ void main() {
         () => platform.calls.length == 2 && core.executionResults.length == 2,
       );
       expect(core.executionResults.map((result) => result['asset_id']), [
-        coreFixtureIds['alpine']!,
         coreFixtureIds['iceland']!,
+        coreFixtureIds['alpine']!,
       ]);
       expect(
         core.executionResults.every((result) => result['succeeded'] == true),
         isTrue,
       );
-      expect(state.desktopWallpaperFor(1)?.id, coreFixtureIds['iceland']!);
+      expect(state.desktopWallpaperFor(1)?.id, coreFixtureIds['alpine']!);
       expect(state.automationWorkspace.view.enabled, isFalse);
     },
   );
@@ -297,8 +297,8 @@ void main() {
       await tester.pump();
       final action = <String, Object?>{
         'ruleId': state.automationWorkspace.runtime.config!.defaultPolicyId,
-        'assetId': coreFixtureIds['alpine']!,
-        'imagePath': File('test/fixtures/images/alpine-stillness.png')
+        'assetId': coreFixtureIds['iceland']!,
+        'imagePath': File('test/fixtures/images/iceland-coast.png')
             .absolute
             .path,
         'displayIds': ['test-1'],
@@ -329,9 +329,9 @@ void main() {
       expect(platform.calls, hasLength(1));
       expect(
         core.executionResults.single['asset_id'],
-        coreFixtureIds['alpine']!,
+        coreFixtureIds['iceland']!,
       );
-      expect(state.desktopWallpaperFor(1)?.id, coreFixtureIds['alpine']!);
+      expect(state.desktopWallpaperFor(1)?.id, coreFixtureIds['iceland']!);
     },
   );
 

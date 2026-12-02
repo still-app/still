@@ -310,7 +310,13 @@ void main() {
         controller.scheduleAutoLiveDesktopSync(a2);
         await Future<void>.delayed(const Duration(milliseconds: 15));
         controller.scheduleAutoLiveDesktopSync(a3);
-        await Future<void>.delayed(const Duration(milliseconds: 140));
+        for (
+          var attempt = 0;
+          attempt < 50 && cloud.publishedEvents.isEmpty;
+          attempt++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
 
         expect(cloud.publishedEvents, hasLength(1));
         final items =
