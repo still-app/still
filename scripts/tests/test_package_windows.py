@@ -37,6 +37,7 @@ class WindowsPackageTests(unittest.TestCase):
             with zipfile.ZipFile(output) as archive:
                 self.assertEqual(archive.read("THIRD_PARTY_NOTICES.txt"), expected)
                 self.assertIn("LICENSE", archive.namelist())
+                self.assertNotIn(".still-installed", archive.namelist())
                 self.assertFalse(any(name.startswith("StillData/") for name in archive.namelist()))
             self.assertEqual((bundle / "THIRD_PARTY_NOTICES.txt").read_bytes(), expected)
             self.assertEqual(private.read_bytes(), b"user secret")

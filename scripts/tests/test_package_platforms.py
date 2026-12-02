@@ -92,12 +92,15 @@ class PlatformPackagingTests(unittest.TestCase):
 
     def test_windows_signable_targets_and_inno_script_present(self):
         iss = package_windows.ROOT / "packaging/windows/still.iss"
+        installed_marker = package_windows.ROOT / "packaging/windows/.still-installed"
         entitlements = package_macos.ROOT / "packaging/macos/entitlements.plist"
         self.assertTrue(iss.is_file())
+        self.assertTrue(installed_marker.is_file())
         self.assertTrue(entitlements.is_file())
         iss_text = iss.read_text(encoding="utf-8")
         self.assertIn("PrivilegesRequired=lowest", iss_text)
         self.assertIn("--storage-mode=installed", iss_text)
+        self.assertIn('Source: ".still-installed"', iss_text)
 
         with tempfile.TemporaryDirectory() as temp:
             stage = Path(temp)

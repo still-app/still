@@ -1,4 +1,5 @@
-//! One profile identity, with classified storage for installed Linux applications.
+//! One profile identity, with classified storage for installed Linux, Windows,
+//! and macOS applications.
 //!
 //! Resolution is read-only. Creating or migrating a profile is an explicit step
 //! under its root lease; a failed portable write never selects a second profile.
@@ -15,6 +16,7 @@ use std::io::Write;
 use thiserror::Error;
 
 pub const LAYOUT_FILE: &str = ".still-storage.json";
+pub const INSTALLED_MARKER_FILE: &str = ".still-installed";
 pub const STORAGE_SCHEMA: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -365,14 +367,37 @@ pub fn resolve_storage(
         .operating_system
         .as_deref()
         .unwrap_or(env::consts::OS);
+    let case_insensitive_env = system == "windows";
+    let explicit = request.root.clone().or_else(|| {
+        env_var(&environment, "STILL_DATA_DIR", case_insensitive_env)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    });
+    let executable = request.executable.clone();
     let mode = match request.mode {
         Some(mode) => mode,
         // An explicit profile anchor wins over environment defaults, including
         // autostart entries which reopen a pinned installed layout by its root.
         None if request.root.is_some() => StorageMode::Portable,
-        None => match environment.get("STILL_STORAGE_MODE").map(String::as_str) {
-            None | Some("") | Some("portable") => StorageMode::Portable,
+        None => match env_var(&environment, "STILL_STORAGE_MODE", case_insensitive_env) {
+            Some("portable") => StorageMode::Portable,
             Some("installed") => StorageMode::Installed,
+            None | Some("") => {
+                if explicit.is_some() {
+                    StorageMode::Portable
+                } else {
+                    let resolved_executable = match executable.as_ref() {
+                        Some(path) => Ok(path.clone()),
+                        None => env::current_exe()
+                            .map_err(|error| StorageLayoutError::Resolve(error.to_string())),
+                    }?;
+                    if is_installed_marker_present(&resolved_executable) {
+                        StorageMode::Installed
+                    } else {
+                        StorageMode::Portable
+                    }
+                }
+            }
             Some(_) => {
                 return Err(StorageLayoutError::Resolve(
                     "STILL_STORAGE_MODE must be portable or installed".into(),
@@ -380,12 +405,6 @@ pub fn resolve_storage(
             }
         },
     };
-    let explicit = request.root.or_else(|| {
-        environment
-            .get("STILL_DATA_DIR")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    });
     if let Some(root) = explicit {
         if mode == StorageMode::Installed {
             return Err(StorageLayoutError::Resolve(
@@ -402,14 +421,18 @@ pub fn resolve_storage(
         return Ok(StorageResolution {
             layout: {
                 let mut layout = StorageLayout::open(root)?;
-                layout.runtime = session_runtime(&layout.root, &environment).0;
+                layout.runtime = if system == "linux" {
+                    session_runtime(&layout.root, &environment).0
+                } else {
+                    None
+                };
                 layout
             },
             warnings: vec![],
         });
     }
     if mode == StorageMode::Portable {
-        let executable = match request.executable.clone() {
+        let executable = match executable {
             Some(path) => path,
             None => env::current_exe()
                 .map_err(|error| StorageLayoutError::Resolve(error.to_string()))?,
@@ -419,38 +442,24 @@ pub fn resolve_storage(
         return Ok(StorageResolution {
             layout: {
                 let mut layout = StorageLayout::open(root)?;
-                layout.runtime = session_runtime(&layout.root, &environment).0;
+                layout.runtime = if system == "linux" {
+                    session_runtime(&layout.root, &environment).0
+                } else {
+                    None
+                };
                 layout
             },
             warnings: vec![],
         });
     }
-    if system != "linux" {
-        return Err(StorageLayoutError::Resolve(
-            "Installed XDG storage is available on Linux".into(),
-        ));
-    }
-    let home = environment
-        .get("HOME")
-        .filter(|value| Path::new(value).is_absolute());
-    let base = |key: &str, fallback: &str| -> Result<PathBuf, StorageLayoutError> {
-        if let Some(value) = environment
-            .get(key)
-            .filter(|value| Path::new(value).is_absolute())
-        {
-            return Ok(Path::new(value).join("still"));
-        }
-        home.map(|home| Path::new(home).join(fallback).join("still"))
-            .ok_or_else(|| {
-                StorageLayoutError::Resolve(format!(
-                    "{key} is not absolute and HOME is unavailable"
-                ))
-            })
-    };
-    let data = base("XDG_DATA_HOME", ".local/share")?;
+    let (data, config, cache, state) = installed_categories(system, &environment)?;
     if data.join(LAYOUT_FILE).exists() {
         let mut layout = StorageLayout::open(&data)?;
-        layout.runtime = session_runtime(&layout.root, &environment).0;
+        layout.runtime = if system == "linux" {
+            session_runtime(&layout.root, &environment).0
+        } else {
+            None
+        };
         if layout.mode != StorageMode::Installed {
             return Err(StorageLayoutError::Resolve(
                 "This directory already contains a portable profile; migrate it explicitly".into(),
@@ -462,14 +471,14 @@ pub fn resolve_storage(
         });
     }
     // Selecting installed storage must not hide an existing portable library.
-    let executable = match request.executable {
+    let executable = match executable {
         Some(path) => path,
         None => {
             env::current_exe().map_err(|error| StorageLayoutError::Resolve(error.to_string()))?
         }
     };
     let portable =
-        super::portable::default_root(&executable, false).map_err(root_selection_error)?;
+        super::portable::default_root(&executable, system == "macos").map_err(root_selection_error)?;
     if super::portable::contains_persistent_data(&portable)
         .map_err(|error| StorageLayoutError::Resolve(error.to_string()))?
         && !same_directory_or_path(&portable, &data)
@@ -479,10 +488,11 @@ pub fn resolve_storage(
             portable.display()
         )));
     }
-    let config = base("XDG_CONFIG_HOME", ".config")?;
-    let cache = base("XDG_CACHE_HOME", ".cache")?;
-    let state = base("XDG_STATE_HOME", ".local/state")?;
-    let (runtime, warnings) = session_runtime(&data, &environment);
+    let (runtime, warnings) = if system == "linux" {
+        session_runtime(&data, &environment)
+    } else {
+        (None, vec![])
+    };
     let layout = StorageLayout {
         schema_version: STORAGE_SCHEMA,
         mode,
@@ -496,6 +506,103 @@ pub fn resolve_storage(
     };
     layout.validate()?;
     Ok(StorageResolution { layout, warnings })
+}
+
+fn env_var<'a>(
+    environment: &'a BTreeMap<String, String>,
+    key: &str,
+    case_insensitive: bool,
+) -> Option<&'a str> {
+    if let Some(value) = environment.get(key) {
+        return Some(value.as_str());
+    }
+    if case_insensitive {
+        for (candidate, value) in environment {
+            if candidate.eq_ignore_ascii_case(key) {
+                return Some(value.as_str());
+            }
+        }
+    }
+    None
+}
+
+fn is_installed_marker_present(executable: &Path) -> bool {
+    executable
+        .parent()
+        .map(|directory| directory.join(INSTALLED_MARKER_FILE))
+        .and_then(|marker| fs::symlink_metadata(marker).ok())
+        .is_some_and(|metadata| metadata.is_file())
+}
+
+fn installed_categories(
+    system: &str,
+    environment: &BTreeMap<String, String>,
+) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf), StorageLayoutError> {
+    match system {
+        "linux" => {
+            let home = env_var(environment, "HOME", false)
+                .filter(|value| Path::new(value).is_absolute());
+            let base = |key: &str, fallback: &str| -> Result<PathBuf, StorageLayoutError> {
+                if let Some(value) =
+                    env_var(environment, key, false).filter(|value| Path::new(value).is_absolute())
+                {
+                    return Ok(Path::new(value).join("still"));
+                }
+                home.map(|home| Path::new(home).join(fallback).join("still"))
+                    .ok_or_else(|| {
+                        StorageLayoutError::Resolve(format!(
+                            "{key} is not absolute and HOME is unavailable"
+                        ))
+                    })
+            };
+            Ok((
+                base("XDG_DATA_HOME", ".local/share")?,
+                base("XDG_CONFIG_HOME", ".config")?,
+                base("XDG_CACHE_HOME", ".cache")?,
+                base("XDG_STATE_HOME", ".local/state")?,
+            ))
+        }
+        "windows" => {
+            let base = env_var(environment, "LOCALAPPDATA", true)
+                .filter(|value| Path::new(value).is_absolute())
+                .map(|value| Path::new(value).join("Still"))
+                .or_else(|| {
+                    env_var(environment, "USERPROFILE", true)
+                        .filter(|value| Path::new(value).is_absolute())
+                        .map(|value| Path::new(value).join("AppData").join("Local").join("Still"))
+                })
+                .ok_or_else(|| {
+                    StorageLayoutError::Resolve(
+                        "LOCALAPPDATA is not absolute and USERPROFILE is unavailable".into(),
+                    )
+                })?;
+            Ok((
+                base.join("data"),
+                base.join("config"),
+                base.join("cache"),
+                base.join("state"),
+            ))
+        }
+        "macos" => {
+            let home = env_var(environment, "HOME", false)
+                .filter(|value| Path::new(value).is_absolute())
+                .ok_or_else(|| StorageLayoutError::Resolve("HOME is unavailable".into()))?;
+            let support = Path::new(home)
+                .join("Library")
+                .join("Application Support")
+                .join("Still");
+            let cache = Path::new(home).join("Library").join("Caches").join("Still");
+            Ok((
+                support.join("data"),
+                support.join("config"),
+                cache,
+                support.join("state"),
+            ))
+        }
+        other => Err(StorageLayoutError::Resolve(format!(
+            "Installed storage is not supported on {other}"
+        ))),
+    }
 }
 
 fn root_selection_error(error: crate::portable::PortablePathError) -> StorageLayoutError {
@@ -751,6 +858,165 @@ mod tests {
             )
             .0
             .is_none()
+        );
+    }
+
+    #[test]
+    fn windows_installed_resolution_uses_localappdata_and_prepares_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let local_app_data = dir.path().join("LocalAppData");
+        let exe_dir = dir.path().join("ProgramFiles/Still");
+        fs::create_dir_all(&exe_dir).unwrap();
+        let exe = exe_dir.join("still_desktop.exe");
+
+        let resolution = resolve_storage(ResolveStorageRequest {
+            mode: Some(StorageMode::Installed),
+            root: None,
+            executable: Some(exe.clone()),
+            operating_system: Some("windows".into()),
+            environment: Some(BTreeMap::from([(
+                "LocalAppData".into(),
+                local_app_data.to_string_lossy().into(),
+            )])),
+        })
+        .unwrap();
+        assert!(resolution.warnings.is_empty());
+        let expected_base = local_app_data.join("Still");
+        assert_eq!(resolution.layout.mode, StorageMode::Installed);
+        assert_eq!(resolution.layout.root, expected_base.join("data"));
+        assert_eq!(resolution.layout.data, expected_base.join("data"));
+        assert_eq!(resolution.layout.config, expected_base.join("config"));
+        assert_eq!(resolution.layout.cache, expected_base.join("cache"));
+        assert_eq!(resolution.layout.state, expected_base.join("state"));
+        assert_eq!(
+            resolution.layout.temporary,
+            expected_base.join("cache").join("temp")
+        );
+        assert!(resolution.layout.runtime.is_none());
+
+        resolution.layout.prepare().unwrap();
+        let reopened = StorageLayout::open(&resolution.layout.root).unwrap();
+        assert_eq!(reopened.mode, StorageMode::Installed);
+        assert_eq!(reopened.config, resolution.layout.config);
+        assert_eq!(reopened.state, resolution.layout.state);
+
+        // Reopening by explicit root (as autostart entries do) preserves the pinned installed layout.
+        let autostart = resolve_storage(ResolveStorageRequest {
+            mode: None,
+            root: Some(resolution.layout.root.clone()),
+            executable: Some(exe),
+            operating_system: Some("windows".into()),
+            environment: Some(BTreeMap::new()),
+        })
+        .unwrap();
+        assert_eq!(autostart.layout.mode, StorageMode::Installed);
+        assert_eq!(autostart.layout.config, resolution.layout.config);
+
+        // Fallback to USERPROFILE when LOCALAPPDATA is unset.
+        let profile = dir.path().join("UserProfile");
+        let fallback = resolve_storage(ResolveStorageRequest {
+            mode: Some(StorageMode::Installed),
+            root: None,
+            executable: Some(exe_dir.join("other.exe")),
+            operating_system: Some("windows".into()),
+            environment: Some(BTreeMap::from([(
+                "UserProfile".into(),
+                profile.to_string_lossy().into(),
+            )])),
+        })
+        .unwrap()
+        .layout;
+        assert_eq!(
+            fallback.data,
+            profile.join("AppData/Local/Still/data")
+        );
+    }
+
+    #[test]
+    fn installed_marker_defaults_to_installed_without_breaking_explicit_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe_dir = dir.path().join("InstalledApp");
+        let local_app_data = dir.path().join("LocalAppData");
+        let explicit_dir = dir.path().join("ExplicitPortable");
+        fs::create_dir_all(&exe_dir).unwrap();
+        fs::write(exe_dir.join(INSTALLED_MARKER_FILE), "mode=installed\n").unwrap();
+        let exe = exe_dir.join("still_desktop.exe");
+
+        let default_launch = resolve_storage(ResolveStorageRequest {
+            mode: None,
+            root: None,
+            executable: Some(exe.clone()),
+            operating_system: Some("windows".into()),
+            environment: Some(BTreeMap::from([(
+                "LOCALAPPDATA".into(),
+                local_app_data.to_string_lossy().into(),
+            )])),
+        })
+        .unwrap();
+        assert_eq!(default_launch.layout.mode, StorageMode::Installed);
+        assert_eq!(
+            default_launch.layout.root,
+            local_app_data.join("Still").join("data")
+        );
+
+        let via_env = resolve_storage(ResolveStorageRequest {
+            mode: None,
+            root: None,
+            executable: Some(exe.clone()),
+            operating_system: Some("windows".into()),
+            environment: Some(BTreeMap::from([
+                ("LOCALAPPDATA".into(), local_app_data.to_string_lossy().into()),
+                (
+                    "STILL_DATA_DIR".into(),
+                    explicit_dir.to_string_lossy().into(),
+                ),
+            ])),
+        })
+        .unwrap();
+        assert_eq!(via_env.layout.mode, StorageMode::Portable);
+        assert_eq!(via_env.layout.root, explicit_dir);
+
+        let forced_portable = resolve_storage(ResolveStorageRequest {
+            mode: Some(StorageMode::Portable),
+            root: None,
+            executable: Some(exe),
+            operating_system: Some("windows".into()),
+            environment: Some(BTreeMap::from([(
+                "LOCALAPPDATA".into(),
+                local_app_data.to_string_lossy().into(),
+            )])),
+        })
+        .unwrap();
+        assert_eq!(forced_portable.layout.mode, StorageMode::Portable);
+        assert_eq!(forced_portable.layout.root, exe_dir.join("StillData"));
+    }
+
+    #[test]
+    fn macos_installed_resolution_uses_library_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let resolution = resolve_storage(ResolveStorageRequest {
+            mode: Some(StorageMode::Installed),
+            root: None,
+            executable: Some(dir.path().join("Still.app/Contents/MacOS/still_desktop")),
+            operating_system: Some("macos".into()),
+            environment: Some(BTreeMap::from([(
+                "HOME".into(),
+                home.to_string_lossy().into(),
+            )])),
+        })
+        .unwrap();
+        assert!(resolution.warnings.is_empty());
+        let support = home.join("Library/Application Support/Still");
+        assert_eq!(resolution.layout.mode, StorageMode::Installed);
+        assert_eq!(resolution.layout.root, support.join("data"));
+        assert_eq!(resolution.layout.data, support.join("data"));
+        assert_eq!(resolution.layout.config, support.join("config"));
+        assert_eq!(resolution.layout.state, support.join("state"));
+        assert_eq!(resolution.layout.cache, home.join("Library/Caches/Still"));
+        assert_eq!(
+            resolution.layout.temporary,
+            home.join("Library/Caches/Still/temp")
         );
     }
 }
