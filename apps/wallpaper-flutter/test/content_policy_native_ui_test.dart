@@ -47,9 +47,13 @@ void main() {
           onConfigurationCommitted: (_) => controller.load(),
         );
         for (final plugin in [id, 'org.wallpaper.source.local-folders']) {
+          final distPackage = Directory('../../dist/plugins/$plugin');
+          final packageDir = distPackage.existsSync()
+              ? distPackage
+              : Directory('assets/bundled-plugins/$plugin');
           await bridge.request('sources', {
             'command': 'install_plugin',
-            'package': Directory('../../dist/plugins/$plugin').absolute.path,
+            'package': packageDir.absolute.path,
           });
         }
         Future<String> create(String name) async =>

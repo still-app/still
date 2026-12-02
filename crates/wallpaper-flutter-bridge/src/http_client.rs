@@ -232,6 +232,7 @@ pub(crate) fn build_agent(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn send_and_read(
     agent: &Agent,
     method: Method,

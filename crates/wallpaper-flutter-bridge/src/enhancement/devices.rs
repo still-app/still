@@ -171,7 +171,7 @@ mod vk_loader {
                 if handle.is_null() {
                     continue;
                 }
-                let sym = unsafe { lookup_sym(handle, b"vkGetInstanceProcAddr\0".as_ptr().cast()) };
+                let sym = unsafe { lookup_sym(handle, c"vkGetInstanceProcAddr".as_ptr()) };
                 if !sym.is_null() {
                     let get_instance_proc_addr: PfnGetInstanceProcAddr =
                         unsafe { std::mem::transmute(sym) };
@@ -316,7 +316,11 @@ pub fn enumerate() -> Result<Vec<Device>, String> {
         .ok_or_else(|| "Could not resolve vkDestroyInstance".to_owned())?;
     let instance = vk_loader::VulkanInstance {
         handle: raw_instance,
-        destroy: unsafe { std::mem::transmute(destroy_ptr) },
+        destroy: unsafe {
+            std::mem::transmute::<*const std::ffi::c_void, vk_loader::PfnDestroyInstance>(
+                destroy_ptr,
+            )
+        },
     };
 
     let enumerate_pd: vk_loader::PfnEnumeratePhysicalDevices = unsafe {
