@@ -643,8 +643,7 @@ class StillAppState extends ChangeNotifier {
     _persistence.initialized();
     _scheduleStatePersist();
     _scheduleSettingsPersist();
-    if (_coreBridge is NativeCoreBridge &&
-        settingsWorkspace.autoCheckUpdates) {
+    if (_coreBridge is NativeCoreBridge && settingsWorkspace.autoCheckUpdates) {
       unawaited(settingsWorkspace.checkForUpdates(silent: true));
     }
     accountWorkspace.startBackground();

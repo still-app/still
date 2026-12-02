@@ -97,7 +97,8 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   AppReleaseInfo? get availableRelease => _updateService.availableRelease;
   DateTime? get lastUpdateCheckAt => _updateService.lastCheckedAt;
   String? get updateErrorMessage => _updateService.errorMessage;
-  bool get updateAvailable => _updateService.status == AppUpdateStatus.available;
+  bool get updateAvailable =>
+      _updateService.status == AppUpdateStatus.available;
   bool get checkingForUpdates => _updateService.checking;
   bool get startupBusy => _startupBusy;
   String? get startupError => _startupError;

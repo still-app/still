@@ -16,17 +16,14 @@ enum AppUpdateStatus { idle, checking, upToDate, available, error }
 
 @immutable
 final class AppReleaseAsset {
-  const AppReleaseAsset({
-    required this.url,
-    this.sha256,
-    this.packageType,
-  });
+  const AppReleaseAsset({required this.url, this.sha256, this.packageType});
 
-  factory AppReleaseAsset.fromJson(Map<String, Object?> json) => AppReleaseAsset(
-    url: json['url'] as String? ?? '',
-    sha256: json['sha256'] as String?,
-    packageType: json['packageType'] as String?,
-  );
+  factory AppReleaseAsset.fromJson(Map<String, Object?> json) =>
+      AppReleaseAsset(
+        url: json['url'] as String? ?? '',
+        sha256: json['sha256'] as String?,
+        packageType: json['packageType'] as String?,
+      );
 
   final String url;
   final String? sha256;
@@ -199,10 +196,7 @@ final class AppUpdateService extends ChangeNotifier {
           .join()
           .timeout(const Duration(seconds: 12));
       if (response.statusCode != HttpStatus.ok) {
-        throw HttpException(
-          'HTTP ${response.statusCode}',
-          uri: endpoint,
-        );
+        throw HttpException('HTTP ${response.statusCode}', uri: endpoint);
       }
       final decoded = jsonDecode(body);
       if (decoded is! Map) {

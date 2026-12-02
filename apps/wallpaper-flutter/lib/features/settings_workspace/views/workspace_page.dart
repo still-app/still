@@ -406,8 +406,9 @@ class _UpdatesSection extends StatelessWidget {
       ),
       AppUpdateStatus.upToDate => l10n.upToDateStatus,
       AppUpdateStatus.error => l10n.updateCheckFailed,
-      AppUpdateStatus.idle =>
-        l10n.currentVersionLabel('v${controller.currentAppVersion}'),
+      AppUpdateStatus.idle => l10n.currentVersionLabel(
+        'v${controller.currentAppVersion}',
+      ),
     };
     return TonalSection(
       key: const ValueKey('settings-updates-section'),
@@ -434,7 +435,8 @@ class _UpdatesSection extends StatelessWidget {
                           statusText,
                           key: const ValueKey('settings-update-status-text'),
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: controller.updateStatus == AppUpdateStatus.error
+                            color:
+                                controller.updateStatus == AppUpdateStatus.error
                                 ? theme.colorScheme.error
                                 : controller.updateAvailable
                                 ? theme.colorScheme.primary
@@ -452,8 +454,8 @@ class _UpdatesSection extends StatelessWidget {
                 children: [
                   OutlinedButton.icon(
                     key: const ValueKey('check-for-updates-button'),
-                    onPressed: !controller.accepting ||
-                            controller.checkingForUpdates
+                    onPressed:
+                        !controller.accepting || controller.checkingForUpdates
                         ? null
                         : controller.checkForUpdates,
                     icon: controller.checkingForUpdates

@@ -46,7 +46,10 @@ impl SourcePlugin for WallhavenPlugin {
                 },
                 SourceSetupLink {
                     label: text("Still credentials guide", "Still 凭据获取指南"),
-                    url: Url::parse("https://still.numolen.com/docs/guides/source-credentials/#wallhaven").unwrap(),
+                    url: Url::parse(
+                        "https://still.numolen.com/docs/guides/source-credentials/#wallhaven",
+                    )
+                    .unwrap(),
                 },
             ],
             credential_groups: Vec::new(),

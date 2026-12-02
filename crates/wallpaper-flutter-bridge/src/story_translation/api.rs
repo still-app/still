@@ -75,20 +75,19 @@ fn call(
     check(cancel)?;
     let use_proxy = config.execution != Execution::LocalService;
     // Pin localhost instead of trusting mutable resolver mappings.
-    let pinned = if config.execution == Execution::LocalService
-        && base.host_str() == Some("localhost")
-    {
-        let port = base.port_or_known_default().unwrap_or(80);
-        Some((
-            "localhost",
-            vec![
-                SocketAddr::from(([127, 0, 0, 1], port)),
-                SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], port)),
-            ],
-        ))
-    } else {
-        None
-    };
+    let pinned =
+        if config.execution == Execution::LocalService && base.host_str() == Some("localhost") {
+            let port = base.port_or_known_default().unwrap_or(80);
+            Some((
+                "localhost",
+                vec![
+                    SocketAddr::from(([127, 0, 0, 1], port)),
+                    SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], port)),
+                ],
+            ))
+        } else {
+            None
+        };
     let agent = http_client::build_agent(
         CONNECT_TIMEOUT,
         TOTAL_TIMEOUT,
@@ -107,7 +106,9 @@ fn call(
         None => Vec::new(),
     };
     let payload = body
-        .map(|v| serde_json::to_vec(&v).map_err(|_| "Cannot encode translation request".to_string()))
+        .map(|v| {
+            serde_json::to_vec(&v).map_err(|_| "Cannot encode translation request".to_string())
+        })
         .transpose()?;
     let method = if payload.is_some() {
         Method::Post
@@ -138,13 +139,9 @@ fn call(
     })?;
     check(cancel)?;
     if !(200..300).contains(&meta.status) {
-        return Err(format!(
-            "Translation service returned HTTP {}",
-            meta.status
-        ));
+        return Err(format!("Translation service returned HTTP {}", meta.status));
     }
-    serde_json::from_slice(&bytes)
-        .map_err(|_| "Translation service returned invalid JSON".into())
+    serde_json::from_slice(&bytes).map_err(|_| "Translation service returned invalid JSON".into())
 }
 pub(super) fn probe(
     config: &Configuration,

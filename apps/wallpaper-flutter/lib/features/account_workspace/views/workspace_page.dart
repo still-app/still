@@ -253,7 +253,9 @@ class _AccountWorkspacePageState extends State<AccountWorkspacePage>
                           : () => controller.signIn(idpHint: provider),
                       icon: Icon(_socialProviderIcon(provider), size: 18),
                       label: Text(
-                        l10n.continueWithProvider(_socialProviderLabel(provider)),
+                        l10n.continueWithProvider(
+                          _socialProviderLabel(provider),
+                        ),
                       ),
                     ),
                 ],
@@ -485,8 +487,9 @@ class _AccountWorkspacePageState extends State<AccountWorkspacePage>
     'apple' => 'Apple',
     'github' => 'GitHub',
     'microsoft' => 'Microsoft',
-    _ => provider.isEmpty
-        ? provider
-        : '${provider[0].toUpperCase()}${provider.substring(1)}',
+    _ =>
+      provider.isEmpty
+          ? provider
+          : '${provider[0].toUpperCase()}${provider.substring(1)}',
   };
 }

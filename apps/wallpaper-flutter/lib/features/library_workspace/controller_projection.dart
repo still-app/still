@@ -23,11 +23,7 @@ extension _LibraryWorkspaceProjection on LibraryWorkspaceController {
             !_banned.contains(asset.id) &&
             (_activeView != LibraryView.saved || _isLocalLibraryAsset(asset)) &&
             (_activeView != LibraryView.favorites || asset.favorite) &&
-            query.matches(
-              asset,
-              minDisplayWidth: minW,
-              minDisplayHeight: minH,
-            ),
+            query.matches(asset, minDisplayWidth: minW, minDisplayHeight: minH),
       ),
     );
   }

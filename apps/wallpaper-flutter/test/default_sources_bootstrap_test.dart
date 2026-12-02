@@ -12,9 +12,7 @@ import 'package:still_desktop/services/source_manager.dart';
 import 'package:still_desktop/services/story_translation_service.dart';
 
 class _FakeBridge implements CoreBridge {
-  _FakeBridge({
-    List<Map<String, Object?>> initialInstances = const [],
-  }) {
+  _FakeBridge({List<Map<String, Object?>> initialInstances = const []}) {
     instances.addAll(initialInstances);
   }
 
@@ -56,8 +54,7 @@ class _FakeBridge implements CoreBridge {
                   'description': 'Test plugin',
                   'allowed_hosts': const <String>[],
                 },
-                'logo_data_url':
-                    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAkklEQVR4nO3QuxVAAAAEQV3oQKB3tShBKZQg8J71mWDzuxnGad7/3FAPqANQD6gDUA+oA1APqANQD6gDUA+oex3Asq2nAQAAAAAAAAAAAAAA4HkAVw8AAAAAAAAAAAAAABAB1AcAAAAAAAAAAAAAAAAAAAAAAPcDfC0A9YA6APWAOgD1gDoA9YA6APWAOgD1gLoDDqsDDRtZxGwAAAAASUVORK5CYII=',
+                'logo_data_url': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAkklEQVR4nO3QuxVAAAAEQV3oQKB3tShBKZQg8J71mWDzuxnGad7/3FAPqANQD6gDUA+oA1APqANQD6gDUA+oex3Asq2nAQAAAAAAAAAAAAAA4HkAVw8AAAAAAAAAAAAAABAB1AcAAAAAAAAAAAAAAAAAAAAAAPcDfC0A9YA6APWAOgD1gDoA9YA6APWAOgD1gLoDDqsDDRtZxGwAAAAASUVORK5CYII=',
                 'capabilities': {
                   'list': true,
                   'search': false,
@@ -142,57 +139,59 @@ Future<(PluginsWorkspaceController, SourceManager, Directory)> _buildHarness(
 }
 
 void main() {
-  test('bootstraps Bing, NASA APOD, and Unsplash once on a fresh profile', () async {
-    final bridge = _FakeBridge();
-    final (plugins, sources, dir) = await _buildHarness(bridge);
-    addTearDown(() async {
-      plugins.dispose();
-      sources.dispose();
-      await dir.delete(recursive: true);
-    });
+  test(
+    'bootstraps Bing, NASA APOD, and Unsplash once on a fresh profile',
+    () async {
+      final bridge = _FakeBridge();
+      final (plugins, sources, dir) = await _buildHarness(bridge);
+      addTearDown(() async {
+        plugins.dispose();
+        sources.dispose();
+        await dir.delete(recursive: true);
+      });
 
-    final created = await bootstrapDefaultSources(
-      bridge: bridge,
-      plugins: plugins,
-      sources: sources,
-      localeTag: 'zh-CN',
-    );
-    expect(created, isTrue);
-    expect(bridge.settings[defaultSourcesBootstrapSettingKey], 'done');
-    expect(
-      bridge.instances.map((e) => e['plugin_id']),
-      [
+      final created = await bootstrapDefaultSources(
+        bridge: bridge,
+        plugins: plugins,
+        sources: sources,
+        localeTag: 'zh-CN',
+      );
+      expect(created, isTrue);
+      expect(bridge.settings[defaultSourcesBootstrapSettingKey], 'done');
+      expect(bridge.instances.map((e) => e['plugin_id']), [
         'org.wallpaper.source.bing',
         'org.wallpaper.source.nasa-apod',
         'org.wallpaper.source.unsplash',
-      ],
-    );
-    expect(bridge.pluginEnabled['org.wallpaper.source.bing'], isTrue);
-    expect(bridge.pluginEnabled['org.wallpaper.source.nasa-apod'], isTrue);
-    expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isTrue);
+      ]);
+      expect(bridge.pluginEnabled['org.wallpaper.source.bing'], isTrue);
+      expect(bridge.pluginEnabled['org.wallpaper.source.nasa-apod'], isTrue);
+      expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isTrue);
 
-    final bingConfig = bridge.savedConfigs
-        .firstWhere((e) => e['id'] == 'inst-1')['config'] as Map;
-    expect(bingConfig['market'], 'zh-CN');
-    expect(bingConfig['quality'], 'uhd');
+      final bingConfig =
+          bridge.savedConfigs.firstWhere((e) => e['id'] == 'inst-1')['config']
+              as Map;
+      expect(bingConfig['market'], 'zh-CN');
+      expect(bingConfig['quality'], 'uhd');
 
-    final unsplashConfig = bridge.savedConfigs
-        .firstWhere((e) => e['id'] == 'inst-3')['config'] as Map;
-    expect(unsplashConfig['mode'], 'topic');
-    expect(unsplashConfig['identifier'], 'wallpapers');
+      final unsplashConfig =
+          bridge.savedConfigs.firstWhere((e) => e['id'] == 'inst-3')['config']
+              as Map;
+      expect(unsplashConfig['mode'], 'topic');
+      expect(unsplashConfig['identifier'], 'wallpapers');
 
-    // Second launch never recreates even if the user removed all instances.
-    bridge.instances.clear();
-    await sources.load();
-    final secondRun = await bootstrapDefaultSources(
-      bridge: bridge,
-      plugins: plugins,
-      sources: sources,
-      localeTag: 'zh-CN',
-    );
-    expect(secondRun, isFalse);
-    expect(bridge.instances, isEmpty);
-  });
+      // Second launch never recreates even if the user removed all instances.
+      bridge.instances.clear();
+      await sources.load();
+      final secondRun = await bootstrapDefaultSources(
+        bridge: bridge,
+        plugins: plugins,
+        sources: sources,
+        localeTag: 'zh-CN',
+      );
+      expect(secondRun, isFalse);
+      expect(bridge.instances, isEmpty);
+    },
+  );
 
   test('never modifies an existing profile that already has sources', () async {
     final bridge = _FakeBridge(

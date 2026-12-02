@@ -54,7 +54,10 @@ impl SourcePlugin for UnsplashPlugin {
                 },
                 SourceSetupLink {
                     label: text("Still credentials guide", "Still 凭据获取指南"),
-                    url: Url::parse("https://still.numolen.com/docs/guides/source-credentials/#unsplash").unwrap(),
+                    url: Url::parse(
+                        "https://still.numolen.com/docs/guides/source-credentials/#unsplash",
+                    )
+                    .unwrap(),
                 },
             ],
             credential_groups: Vec::new(),
@@ -260,8 +263,8 @@ impl SourcePlugin for UnsplashPlugin {
         else {
             return Ok(None);
         };
-        let parsed = Url::parse(raw_url)
-            .map_err(|error| PluginError::InvalidResponse(error.to_string()))?;
+        let parsed =
+            Url::parse(raw_url).map_err(|error| PluginError::InvalidResponse(error.to_string()))?;
 
         if has_access_key(config) {
             return Ok(Some(HostHttpRequest {
@@ -287,8 +290,7 @@ impl SourcePlugin for UnsplashPlugin {
 
         // Route download tracking through Still's official relay so Unsplash
         // receives the required download event without exposing the server key.
-        let mut relay_url =
-            Url::parse(&format!("{STILL_UNSPLASH_RELAY_BASE}/download")).unwrap();
+        let mut relay_url = Url::parse(&format!("{STILL_UNSPLASH_RELAY_BASE}/download")).unwrap();
         {
             let mut pairs = relay_url.query_pairs_mut();
             pairs.append_pair("photo_id", &item.id);

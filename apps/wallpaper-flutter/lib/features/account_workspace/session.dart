@@ -67,19 +67,17 @@ final class AccountSession extends ChangeNotifier {
     });
   }
 
-  Future<bool> signIn({bool register = false, String? idpHint}) => authorize(
-    'sign_in_failed',
-    () async {
-      final current = service;
-      final accountSession = current is OidcSignInWithOptionsSyncService
-          ? await current.signInWithOptions(
-              register: register,
-              idpHint: idpHint,
-            )
-          : await current.signIn();
-      await _finishSignIn(accountSession);
-    },
-  );
+  Future<bool> signIn({bool register = false, String? idpHint}) =>
+      authorize('sign_in_failed', () async {
+        final current = service;
+        final accountSession = current is OidcSignInWithOptionsSyncService
+            ? await current.signInWithOptions(
+                register: register,
+                idpHint: idpHint,
+              )
+            : await current.signIn();
+        await _finishSignIn(accountSession);
+      });
 
   Future<void> refreshServerInfo() async {
     final refreshable = service;

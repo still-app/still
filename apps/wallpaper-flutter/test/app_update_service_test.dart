@@ -55,7 +55,8 @@ void main() {
   test('AppUpdateService reports upToDate and preserves errors only on manual checks', () async {
     final upToDate = AppUpdateService(
       currentVersion: '0.1.0',
-      fetcher: (_) async => const AppReleaseInfo(version: '0.1.0', tag: 'v0.1.0'),
+      fetcher: (_) async =>
+          const AppReleaseInfo(version: '0.1.0', tag: 'v0.1.0'),
     );
     await upToDate.checkForUpdates();
     expect(upToDate.status, AppUpdateStatus.upToDate);
@@ -75,7 +76,9 @@ void main() {
     final defaults = PersistedAppSettings.fromJson(const {});
     expect(defaults.autoCheckUpdates, isTrue);
 
-    final disabled = PersistedAppSettings.fromJson(const {'autoCheckUpdates': false});
+    final disabled = PersistedAppSettings.fromJson(const {
+      'autoCheckUpdates': false,
+    });
     expect(disabled.autoCheckUpdates, isFalse);
     expect(disabled.toJson()['autoCheckUpdates'], isFalse);
   });

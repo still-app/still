@@ -42,12 +42,12 @@ jobs:
           STILL_DOCS_BASE: ${{ vars.STILL_DOCS_BASE || '/still' }}
         run: npm run build
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && vars.ENABLE_GITHUB_PAGES == 'true'
         with:
           path: apps/docs/dist
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.ENABLE_GITHUB_PAGES == 'true'
     needs: build
     runs-on: ubuntu-24.04
     environment:

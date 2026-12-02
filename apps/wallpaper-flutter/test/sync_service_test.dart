@@ -484,55 +484,52 @@ void main() {
     },
   );
 
-  test(
-    'OIDC authorization URL supports registration prompt and kc_idp_hint and server info parses socialProviders',
-    () {
-      final config = SyncEndpointConfiguration(
-        cloudBaseUrl: Uri.parse('https://still.numolen.com'),
-        issuer: Uri.parse('https://id.numolen.com/realms/still'),
-        clientId: 'still-desktop',
-      );
-      final registerUri = OidcAuthClient.buildAuthorizationUri(
-        authorizationEndpoint: Uri.parse(
-          'https://id.numolen.com/realms/still/protocol/openid-connect/auth',
-        ),
-        configuration: config,
-        redirectUri: Uri.parse('http://127.0.0.1:43210/callback'),
-        state: 'state-1',
-        challenge: 'challenge-1',
-        register: true,
-        idpHint: 'Google',
-      );
-      expect(registerUri.queryParameters['prompt'], 'create');
-      expect(registerUri.queryParameters['kc_idp_hint'], 'Google');
-      expect(registerUri.queryParameters['client_id'], 'still-desktop');
+  test('OIDC authorization URL supports registration prompt and kc_idp_hint and server info parses socialProviders', () {
+    final config = SyncEndpointConfiguration(
+      cloudBaseUrl: Uri.parse('https://still.numolen.com'),
+      issuer: Uri.parse('https://id.numolen.com/realms/still'),
+      clientId: 'still-desktop',
+    );
+    final registerUri = OidcAuthClient.buildAuthorizationUri(
+      authorizationEndpoint: Uri.parse(
+        'https://id.numolen.com/realms/still/protocol/openid-connect/auth',
+      ),
+      configuration: config,
+      redirectUri: Uri.parse('http://127.0.0.1:43210/callback'),
+      state: 'state-1',
+      challenge: 'challenge-1',
+      register: true,
+      idpHint: 'Google',
+    );
+    expect(registerUri.queryParameters['prompt'], 'create');
+    expect(registerUri.queryParameters['kc_idp_hint'], 'Google');
+    expect(registerUri.queryParameters['client_id'], 'still-desktop');
 
-      final plainUri = OidcAuthClient.buildAuthorizationUri(
-        authorizationEndpoint: Uri.parse(
-          'https://id.numolen.com/realms/still/protocol/openid-connect/auth',
-        ),
-        configuration: config,
-        redirectUri: Uri.parse('http://127.0.0.1:43210/callback'),
-        state: 'state-2',
-        challenge: 'challenge-2',
-      );
-      expect(plainUri.queryParameters.containsKey('prompt'), isFalse);
-      expect(plainUri.queryParameters.containsKey('kc_idp_hint'), isFalse);
+    final plainUri = OidcAuthClient.buildAuthorizationUri(
+      authorizationEndpoint: Uri.parse(
+        'https://id.numolen.com/realms/still/protocol/openid-connect/auth',
+      ),
+      configuration: config,
+      redirectUri: Uri.parse('http://127.0.0.1:43210/callback'),
+      state: 'state-2',
+      challenge: 'challenge-2',
+    );
+    expect(plainUri.queryParameters.containsKey('prompt'), isFalse);
+    expect(plainUri.queryParameters.containsKey('kc_idp_hint'), isFalse);
 
-      final info = SyncServerInfo.fromJson({
-        'service': 'still-cloud',
-        'version': '0.1.0',
-        'mode': 'hosted',
-        'authModes': ['oidc'],
-        'registrationEnabled': false,
-        'inviteCodeRequired': false,
-        'billingEnabled': true,
-        'socialProviders': ['Google', 'apple', ''],
-        'syncEntities': ['wallpaper_asset'],
-      });
-      expect(info.socialProviders, ['google', 'apple']);
-    },
-  );
+    final info = SyncServerInfo.fromJson({
+      'service': 'still-cloud',
+      'version': '0.1.0',
+      'mode': 'hosted',
+      'authModes': ['oidc'],
+      'registrationEnabled': false,
+      'inviteCodeRequired': false,
+      'billingEnabled': true,
+      'socialProviders': ['Google', 'apple', ''],
+      'syncEntities': ['wallpaper_asset'],
+    });
+    expect(info.socialProviders, ['google', 'apple']);
+  });
 }
 
 Future<void> _completeLoopbackAuthorization(Uri authorizationUri) async {

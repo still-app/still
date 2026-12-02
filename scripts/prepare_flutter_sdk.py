@@ -27,10 +27,13 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def git(root, *arguments):
+def git(root, *arguments, input_bytes=None):
     return subprocess.check_output(
         ["git", "-c", "core.longpaths=true", "-C", str(root), *arguments],
-        stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+        input=input_bytes,
+        stderr=subprocess.STDOUT,
+        text=input_bytes is None,
+        encoding="utf-8" if input_bytes is None else None,
     ).strip()
 
 
@@ -116,7 +119,7 @@ def main():
     lock_path = DEPENDENCY / "lock.json"
     lock = json.loads(lock_path.read_text())
     patch = DEPENDENCY / "semantics.patch"
-    require(digest(patch) == lock["patch_sha256"], "Dependency patch hash mismatch")
+    require(digest(patch, True) == lock["patch_sha256"], "Dependency patch hash mismatch")
     output = (args.verify or args.output)
     require(output is not None, "Supply --verify, or --sdk and --output")
     require(not shared_link(output), "Output must be an ordinary directory")
@@ -145,8 +148,9 @@ def main():
     git(output, "config", "core.autocrlf", "false")
     git(output, "checkout", "--detach", lock["framework_revision"])
     shutil.copytree(extended(source / "bin/cache"), extended(output / "bin/cache"))
-    git(output, "apply", "--check", str(patch))
-    git(output, "apply", str(patch))
+    patch_lf = patch.read_bytes().replace(b"\r\n", b"\n")
+    git(output, "apply", "--check", "-", input_bytes=patch_lf)
+    git(output, "apply", "-", input_bytes=patch_lf)
     validate(output, lock, True)
     require(cache_digest(output, True) == cache, "Copied cache differs from input")
     receipt.write_text(json.dumps({"lock_sha256": digest(lock_path), "cache": cache,

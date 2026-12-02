@@ -294,7 +294,10 @@ fn download(
             continue;
         }
         if !(200..300).contains(&meta.status) {
-            return Err(format!("HTTP status error ({}) for url ({})", meta.status, target));
+            return Err(format!(
+                "HTTP status error ({}) for url ({})",
+                meta.status, target
+            ));
         }
         let entries = decode(
             &bytes,
@@ -302,11 +305,7 @@ fn download(
             Some(target.as_str()),
             usize::from(definition.max_entries),
         )?;
-        validate_entries(
-            &entries,
-            usize::from(definition.max_entries),
-            max_bytes,
-        )?;
+        validate_entries(&entries, usize::from(definition.max_entries), max_bytes)?;
         return Ok(entries);
     }
     Err("Too many text source redirects".into())

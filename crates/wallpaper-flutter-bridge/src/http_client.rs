@@ -153,7 +153,9 @@ impl Resolver for PinnedResolver {
         timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         if let Some(host) = uri.host()
-            && host.trim_matches(['[', ']']).eq_ignore_ascii_case(&self.host)
+            && host
+                .trim_matches(['[', ']'])
+                .eq_ignore_ascii_case(&self.host)
         {
             let port = uri.port_u16().unwrap_or(match uri.scheme_str() {
                 Some("https") => 443,
@@ -298,7 +300,9 @@ pub(crate) fn send_and_read(
         return Ok((meta, Vec::new()));
     }
     if content_length.is_some_and(|len| len > max_bytes as u64) {
-        return Err(HttpError::Transport("Response exceeds the size limit".into()));
+        return Err(HttpError::Transport(
+            "Response exceeds the size limit".into(),
+        ));
     }
 
     let mut reader = response.into_body().into_reader();
@@ -320,7 +324,9 @@ pub(crate) fn send_and_read(
             break;
         }
         if bytes.len().saturating_add(n) > max_bytes {
-            return Err(HttpError::Transport("Response exceeds the size limit".into()));
+            return Err(HttpError::Transport(
+                "Response exceeds the size limit".into(),
+            ));
         }
         bytes.extend_from_slice(&buf[..n]);
         on_chunk(bytes.len(), content_length).map_err(|msg| {

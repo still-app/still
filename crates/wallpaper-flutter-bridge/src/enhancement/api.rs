@@ -120,7 +120,10 @@ pub fn request(
             |received, total| {
                 job.check()?;
                 if download {
-                    job.progress("downloading", total.map(|size| received as f64 / size as f64));
+                    job.progress(
+                        "downloading",
+                        total.map(|size| received as f64 / size as f64),
+                    );
                 }
                 Ok(())
             },
@@ -136,7 +139,10 @@ pub fn request(
             if redirects >= 5 {
                 return Err("Too many resource redirects".into());
             }
-            let location = meta.location.as_deref().ok_or("Invalid resource redirect")?;
+            let location = meta
+                .location
+                .as_deref()
+                .ok_or("Invalid resource redirect")?;
             url = url
                 .join(location)
                 .map_err(|_| "Invalid resource redirect")?;

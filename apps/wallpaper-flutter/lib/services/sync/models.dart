@@ -297,14 +297,16 @@ abstract interface class SyncService {
   Future<void> signOut();
 }
 
-abstract interface class OidcSignInWithOptionsSyncService implements SyncService {
+abstract interface class OidcSignInWithOptionsSyncService
+    implements SyncService {
   Future<SyncAccountSession> signInWithOptions({
     bool register = false,
     String? idpHint,
   });
 }
 
-abstract interface class ServerInfoRefreshableSyncService implements SyncService {
+abstract interface class ServerInfoRefreshableSyncService
+    implements SyncService {
   Future<SyncServerInfo?> refreshConfiguredServerInfo();
 }
 

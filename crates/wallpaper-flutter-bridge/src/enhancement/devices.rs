@@ -2,11 +2,7 @@
 //! never assumed to match NCNN's private device order.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::BTreeMap,
-    ffi::CStr,
-    ptr,
-};
+use std::{collections::BTreeMap, ffi::CStr, ptr};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Device {
@@ -137,8 +133,11 @@ mod vk_loader {
     pub type PfnGetInstanceProcAddr =
         unsafe extern "system" fn(VkInstance, *const c_char) -> *const c_void;
     pub type PfnEnumerateInstanceVersion = unsafe extern "system" fn(*mut u32) -> VkResult;
-    pub type PfnCreateInstance =
-        unsafe extern "system" fn(*const VkInstanceCreateInfo, *const c_void, *mut VkInstance) -> VkResult;
+    pub type PfnCreateInstance = unsafe extern "system" fn(
+        *const VkInstanceCreateInfo,
+        *const c_void,
+        *mut VkInstance,
+    ) -> VkResult;
     pub type PfnDestroyInstance = unsafe extern "system" fn(VkInstance, *const c_void);
     pub type PfnEnumeratePhysicalDevices =
         unsafe extern "system" fn(VkInstance, *mut u32, *mut VkPhysicalDevice) -> VkResult;
@@ -281,9 +280,10 @@ pub fn enumerate() -> Result<Vec<Device>, String> {
             "Vulkan 1.1 is required to bind a tested device to its hardware/driver identity".into(),
         );
     }
-    let create_ptr = unsafe { lib.proc_addr(ptr::null_mut(), b"vkCreateInstance\0") }.ok_or_else(
-        || "Could not create a Vulkan discovery instance: missing vkCreateInstance".to_owned(),
-    )?;
+    let create_ptr =
+        unsafe { lib.proc_addr(ptr::null_mut(), b"vkCreateInstance\0") }.ok_or_else(|| {
+            "Could not create a Vulkan discovery instance: missing vkCreateInstance".to_owned()
+        })?;
     let create_instance: vk_loader::PfnCreateInstance = unsafe { std::mem::transmute(create_ptr) };
 
     let app = vk_loader::VkApplicationInfo {
@@ -349,7 +349,9 @@ pub fn enumerate() -> Result<Vec<Device>, String> {
     let mut count = 0u32;
     let res = unsafe { enumerate_pd(instance.handle, &mut count, ptr::null_mut()) };
     if res < 0 {
-        return Err(format!("Could not enumerate Vulkan devices: VkResult({res})"));
+        return Err(format!(
+            "Could not enumerate Vulkan devices: VkResult({res})"
+        ));
     }
     if count > 32 {
         return Err("Vulkan device inventory exceeds the supported discovery bound".into());
@@ -358,7 +360,9 @@ pub fn enumerate() -> Result<Vec<Device>, String> {
     if count > 0 {
         let res = unsafe { enumerate_pd(instance.handle, &mut count, handles.as_mut_ptr()) };
         if res < 0 {
-            return Err(format!("Could not enumerate Vulkan devices: VkResult({res})"));
+            return Err(format!(
+                "Could not enumerate Vulkan devices: VkResult({res})"
+            ));
         }
         handles.truncate(count as usize);
     }

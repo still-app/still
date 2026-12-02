@@ -81,25 +81,28 @@ class _AvailableBridge extends _FakeBridge {
 }
 
 void main() {
-  test('interleaveAssetsBySource mixes wallpapers round-robin across sources', () {
-    final assets = [
-      _asset('b1', 'bing'),
-      _asset('b2', 'bing'),
-      _asset('b3', 'bing'),
-      _asset('n1', 'nasa-apod'),
-      _asset('n2', 'nasa-apod'),
-      _asset('u1', 'unsplash'),
-    ];
-    final mixed = interleaveAssetsBySource(assets);
-    expect(mixed.map((a) => a.id).toList(), [
-      'b1',
-      'n1',
-      'u1',
-      'b2',
-      'n2',
-      'b3',
-    ]);
-  });
+  test(
+    'interleaveAssetsBySource mixes wallpapers round-robin across sources',
+    () {
+      final assets = [
+        _asset('b1', 'bing'),
+        _asset('b2', 'bing'),
+        _asset('b3', 'bing'),
+        _asset('n1', 'nasa-apod'),
+        _asset('n2', 'nasa-apod'),
+        _asset('u1', 'unsplash'),
+      ];
+      final mixed = interleaveAssetsBySource(assets);
+      expect(mixed.map((a) => a.id).toList(), [
+        'b1',
+        'n1',
+        'u1',
+        'b2',
+        'n2',
+        'b3',
+      ]);
+    },
+  );
 
   test('GalleryFeed requests initial re-interleave when late sources finish startup', () async {
     final policy = ContentPolicyController(_FakeBridge(const {}));
@@ -121,7 +124,10 @@ void main() {
 
     feed.reset();
     await feed.loadMore();
-    final firstThreeSources = feed.visible.take(3).map((a) => a.sourceInstanceId).toSet();
+    final firstThreeSources = feed.visible
+        .take(3)
+        .map((a) => a.sourceInstanceId)
+        .toSet();
     expect(firstThreeSources, {'bing', 'nasa-apod', 'unsplash'});
   });
 
@@ -131,7 +137,9 @@ void main() {
   });
 
   test('AutomationController steps sequentially along gallery order without jumping', () async {
-    final tempDir = await Directory.systemTemp.createTemp('still-seq-playback-');
+    final tempDir = await Directory.systemTemp.createTemp(
+      'still-seq-playback-',
+    );
     addTearDown(() async {
       if (await tempDir.exists()) await tempDir.delete(recursive: true);
     });
@@ -185,7 +193,10 @@ void main() {
       },
     );
     await controller.initialize({'enabled': true, 'shuffle': false});
-    expect(controller.config?.defaultPolicy?.rule.selectionMode, RotationSelectionMode.sequential);
+    expect(
+      controller.config?.defaultPolicy?.rule.selectionMode,
+      RotationSelectionMode.sequential,
+    );
 
     await controller.rotateNow();
     await controller.rotateNow();

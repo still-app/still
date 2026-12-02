@@ -50,9 +50,7 @@ Future<bool> bootstrapDefaultSources({
     return false;
   }
 
-  final installedIds = {
-    for (final plugin in plugins.sourcePlugins) plugin.id,
-  };
+  final installedIds = {for (final plugin in plugins.sourcePlugins) plugin.id};
   final rawLocale = (localeTag ?? Platform.localeName).toLowerCase();
   final zh = rawLocale.startsWith('zh');
 
@@ -63,10 +61,7 @@ Future<bool> bootstrapDefaultSources({
       zhName: '必应每日壁纸',
       enContentName: 'Daily',
       zhContentName: '每日精选',
-      config: {
-        'market': zh ? 'zh-CN' : 'en-US',
-        'quality': 'uhd',
-      },
+      config: {'market': zh ? 'zh-CN' : 'en-US', 'quality': 'uhd'},
     ),
     const DefaultSourceSpec(
       pluginId: 'org.wallpaper.source.nasa-apod',
@@ -74,9 +69,7 @@ Future<bool> bootstrapDefaultSources({
       zhName: 'NASA 每日天文一图',
       enContentName: 'Archive',
       zhContentName: '天文图库',
-      config: {
-        'history_days': 730,
-      },
+      config: {'history_days': 730},
     ),
     const DefaultSourceSpec(
       pluginId: 'org.wallpaper.source.unsplash',
