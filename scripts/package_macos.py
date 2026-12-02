@@ -89,7 +89,7 @@ def build_dmg(app: Path, output: Path, *, volume_name: str = "Still", identity: 
             "-volname", volume_name,
             "-srcfolder", str(staging),
             "-ov",
-            "-format", "UDZO",
+            "-format", "ULMO",
             str(tmp_dmg),
         ])
         if identity:
@@ -122,9 +122,11 @@ def notarize_dmg(dmg: Path) -> None:
 
 def build_tarball(app: Path, output: Path, *, plugins: Path | None = None) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
-    tmp = output.with_suffix(".tar.gz.tmp")
+    tmp = output.with_name(output.name + ".tmp")
+    mode = "w:xz" if output.name.endswith(".tar.xz") else "w:gz"
+    open_kwargs = {"preset": 9} if mode == "w:xz" else {"compresslevel": 9}
     try:
-        with tarfile.open(tmp, "w:gz") as archive:
+        with tarfile.open(tmp, mode, **open_kwargs) as archive:
             archive.add(app, arcname="Still.app")
             archive.add(ROOT / "LICENSE", arcname="LICENSE")
             archive.add(ROOT / "THIRD_PARTY_NOTICES.txt", arcname="THIRD_PARTY_NOTICES.txt")

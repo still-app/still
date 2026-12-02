@@ -24,8 +24,19 @@ def prepare(output: Path, metadata: dict) -> None:
     source_paths = [ROOT / "crates/wallpaper-plugin-sdk", *directories]
     source_files = [ROOT / "Cargo.lock", ROOT / "LICENSE",
                     ROOT / "scripts/package_plugins.py", ROOT / "scripts/plugin_common.py"]
+    excluded_parts = {"target", "StillData", "__pycache__", ".git", "research"}
+    excluded_rel = {
+        "plugins/super-resolution/RESEARCH.zh-CN.md",
+        "plugins/super-resolution/DESIGN.zh-CN.md",
+    }
     for directory in source_paths:
-        source_files.extend(path for path in sorted(directory.rglob("*")) if path.is_file())
+        for path in sorted(directory.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(ROOT)
+            if any(part in excluded_parts for part in rel.parts) or rel.as_posix() in excluded_rel:
+                continue
+            source_files.append(path)
     workspace = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
     workspace = re.sub(r"members = \[.*?\]", 'members = ["crates/wallpaper-plugin-sdk", "plugins/*"]',
                        workspace, count=1, flags=re.S)
