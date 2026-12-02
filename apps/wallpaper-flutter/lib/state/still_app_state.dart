@@ -100,6 +100,7 @@ class StillAppState extends ChangeNotifier {
           : null,
       primaryDisplaySize: _primaryDisplaySize,
       tasteProfile: tasteProfile,
+      isBootstrapping: () => bootstrapping,
     );
     _logSink = logSink ?? PortableLogService(paths: _wallpaperService.paths);
     settingsWorkspace = SettingsWorkspaceController(
@@ -266,7 +267,9 @@ class StillAppState extends ChangeNotifier {
       reloadCatalog: pluginsWorkspace.reloadAfterCommit,
       inventoryError: () => pluginsWorkspace.inventoryError,
       onConfigurationChanged: _sourceConfigurationChanged,
+      isBootstrapping: () => bootstrapping,
     )..addListener(_notifyIfActive);
+    _pluginsReady = true;
     final resolvedSyncService =
         syncService ?? PortableOidcSyncService(paths: _wallpaperService.paths);
     accountWorkspace = AccountWorkspaceController(
@@ -360,6 +363,10 @@ class StillAppState extends ChangeNotifier {
   }
 
   bool _sessionReady = false;
+  bool _pluginsReady = false;
+  bool get bootstrapping =>
+      !_initializationComplete ||
+      (_pluginsReady && pluginsWorkspace.bootstrapping);
 
   (int, int) _primaryDisplaySize() {
     if (!_sessionReady) return (0, 0);
@@ -631,6 +638,7 @@ class StillAppState extends ChangeNotifier {
     if (_disposed) return;
     await library.refreshSources();
     if (_disposed) return;
+    library.startBackgroundLoading();
     await Future.wait([_initializePlatform(), settingsWorkspace.initialize()]);
     if (_disposed) return;
     if (_coreBridge.available) await automationWorkspace.initialize();
@@ -640,6 +648,8 @@ class StillAppState extends ChangeNotifier {
     await _wallpaperSyncBridge.initializeAndSyncAccount();
     if (_disposed) return;
     _initializationComplete = true;
+    library.notifyBootstrapChanged();
+    sourcesWorkspace.notifyBootstrapChanged();
     _persistence.initialized();
     _scheduleStatePersist();
     _scheduleSettingsPersist();
@@ -660,7 +670,6 @@ class StillAppState extends ChangeNotifier {
     }
     await automationWorkspace.runtime.start();
     if (_disposed) return;
-    library.startBackgroundLoading();
     pluginsWorkspace.startBackground();
     _tray = StillTrayIntegration(
       library: library,

@@ -60,7 +60,18 @@ class SourcesWorkspacePage extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             if (extensions != null) extensions!(context),
-            if (controller.visibleInstances.isEmpty)
+            if (controller.visibleInstances.isEmpty &&
+                (controller.busy || controller.bootstrapping))
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 48),
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              )
+            else if (controller.visibleInstances.isEmpty)
               EmptyPageState(
                 icon: Icons.public_outlined,
                 title: l10n.sourceNoInstancesFound,

@@ -195,6 +195,13 @@ pub(crate) fn parse_package_manifest(source: &str) -> Result<PluginPackageManife
     Ok(toml::from_str(source)?)
 }
 
+/// Reads only the declared package identifier from `plugin.toml`, if readable.
+pub fn package_manifest_id(package: &Path) -> Option<String> {
+    let source = fs::read_to_string(package.join("plugin.toml")).ok()?;
+    let manifest = parse_package_manifest(&source).ok()?;
+    (!manifest.id.is_empty()).then_some(manifest.id)
+}
+
 pub(crate) fn safe_module_path(package: &Path, module: &str) -> Result<PathBuf, RegistryError> {
     safe_package_path(package, module, "module")
 }

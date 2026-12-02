@@ -16,7 +16,9 @@ final class LibraryMasonryTracker {
   LibraryView _lastView = LibraryView.home;
   bool _lastPlaying = false;
   bool _lastFeedBusy = false;
+  bool _lastFeedLoading = false;
   bool _lastWifiWait = false;
+  bool _lastBootstrapping = false;
 
   ValueListenable<bool> selectionFor(String id, String? currentSelectedId) =>
       selection.putIfAbsent(id, () => ValueNotifier(currentSelectedId == id));
@@ -37,6 +39,7 @@ final class LibraryMasonryTracker {
     required String? selectedId,
     required bool playing,
     required LibraryFeedState feed,
+    bool bootstrapping = false,
   }) {
     if (_previousSelectedId != selectedId) {
       if (_previousSelectedId case final prev?) {
@@ -50,7 +53,9 @@ final class LibraryMasonryTracker {
     final changed =
         activeView != _lastView ||
         playing != _lastPlaying ||
+        bootstrapping != _lastBootstrapping ||
         feed.busy != _lastFeedBusy ||
+        feed.loading != _lastFeedLoading ||
         feed.waitingForWifi != _lastWifiWait ||
         domains.contains(LibraryChangeDomain.catalog) ||
         domains.contains(LibraryChangeDomain.favorites) ||
@@ -59,7 +64,9 @@ final class LibraryMasonryTracker {
       _lastVisible = visible;
       _lastView = activeView;
       _lastPlaying = playing;
+      _lastBootstrapping = bootstrapping;
       _lastFeedBusy = feed.busy;
+      _lastFeedLoading = feed.loading;
       _lastWifiWait = feed.waitingForWifi;
       revision.value++;
     }

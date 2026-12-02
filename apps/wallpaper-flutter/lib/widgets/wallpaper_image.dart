@@ -10,6 +10,8 @@ class WallpaperImage extends StatelessWidget {
     this.width,
     this.height,
     this.cacheWidth,
+    this.placeholderColor,
+    this.fallbackPath,
     super.key,
   });
 
@@ -19,6 +21,8 @@ class WallpaperImage extends StatelessWidget {
   final double? width;
   final double? height;
   final int? cacheWidth;
+  final Color? placeholderColor;
+  final String? fallbackPath;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +31,17 @@ class WallpaperImage extends StatelessWidget {
       Object error,
       StackTrace? stackTrace,
     ) {
+      if (fallbackPath != null && fallbackPath != path) {
+        return WallpaperImage(
+          path: fallbackPath!,
+          fit: fit,
+          revision: revision,
+          width: width,
+          height: height,
+          cacheWidth: cacheWidth,
+          placeholderColor: placeholderColor,
+        );
+      }
       return ColoredBox(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         child: Center(
@@ -34,6 +49,26 @@ class WallpaperImage extends StatelessWidget {
             Icons.broken_image_outlined,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
+        ),
+      );
+    }
+
+    Widget frameBuilder(
+      BuildContext context,
+      Widget child,
+      int? frame,
+      bool wasSynchronouslyLoaded,
+    ) {
+      if (wasSynchronouslyLoaded || placeholderColor == null) {
+        return child;
+      }
+      return ColoredBox(
+        color: placeholderColor!,
+        child: AnimatedOpacity(
+          opacity: frame == null ? 0.0 : 1.0,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOut,
+          child: child,
         ),
       );
     }
@@ -52,6 +87,7 @@ class WallpaperImage extends StatelessWidget {
       height: height,
       fit: fit,
       gaplessPlayback: true,
+      frameBuilder: frameBuilder,
       errorBuilder: errorBuilder,
     );
   }

@@ -382,6 +382,8 @@ impl SourceContext {
             }
         }
         if !pending.is_empty() {
+            let thumbnail_cache = self.paths.thumbnail_cache.as_path();
+            let _ = std::fs::create_dir_all(thumbnail_cache);
             let workers = usize::from(plugin.manifest().network.max_concurrent_requests)
                 .clamp(1, 4)
                 .min(pending.len());
@@ -397,13 +399,39 @@ impl SourceContext {
                                 break;
                             }
                             let item = pending[slot].1;
-                            let outcome = host.import_item_with_proxy(
+                            let mut outcome = host.import_item_with_proxy(
                                 plugin.as_ref(),
                                 &request.config,
                                 item,
                                 &options,
                                 proxy.as_ref(),
                             );
+                            if let Ok(asset) = &mut outcome
+                                && let Some(local_path) = asset.local_path.as_deref()
+                            {
+                                let key = asset
+                                    .content_hash
+                                    .as_deref()
+                                    .unwrap_or(item.id.as_str());
+                                let need_palette = !asset.metadata.contains_key("palette");
+                                let (thumb, palette) =
+                                    crate::thumbnails::ensure_thumbnail_and_palette(
+                                        thumbnail_cache,
+                                        local_path,
+                                        key,
+                                        wallpaper_core::extract_palette,
+                                        need_palette,
+                                    );
+                                if let Some(thumb) = thumb {
+                                    asset.metadata.insert(
+                                        "thumbnail_path".into(),
+                                        json!(thumb.to_string_lossy().to_string()),
+                                    );
+                                }
+                                if let Some(palette) = palette {
+                                    asset.metadata.insert("palette".into(), json!(palette));
+                                }
+                            }
                             downloads
                                 .lock()
                                 .expect("download results poisoned")

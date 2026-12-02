@@ -71,6 +71,7 @@ final class PluginsWorkspaceController extends ChangeNotifier {
 
   bool get accepting => _accepting && !_disposed;
   bool get busy => !accepting || updates.busy || _installingId != null;
+  bool get bootstrapping => _bootstrapping;
   String get query => _query;
   String get filter => _filter;
   String? get expandedId => _expandedId;
@@ -186,13 +187,17 @@ final class PluginsWorkspaceController extends ChangeNotifier {
   Future<void> initialize({bool installBundled = true}) => _track(() async {
     if (installBundled && bridge is NativeCoreBridge) {
       _bootstrapping = true;
+      _changed();
       try {
-        await updates.load();
-        await updates.check(remote: false);
+        await sources.exclusive(() async {
+          await updates.load();
+          await updates.check(remote: false);
+        }, context: 'bundled-bootstrap');
       } catch (error) {
         onError('bundled_install_failed', error);
       } finally {
         _bootstrapping = false;
+        _changed();
       }
     }
     await reload();
@@ -315,12 +320,13 @@ final class PluginsWorkspaceController extends ChangeNotifier {
   Future<Object?> _installPackage(Map<String, Object?> arguments) {
     if (!accepting)
       return Future.error(StateError('Plugin updates are paused'));
+    if (_bootstrapping) {
+      return bridge.request('sources', arguments);
+    }
     return sources.exclusive(() async {
       if (!accepting) throw StateError('Plugin updates are paused');
       final result = await bridge.request('sources', arguments);
-      if (!_bootstrapping) {
-        await reloadAfterCommit();
-      }
+      await reloadAfterCommit();
       return result;
     }, context: arguments['id'] as String?);
   }

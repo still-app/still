@@ -618,3 +618,41 @@ fn uninstall_rejects_builtin_package() {
     assert!(err.to_string().contains("built-in"));
     assert!(plugins_dir.join("org.example.source.builtin").is_dir());
 }
+
+#[test]
+fn repeated_discover_uses_cached_module_without_losing_validation_or_isolation() {
+    let root = tempfile::tempdir().unwrap();
+    let plugins_dir = root.path().join("plugins");
+    let temp_dir = root.path().join("tmp");
+    let package = test_package(root.path(), "cached-src", "org.example.source.cached");
+    install_package(&package, &plugins_dir, &temp_dir).unwrap();
+
+    let first = PluginRegistry::discover(&plugins_dir).unwrap();
+    let second = PluginRegistry::discover(&plugins_dir).unwrap();
+    assert_eq!(first.descriptors(), second.descriptors());
+
+    let plugin_a = first.find("org.example.source.cached").unwrap();
+    let plugin_b = second.find("org.example.source.cached").unwrap();
+    assert_eq!(plugin_a.manifest().id, "org.example.source.cached");
+    assert_eq!(plugin_a.module_fingerprint(), plugin_b.module_fingerprint());
+    assert!(plugin_a.module_fingerprint().is_some());
+
+    // Tampering plugin.toml id while reusing the exact cached Wasm bytes must still be rejected.
+    let mismatch_dir = root.path().join("mismatch-pkg");
+    fs::create_dir(&mismatch_dir).unwrap();
+    fs::copy(
+        plugins_dir.join("org.example.source.cached/plugin.wasm"),
+        mismatch_dir.join("plugin.wasm"),
+    )
+    .unwrap();
+    fs::copy(
+        plugins_dir.join("org.example.source.cached/logo.png"),
+        mismatch_dir.join("logo.png"),
+    )
+    .unwrap();
+    let tampered_toml = fs::read_to_string(plugins_dir.join("org.example.source.cached/plugin.toml"))
+        .unwrap()
+        .replace("org.example.source.cached", "org.example.source.spoofed");
+    fs::write(mismatch_dir.join("plugin.toml"), tampered_toml).unwrap();
+    assert!(WasmSourcePlugin::load(&mismatch_dir).is_err());
+}

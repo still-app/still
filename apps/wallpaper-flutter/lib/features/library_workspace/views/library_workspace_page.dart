@@ -242,7 +242,7 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
               Positioned.fill(
                 child: CustomScrollView(
                   controller: _scroll,
-                  scrollCacheExtent: const ScrollCacheExtent.viewport(0.75),
+                  scrollCacheExtent: const ScrollCacheExtent.viewport(1.25),
                   slivers: [
                     SliverToBoxAdapter(
                       child: ValueListenableBuilder<bool>(
@@ -367,18 +367,56 @@ class _LibraryUpdateStatus extends StatelessWidget {
         for (final failure in source.failures.values)
           '${source.name}: $failure',
     ];
+    final showLoading = state.busy || state.loading;
+    final showEnd =
+        state.ended &&
+        state.canRefresh &&
+        failures.isEmpty &&
+        state.error == null;
+    if (!showLoading &&
+        !state.waitingForWifi &&
+        !showEnd &&
+        failures.isEmpty &&
+        state.error == null) {
+      return const SizedBox.shrink();
+    }
     return DefaultTextStyle.merge(
       style: const TextStyle(color: Colors.white),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
+            if (showLoading)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white.withValues(alpha: 0.72),
+                    ),
+                  ),
+                  if (state.updateLabel case final label?
+                      when label.isNotEmpty) ...[
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             if (state.waitingForWifi) Text(context.l10n.downloadWaitingForWifi),
-            if (state.ended &&
-                state.canRefresh &&
-                failures.isEmpty &&
-                state.error == null)
-              Text(context.l10n.libraryStreamEnd),
+            if (showEnd) Text(context.l10n.libraryStreamEnd),
             if (failures.isNotEmpty)
               ExpansionTile(
                 textColor: Colors.white,
@@ -427,7 +465,11 @@ class _WallpaperMasonry extends StatelessWidget {
           child: ListenableBuilder(
             listenable: controller.masonryListenable,
             builder: (context, _) {
-              if (isHome && controller.view.feed.busy && search.isEmpty) {
+              if (isHome &&
+                  search.isEmpty &&
+                  (controller.view.feed.busy ||
+                      controller.view.feed.loading ||
+                      controller.bootstrapping)) {
                 return SizedBox.square(
                   dimension: 24,
                   child: CircularProgressIndicator(
@@ -638,6 +680,12 @@ class _MasonryTileSurfaceState extends State<_MasonryTileSurface> {
             foregroundColor: Colors.white,
             backgroundColor: Colors.black.withValues(alpha: 0.42),
           );
+          final useThumbnail =
+              asset.thumbnailPath != null && decodeWidth <= 1024;
+          const basePlaceholder = Color(0xFF262C33);
+          final placeholderColor = asset.palette.isEmpty
+              ? basePlaceholder
+              : Color.lerp(basePlaceholder, asset.palette.first, 0.22)!;
           return AspectRatio(
             key: widget.tileKey,
             aspectRatio: asset.tileAspectRatio,
@@ -648,11 +696,11 @@ class _MasonryTileSurfaceState extends State<_MasonryTileSurface> {
                   key: ValueKey('wallpaper-image-layer-${asset.id}'),
                   child: WallpaperImage(
                     key: ValueKey('wallpaper-image-${asset.id}'),
-                    path: asset.thumbnailPath != null && decodeWidth <= 720
-                        ? asset.thumbnailPath!
-                        : asset.assetPath,
+                    path: useThumbnail ? asset.thumbnailPath! : asset.assetPath,
+                    fallbackPath: useThumbnail ? asset.assetPath : null,
                     cacheWidth: decodeWidth,
                     revision: asset.id,
+                    placeholderColor: placeholderColor,
                     fit: BoxFit.cover,
                   ),
                 ),

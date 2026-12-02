@@ -12,6 +12,7 @@ mod plugin_ui;
 mod request;
 mod sources;
 mod story_translation;
+mod thumbnails;
 mod wallpaper_transactions;
 mod widgets;
 

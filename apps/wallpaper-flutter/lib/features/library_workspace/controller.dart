@@ -44,6 +44,7 @@ class LibraryWorkspaceController extends ChangeNotifier {
     int? shuffleSeed,
     (int, int) Function()? primaryDisplaySize,
     LocalTasteProfile? tasteProfile,
+    bool Function()? isBootstrapping,
   }) : _favorites = {
          for (final asset in initialAssets)
            if (asset.favorite) asset.id,
@@ -52,6 +53,7 @@ class LibraryWorkspaceController extends ChangeNotifier {
        _coreFavorites = CoreFavorites(core),
        _coreHidden = CoreHiddenAssets(core),
        _primaryDisplaySize = primaryDisplaySize,
+       _isBootstrapping = isBootstrapping,
        taste = tasteProfile ?? LocalTasteProfile(storagePath: '') {
     _catalog = LibraryCatalog(metadata: metadata, initialAssets: initialAssets);
     _catalog.setSourceLabels(_sources);
@@ -94,6 +96,9 @@ class LibraryWorkspaceController extends ChangeNotifier {
   final Set<String> _favorites;
   final Set<String> _banned = {};
   final (int, int) Function()? _primaryDisplaySize;
+  final bool Function()? _isBootstrapping;
+  bool get bootstrapping => _isBootstrapping?.call() ?? false;
+  void notifyBootstrapChanged() => _emit(const {});
   final Map<String, int> _favoriteVersions = {};
   final Set<Future<bool>> _favoriteWrites = {};
   final _tracker = LibraryMasonryTracker();
@@ -291,6 +296,15 @@ class LibraryWorkspaceController extends ChangeNotifier {
     if (!_accepting || _disposed) return;
     unawaited(_feed.startDiscovery().catchError(_failed));
     if (core.available) {
+      unawaited(
+        _coreSync
+            .backfillThumbnails(isActive: () => _accepting && !_disposed)
+            .then((updated) {
+              if (updated > 0 && _accepting && !_disposed) {
+                unawaited(refreshSources());
+              }
+            }),
+      );
       unawaited(
         _coreSync
             .backfillPalettes(isActive: () => _accepting && !_disposed)

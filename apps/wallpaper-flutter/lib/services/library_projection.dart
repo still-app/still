@@ -76,10 +76,12 @@ final class LibraryProjection {
             sourceInstanceId: primary,
             clearSourceInstance: primary == null,
             sourceInstanceIds: orderedIds,
-            thumbnailPath: local
-                .map((asset) => asset.thumbnailPath)
-                .whereType<String>()
-                .firstOrNull,
+            thumbnailPath:
+                local
+                    .map((asset) => asset.thumbnailPath)
+                    .whereType<String>()
+                    .firstOrNull ??
+                original.thumbnailPath,
             favorite: group.any((asset) => asset.favorite),
           );
       if (isCore) {

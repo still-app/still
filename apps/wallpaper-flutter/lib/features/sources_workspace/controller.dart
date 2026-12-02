@@ -23,6 +23,7 @@ final class SourcesWorkspaceController extends ChangeNotifier {
     String? Function()? inventoryError,
     Future<String?> Function()? pickDirectory,
     this.onConfigurationChanged,
+    this.isBootstrapping,
   }) : _catalogChanges = catalogChanges,
        _plugins = plugins,
        _reloadCatalog = reloadCatalog,
@@ -36,6 +37,7 @@ final class SourcesWorkspaceController extends ChangeNotifier {
   }
 
   final VoidCallback? onConfigurationChanged;
+  final bool Function()? isBootstrapping;
   final SourceManager manager;
   final Listenable _catalogChanges;
   final List<SourcePlugin> Function() _plugins;
@@ -54,6 +56,8 @@ final class SourcesWorkspaceController extends ChangeNotifier {
 
   bool get accepting => _accepting && !_disposed;
   bool get busy => manager.busy;
+  bool get bootstrapping => isBootstrapping?.call() ?? false;
+  void notifyBootstrapChanged() => _changed();
   String get query => _query;
   String? get inventoryError => _inventoryError();
   List<SourcePlugin> get plugins => List.unmodifiable(_plugins());

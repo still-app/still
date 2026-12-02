@@ -49,6 +49,7 @@ final class LibraryCoreSync {
   final CoreHiddenAssets hidden;
 
   bool _backfillingPalettes = false;
+  bool _backfillingThumbnails = false;
 
   Future<void> readSources({Set<String> knownExistingPaths = const {}}) async {
     if (!core.available) return;
@@ -137,6 +138,33 @@ final class LibraryCoreSync {
       favorites: LibraryFavoriteSnapshot(restoredFavorites, versionsSnapshot),
       hidden: restoredHidden,
     );
+  }
+
+  Future<int> backfillThumbnails({
+    required bool Function() isActive,
+    int batchSize = 12,
+    int maxRounds = 32,
+  }) async {
+    if (_backfillingThumbnails || !core.available || !isActive()) return 0;
+    _backfillingThumbnails = true;
+    var updatedTotal = 0;
+    try {
+      for (var round = 0; round < maxRounds && isActive(); round++) {
+        final raw = await core.request('backfill_thumbnails', {
+          'limit': batchSize,
+        });
+        if (raw is! Map) break;
+        final updated = (raw['updated'] as num?)?.toInt() ?? 0;
+        final remaining = (raw['remaining'] as num?)?.toInt() ?? 0;
+        updatedTotal += updated;
+        if (remaining <= 0) break;
+      }
+    } catch (_) {
+      // Optional background thumbnail backfill must never interrupt gallery UX.
+    } finally {
+      _backfillingThumbnails = false;
+    }
+    return updatedTotal;
   }
 
   Future<int> backfillPalettes({

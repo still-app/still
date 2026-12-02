@@ -28,6 +28,7 @@ class LibraryFeedCoordinator {
   SourceManager? _sources;
   Future<void>? _appending;
   Future<void>? _fetching;
+  List<WallpaperAsset>? _retainedVisible;
   Set<String> _sourceIds = {};
   bool _accepting = true, _loaded = false, _searchActive = false;
   bool get loading => _appending != null || _fetching != null;
@@ -35,7 +36,8 @@ class LibraryFeedCoordinator {
   bool get waitingForSources => _sources?.waitingForSources ?? false;
   bool get waitingForWifi => _sources?.waitingForWifi ?? false;
   String? get sourceError => _sources?.globalError;
-  List<WallpaperAsset> get visible => _feed.visible;
+  List<WallpaperAsset> get visible =>
+      _feed.visible.isNotEmpty ? _feed.visible : (_retainedVisible ?? _feed.visible);
   Future<void> get pending async {
     await _appending;
     await _fetching;
@@ -104,7 +106,14 @@ class LibraryFeedCoordinator {
             ),
       ),
     );
-    if (reset || _feed.shouldReinterleaveInitialFeed) {
+    if (reset) {
+      _retainedVisible = null;
+      _loaded = false;
+      _feed.reset();
+    } else if (_feed.shouldReinterleaveInitialFeed) {
+      if (_feed.visible.isNotEmpty) {
+        _retainedVisible = List.unmodifiable(_feed.visible);
+      }
       _loaded = false;
       _feed.reset();
     }
@@ -132,6 +141,7 @@ class LibraryFeedCoordinator {
     final task = () async {
       await _feed.loadMore();
       _loaded = true;
+      _retainedVisible = null;
     }();
     _appending = task;
     onChanged();
@@ -236,7 +246,8 @@ class LibraryFeedCoordinator {
   /// source finishes, without waiting for slower providers in the same batch.
   Future<void> revealStreamedBatch() async {
     if (!_accepting || !_feed.hasBuffered) return;
-    if (_appending == null &&
+    if (_retainedVisible == null &&
+        _appending == null &&
         _fetching == null &&
         _feed.visible.length >= _feed.pageSize) {
       return;

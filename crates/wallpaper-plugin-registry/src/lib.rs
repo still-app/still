@@ -22,7 +22,7 @@ pub use installer::{
 };
 pub use package::{
     PluginFieldTranslation, PluginLocaleBundle, PluginLocaleMetadata, PluginPackageManifest,
-    RegistryError, SourceDescriptor,
+    RegistryError, SourceDescriptor, package_manifest_id,
 };
 
 use wasm::WasmSourcePlugin;

@@ -120,6 +120,7 @@ extension _LibraryWorkspaceProjection on LibraryWorkspaceController {
       selectedId: _selectedId,
       playing: _automation?.enabled ?? false,
       feed: nextFeed,
+      bootstrapping: bootstrapping,
     );
     _slices.update(_view, activeDesktop: _currentDesktopAsset?.call());
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member

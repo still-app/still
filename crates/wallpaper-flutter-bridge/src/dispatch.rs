@@ -78,6 +78,7 @@ pub(super) fn execute_with_lease(
         | BridgeRequest::ClearHiddenAssets { root }
         | BridgeRequest::ImportHiddenAssets { root, .. }
         | BridgeRequest::BackfillPalettes { root, .. }
+        | BridgeRequest::BackfillThumbnails { root, .. }
         | BridgeRequest::UpsertRule { root, .. }
         | BridgeRequest::RemoveRule { root, .. }
         | BridgeRequest::ClearHistory { root }
@@ -451,6 +452,18 @@ fn execute_unlocked(request: BridgeRequest) -> Result<Value, String> {
             let database = open_database(root)?;
             backfill_palettes(&database, limit)
         }
+        BridgeRequest::BackfillThumbnails { root, limit } => {
+            if !root.is_absolute() {
+                return Err("Portable root must be an absolute path".into());
+            }
+            let paths = PortablePaths::open_root(root).map_err(|error| error.to_string())?;
+            paths.ensure_layout().map_err(|error| error.to_string())?;
+            let database = Database::open(&paths.database).map_err(|error| error.to_string())?;
+            database
+                .bind_portable_root(&paths.root)
+                .map_err(|error| error.to_string())?;
+            backfill_thumbnails(&paths, &database, limit)
+        }
         BridgeRequest::UpsertRule { root, rule } => {
             validate_rule(&rule)?;
             let database = open_database(root.clone())?;
@@ -568,6 +581,114 @@ fn backfill_palettes(database: &Database, limit: usize) -> Result<Value, String>
     let remaining = database
         .count_assets_missing_palette()
         .map_err(|error| error.to_string())?;
+    Ok(serde_json::json!({
+        "processed": processed,
+        "updated": updated,
+        "remaining": remaining,
+    }))
+}
+
+fn backfill_thumbnails(
+    paths: &PortablePaths,
+    database: &Database,
+    limit: usize,
+) -> Result<Value, String> {
+    let candidates: Vec<_> = database
+        .list_assets()
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .filter(|asset| {
+            asset.deleted_at.is_none()
+                && asset.source_plugin_id.is_some()
+                && asset
+                    .metadata
+                    .get("thumbnail_unavailable")
+                    .and_then(Value::as_bool)
+                    != Some(true)
+                && !super::thumbnails::has_valid_thumbnail(asset)
+                && asset.local_path.as_deref().is_some_and(Path::is_file)
+        })
+        .collect();
+    let total_candidates = candidates.len();
+    let batch_limit = limit.clamp(1, 32);
+    let batch: Vec<_> = candidates.into_iter().take(batch_limit).collect();
+    let processed = batch.len();
+    let remaining = total_candidates.saturating_sub(processed);
+    let mut updated = 0usize;
+    if !batch.is_empty() {
+        let cursor = AtomicUsize::new(0);
+        let workers = batch.len().min(MAX_BACKFILL_WORKERS);
+        let results: Mutex<Vec<wallpaper_core::Asset>> = Mutex::new(Vec::with_capacity(batch.len()));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| {
+                    loop {
+                        let index = cursor.fetch_add(1, Ordering::Relaxed);
+                        let Some(mut asset) = batch.get(index).cloned() else {
+                            break;
+                        };
+                        let Some(local_path) = asset.local_path.clone() else {
+                            continue;
+                        };
+                        let key = asset
+                            .content_hash
+                            .as_deref()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| asset.id.to_string());
+                        let need_palette = !asset.metadata.contains_key("palette");
+                        let (thumb, palette) = super::thumbnails::ensure_thumbnail_and_palette(
+                            &paths.thumbnail_cache,
+                            &local_path,
+                            &key,
+                            extract_palette,
+                            need_palette,
+                        );
+                        if let Some(thumb) = thumb {
+                            asset.metadata.insert(
+                                "thumbnail_path".into(),
+                                serde_json::json!(thumb.to_string_lossy().to_string()),
+                            );
+                            asset.metadata.remove("thumbnail_unavailable");
+                            if let Some(palette) = palette {
+                                asset
+                                    .metadata
+                                    .insert("palette".into(), serde_json::json!(palette));
+                            }
+                        } else {
+                            asset
+                                .metadata
+                                .insert("thumbnail_unavailable".into(), Value::Bool(true));
+                        }
+                        results
+                            .lock()
+                            .expect("thumbnail backfill results poisoned")
+                            .push(asset);
+                    }
+                });
+            }
+        });
+        let updated_assets = results
+            .into_inner()
+            .expect("thumbnail backfill results poisoned");
+        database
+            .with_transaction(|db| {
+                for asset in &updated_assets {
+                    db.upsert_asset(asset)?;
+                }
+                Ok(())
+            })
+            .map_err(|error| error.to_string())?;
+        updated = updated_assets
+            .iter()
+            .filter(|asset| {
+                asset
+                    .metadata
+                    .get("thumbnail_unavailable")
+                    .and_then(Value::as_bool)
+                    != Some(true)
+            })
+            .count();
+    }
     Ok(serde_json::json!({
         "processed": processed,
         "updated": updated,
@@ -805,6 +926,89 @@ mod tests {
         // Subsequent call does zero work — corrupt file never loops.
         let third = call(json!({
             "operation": "backfill_palettes",
+            "root": dir.path(),
+            "limit": 10
+        }));
+        assert_eq!(
+            third["value"],
+            json!({ "processed": 0, "updated": 0, "remaining": 0 })
+        );
+    }
+
+    #[test]
+    fn backfill_thumbnails_generates_bounded_jpegs_and_skips_corrupt_files() {
+        let dir = tempdir().unwrap();
+        let valid_wide = dir.path().join("wide.png");
+        let valid_small = dir.path().join("small.png");
+        let corrupt = dir.path().join("corrupt.png");
+        ImageBuffer::<Rgb<u8>, _>::from_pixel(1600, 1200, Rgb([20, 80, 140]))
+            .save(&valid_wide)
+            .unwrap();
+        ImageBuffer::<Rgb<u8>, _>::from_pixel(64, 48, Rgb([210, 110, 40]))
+            .save(&valid_small)
+            .unwrap();
+        ImageBuffer::<Rgb<u8>, _>::from_pixel(8, 8, Rgb([50, 50, 50]))
+            .save(&corrupt)
+            .unwrap();
+
+        let scanned = call(json!({
+            "operation": "scan_path",
+            "root": dir.path(),
+            "path": dir.path()
+        }));
+        assert_eq!(scanned["value"]["discovered"], 3);
+
+        // Simulate source assets cached without thumbnails and corrupt the third file.
+        let database = open_database(dir.path().to_path_buf()).unwrap();
+        for mut asset in database.list_assets().unwrap() {
+            asset.source_plugin_id = Some("org.wallpaper.source.test".into());
+            asset.metadata.remove("thumbnail_path");
+            database.upsert_asset(&asset).unwrap();
+        }
+        drop(database);
+        fs::write(&corrupt, b"not-an-image").unwrap();
+
+        let first = call(json!({
+            "operation": "backfill_thumbnails",
+            "root": dir.path(),
+            "limit": 2
+        }));
+        assert_eq!(first["ok"], true);
+        assert_eq!(first["value"]["processed"], 2);
+        assert_eq!(first["value"]["remaining"], 1);
+
+        let second = call(json!({
+            "operation": "backfill_thumbnails",
+            "root": dir.path(),
+            "limit": 10
+        }));
+        assert_eq!(second["ok"], true);
+        assert_eq!(second["value"]["processed"], 1);
+        assert_eq!(second["value"]["remaining"], 0);
+        let total_updated = first["value"]["updated"].as_u64().unwrap()
+            + second["value"]["updated"].as_u64().unwrap();
+        assert_eq!(total_updated, 2);
+
+        let database = open_database(dir.path().to_path_buf()).unwrap();
+        let assets = database.list_assets().unwrap();
+        let wide_asset = assets
+            .iter()
+            .find(|a| a.local_path.as_deref() == Some(valid_wide.as_path()))
+            .unwrap();
+        let thumb_path = std::path::PathBuf::from(
+            wide_asset
+                .metadata
+                .get("thumbnail_path")
+                .and_then(|v| v.as_str())
+                .unwrap(),
+        );
+        assert!(thumb_path.is_file());
+        let (tw, th) = image::image_dimensions(&thumb_path).unwrap();
+        assert_eq!((tw, th), (960, 720));
+
+        // Subsequent call does zero work — valid rows already have thumbnails and corrupt is skipped.
+        let third = call(json!({
+            "operation": "backfill_thumbnails",
             "root": dir.path(),
             "limit": 10
         }));
