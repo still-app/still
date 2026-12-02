@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare the pinned, isolated Flutter framework dependency without downloads."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -54,33 +55,63 @@ def shared_link(path):
 
 def cache_digest(sdk, independent=False):
     result = hashlib.sha256()
-    count = 0
+    entries = []
+    files_to_hash = []
     # Flutter legitimately regenerates tool snapshots/stamps on first use.
     # Authenticate immutable Dart and platform artifacts, not generated tool state.
     for subtree in ("dart-sdk", "artifacts"):
         root = sdk / "bin/cache" / subtree
         require(root.is_dir(), f"Missing cached {subtree}")
         physical_root = extended(root).resolve()
-        for directory, dirs, files in os.walk(extended(root), followlinks=True):
+        for directory, dirs, files in os.walk(extended(root), followlinks=False):
             base = Path(directory)
-            for name in sorted(dirs + files):
+            next_dirs = []
+            for name in sorted(dirs):
                 entry = base / name
-                resolved = entry.resolve()
-                require(resolved.is_relative_to(physical_root), f"Cache link escapes: {entry}")
-                require(not entry.is_dir() or resolved not in base.resolve().parents
-                        and resolved != base.resolve(), f"Cache directory cycle: {entry}")
-                if independent:
-                    require(not shared_link(entry), f"Cache shared link: {entry}")
-            dirs.sort()
+                if entry.is_symlink():
+                    target = os.readlink(entry)
+                    require(not Path(target).is_absolute(), f"Cache symlink is absolute: {entry}")
+                    resolved = entry.resolve()
+                    require(resolved.is_relative_to(physical_root), f"Cache link escapes: {entry}")
+                    require(resolved not in base.resolve().parents
+                            and resolved != base.resolve(), f"Cache directory cycle: {entry}")
+                    relative = subtree + "/" + entry.relative_to(extended(root)).as_posix()
+                    entries.append(("L", relative, target))
+                else:
+                    if independent:
+                        require(not shared_link(entry), f"Cache shared link: {entry}")
+                    next_dirs.append(name)
+            dirs[:] = next_dirs
             for name in sorted(files):
                 entry = base / name
-                if independent:
-                    require(entry.stat().st_nlink == 1, f"Cache hardlink: {entry}")
                 relative = subtree + "/" + entry.relative_to(extended(root)).as_posix()
-                result.update(f"{relative}\0{entry.stat().st_size}\0{digest(entry)}\n".encode())
-                count += 1
-    require(count > 0, "The SDK cache is empty")
-    return {"sha256": result.hexdigest(), "files": count}
+                if entry.is_symlink():
+                    target = os.readlink(entry)
+                    require(not Path(target).is_absolute(), f"Cache symlink is absolute: {entry}")
+                    resolved = entry.resolve()
+                    require(resolved.is_relative_to(physical_root), f"Cache link escapes: {entry}")
+                    entries.append(("L", relative, target))
+                else:
+                    if independent:
+                        require(not shared_link(entry), f"Cache shared link: {entry}")
+                        require(entry.stat().st_nlink == 1, f"Cache hardlink: {entry}")
+                    entries.append(("F", relative, entry.stat().st_size))
+                    files_to_hash.append(entry)
+    require(len(entries) > 0, "The SDK cache is empty")
+    max_workers = max(1, min(32, (os.cpu_count() or 4) * 2))
+    if len(files_to_hash) > 1 and max_workers > 1:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            file_digests = iter(pool.map(digest, files_to_hash))
+    else:
+        file_digests = iter(digest(path) for path in files_to_hash)
+    for item in entries:
+        if item[0] == "L":
+            _, relative, target = item
+            result.update(f"L\0{relative}\0{target}\n".encode())
+        else:
+            _, relative, size = item
+            result.update(f"{relative}\0{size}\0{next(file_digests)}\n".encode())
+    return {"sha256": result.hexdigest(), "files": len(entries)}
 
 
 def validate(sdk, lock, patched):
@@ -147,7 +178,7 @@ def main():
     git(output, "config", "core.longpaths", "true")
     git(output, "config", "core.autocrlf", "false")
     git(output, "checkout", "--detach", lock["framework_revision"])
-    shutil.copytree(extended(source / "bin/cache"), extended(output / "bin/cache"))
+    shutil.copytree(extended(source / "bin/cache"), extended(output / "bin/cache"), symlinks=True)
     patch_lf = patch.read_bytes().replace(b"\r\n", b"\n")
     git(output, "apply", "--check", "-", input_bytes=patch_lf)
     git(output, "apply", "-", input_bytes=patch_lf)
