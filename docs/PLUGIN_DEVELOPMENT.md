@@ -26,7 +26,7 @@ Workspace members under `plugins/*` are discovered automatically without adding 
 
 ## Sandbox & Security Boundaries
 
-- Plugins run as pure `wasm32-unknown-unknown` modules with zero WASI imports — no filesystem, sockets, environment variables, clock, or subprocess access. Time and random seeds arrive via `SourceExecutionContext`.
+- Plugins run as pure `wasm32-unknown-unknown` modules with zero WASI imports: no filesystem, sockets, environment variables, clock, or subprocess access. Time and random seeds arrive via `SourceExecutionContext`.
 - Outbound requests return typed `HostHttpRequest` descriptors executed by `wallpaper-source-host` with HTTPS enforcement, timeouts, rate limiting, and response-size caps.
 - Allowed network scopes: `NetworkScope::DeclaredHost`, `NetworkScope::SubdomainOf`, or `NetworkScope::ConfiguredUrl` (locked to the user-configured HTTPS origin).
 - Secrets use `ConfigFieldKind::SecretReference` (`sensitive: true`) and are stored in SQLite `source_credentials`. Plugins receive opaque `db:<instance-id>:<field>` references; the host injects credentials only into declared endpoints.
@@ -103,7 +103,7 @@ A plugin channel is a static HTTPS directory containing `catalog.json` and each 
 
 Supported `kind` values: `source`, `image_processor`, `content_policy`, `text_processor`, `utility`, and `widget`. Package a complete channel snapshot with `python scripts/package_plugins.py` and `python scripts/package_channel.py`.
 
-The official channel is hosted at [zjhv4/still-plugins](https://github.com/zjhv4/still-plugins). Override the default channel at build time via `--dart-define=STILL_PLUGIN_CHANNEL=<HTTPS catalog.json URL>`. Updates that expand network hosts, local-folder permissions, or secret fields pause for explicit user confirmation rather than auto-installing.
+The official channel is hosted at [still-app/still-plugins](https://github.com/still-app/still-plugins). Override the default channel at build time via `--dart-define=STILL_PLUGIN_CHANNEL=<HTTPS catalog.json URL>`. Updates that expand network hosts, local-folder permissions, or secret fields pause for explicit user confirmation rather than auto-installing.
 
 ## Testing Checklist
 

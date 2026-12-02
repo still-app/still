@@ -1,9 +1,9 @@
 # Still Sync Client Protocol v1
 
-Still remains local-first. Authentication, incremental journals and device
-identity are client-side concerns and never enter the wallpaper application
-path. Removing the network or signing out does not disable the local library,
-history, rules, rotation or platform adapters.
+Account synchronization is optional. Authentication, incremental journals, and
+device identity stay on the client and never enter the local wallpaper
+application path. Going offline or signing out never disables the local library,
+history, rules, rotation, or platform adapters.
 
 ## Provisioning
 
@@ -133,7 +133,7 @@ Permanent deletion requires the user to type `DELETE`. After the server returns
 success, Still removes the remembered session, resets the account-specific
 local sync journal and returns to the signed-out state. Local wallpapers,
 favorites, history, rotation rules, source configuration and device settings
-are deliberately preserved. Signing in again creates a clean hosted account;
+are preserved. Signing in again creates a clean hosted account;
 it does not restore the deleted server snapshot.
 
 ## Optional cross-device wallpaper sync plugin
@@ -154,17 +154,17 @@ transport.
   and active `deviceId` (`X-Still-Device-Id`) without storing duplicate tokens.
   Still Cloud exposes bounded endpoints scoped strictly to the authenticated
   user and active devices:
-  - `HEAD /v1/wallpaper-sync/blobs/{sha256}` — content-hash deduplication probe
-  - `PUT /v1/wallpaper-sync/blobs/{sha256}` — authenticated upload (25 MiB max
+  - `HEAD /v1/wallpaper-sync/blobs/{sha256}`: content-hash deduplication probe
+  - `PUT /v1/wallpaper-sync/blobs/{sha256}`: authenticated upload (25 MiB max
     per image, `image/jpeg|image/png|image/webp`, `50 MB` / `72h` hosted relay
     default or `4096 MiB` self-hosted default per-user quota)
-  - `GET /v1/wallpaper-sync/blobs/{sha256}` — authenticated download
+  - `GET /v1/wallpaper-sync/blobs/{sha256}`: authenticated download
   - `POST /v1/wallpaper-sync/events`, `GET /v1/wallpaper-sync/events`,
-    `POST /v1/wallpaper-sync/events/{eventId}/ack` — targeted wallpaper sync
+    `POST /v1/wallpaper-sync/events/{eventId}/ack`: targeted wallpaper sync
     events (`all_authorized`, `selected_devices`, or `device_groups`) and
     delivery receipts
   - `GET /v1/wallpaper-sync/groups`, `PUT /v1/wallpaper-sync/groups/{groupId}`,
-    `DELETE /v1/wallpaper-sync/groups/{groupId}` — user device group management
+    `DELETE /v1/wallpaper-sync/groups/{groupId}`: user device group management
 - **Deletion and local autonomy**: `DELETE /v1/account?confirm=DELETE` removes
   all hosted wallpaper-sync metadata rows and stored blobs for that account.
   Receivers verify SHA-256 and image headers, reuse identical local files

@@ -2,7 +2,25 @@ name: CI
 
 on:
   push:
+    paths-ignore:
+      - 'apps/docs/**'
+      - 'CHANGELOG.md'
+      - 'CODE_OF_CONDUCT.md'
+      - 'SECURITY.md'
+      - 'TRADEMARKS.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/dependabot.yml'
   pull_request:
+    paths-ignore:
+      - 'apps/docs/**'
+      - 'CHANGELOG.md'
+      - 'CODE_OF_CONDUCT.md'
+      - 'SECURITY.md'
+      - 'TRADEMARKS.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/dependabot.yml'
 
 permissions:
   contents: read
@@ -136,7 +154,7 @@ jobs:
         if: runner.os != 'macOS'
         run: |
           cmake -S platform-drivers -B driver-build -DCMAKE_BUILD_TYPE=Release
-          cmake --build driver-build --config Release
+          cmake --build driver-build --config Release --parallel
       - name: Stage Windows driver
         if: runner.os == 'Windows'
         run: python scripts/package_drivers.py --platform windows --windows driver-build/Release/still-platform-driver.exe
@@ -158,7 +176,7 @@ jobs:
           cd "$FLUTTER_ROOT/packages/flutter"
           flutter test test/semantics/semantics_update_test.dart --reporter expanded
       - run: python scripts/check.py flutter
-      - run: flutter build ${{ matrix.target }} --release
+      - run: flutter build ${{ matrix.target }} --release --no-pub
         working-directory: apps/wallpaper-flutter
       - name: Verify pinned Flutter framework
         shell: bash

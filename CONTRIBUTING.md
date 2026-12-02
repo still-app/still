@@ -1,6 +1,6 @@
 # Contributing to Still
 
-Thank you for your interest in contributing to **Still**. Whether you are fixing a Linux Wayland compositor quirk, adding a curated artwork source plugin, improving desktop ergonomics, or reporting a bug, we appreciate your help.
+Thanks for contributing to **Still**. Bug reports, Wayland/X11/macOS/Windows platform fixes, translations, and sandboxed Wasm plugins are all welcome.
 
 ## Repositories
 
@@ -8,20 +8,20 @@ Thank you for your interest in contributing to **Still**. Whether you are fixing
 | --- | --- | --- |
 | [`still-app/still`](https://github.com/still-app/still) | Desktop app (Flutter + Rust), CLI, native platform drivers, built-in plugins & SDK | MPL-2.0 |
 | [`still-app/still-cloud`](https://github.com/still-app/still-cloud) | Self-hostable Rust + PostgreSQL sync server | AGPL-3.0-only |
-| [`still-plugins`](https://github.com/zjhv4/still-plugins) | Official HTTPS plugin update channel (`catalog.json`) | MPL-2.0 |
+| [`still-app/still-plugins`](https://github.com/still-app/still-plugins) | Official HTTPS plugin update channel (`catalog.json`) | MPL-2.0 |
 
 ## Before Opening a Pull Request
 
 1. **Search existing issues and pull requests** to avoid duplicate work.
-2. **Open an issue first** for architectural changes, new plugin API fields, or new dependencies so we can align on design before implementation.
+2. **Open an issue first** for architectural changes, new plugin API fields, or new dependencies.
 3. **Keep boundaries clean**:
    - Express plugin behavior through SDK contracts and declarative UI schemas rather than host-side special cases.
-   - Never introduce telemetry, tracking, or unprompted network requests.
-   - Keep changes focused, modular, and well-tested.
+   - Never add telemetry, tracking, or unprompted background network requests.
+   - Keep changes focused, modular, and covered by offline unit/contract tests.
 
 ## Local Verification
 
-Run the shared verification suite from the repository root before submitting a PR:
+Run the shared checks from the repository root before opening a PR:
 
 ```bash
 python scripts/check.py contracts   # Documentation links, plugin & driver contracts, script tests
@@ -29,7 +29,7 @@ python scripts/check.py rust        # cargo fmt, cargo test --locked --workspace
 python scripts/check.py flutter     # pub get, gen-l10n, dart format, flutter analyze, flutter test
 ```
 
-See [README.md](README.md#building-from-source) for SDK setup, [docs/PLUGIN_DEVELOPMENT.md](docs/PLUGIN_DEVELOPMENT.md) for Wasm plugins, and [docs/PLATFORM_DRIVERS.md](docs/PLATFORM_DRIVERS.md) for platform drivers.
+See [README.md](README.md#build-from-source) for SDK setup, [docs/PLUGIN_DEVELOPMENT.md](docs/PLUGIN_DEVELOPMENT.md) for Wasm plugins, and [docs/PLATFORM_DRIVERS.md](docs/PLATFORM_DRIVERS.md) for platform drivers.
 
 ## Commit Sign-Off & Licensing
 

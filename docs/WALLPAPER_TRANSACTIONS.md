@@ -14,7 +14,7 @@ The existing `WallpaperExecutionQueue` remains the only execution actor.
    snapshots. A failed prepare prevents native execution. Reusing an ID with a
    different intent fails.
 3. Execute the prepared plan once. `mark_native_applied` persists the setter's
-   successful acknowledgement and its original `applied_at`. It does not assert
+   successful acknowledgement and its original `applied_at`. It does not guarantee
    that another program has not subsequently changed the desktop.
 4. `commit` writes all history rows and marks the journal committed in one SQLite
    transaction. Each target has a stable UUID derived from the operation ID and
@@ -29,7 +29,7 @@ requests; it does not turn the OS wallpaper API into a SQLite participant.
 An acknowledgement write or history commit failure after native success is a
 persistence failure. It must not become a failed native call or trigger a second
 native application. A committed operation stays committed when the user clears
-history; retrying commit does not recreate that deliberately deleted history.
+history; retrying commit does not recreate cleared history.
 
 ## Outcomes and restart recovery
 
@@ -106,5 +106,5 @@ Storage tests cover migration/backup retention, independent-connection retries,
 concurrent commits, atomic history failure injection, failed-result resolution,
 strict recovery evidence and connection-local FULL synchronization. Native FFI
 tests use shared profile tokens and abrupt child-process exit after prepare or
-acknowledgement. Those journal tests deliberately make no OS wallpaper call;
+acknowledgement. Those journal tests make no OS wallpaper calls;
 actor/platform integration must separately verify actual desktop behavior.

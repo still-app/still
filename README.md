@@ -43,10 +43,10 @@ Built-in sources work out of the box without configuration. Optional personal AP
 ## Features
 
 - **Multi-source aggregation**: Interleaves Bing, NASA APOD, Unsplash, Wallhaven, Reddit, Google Earth View, ArtStation, MediaRSS, and local image folders into a single chronological and weighted feed with row-by-row sequential playback.
-- **Zero-WASI WebAssembly plugins**: All 17 bundled source, fit, upscaling, story translation, and desktop-widget plugins target `wasm32-unknown-unknown` with zero WASI imports and strict capability manifests, plus updates from [still-plugins](https://github.com/zjhv4/still-plugins).
+- **Zero-WASI WebAssembly plugins**: All 16 bundled source, fit, upscaling, story translation, and desktop-widget plugins target `wasm32-unknown-unknown` with zero WASI imports and strict capability manifests, plus updates from [still-plugins](https://github.com/still-app/still-plugins).
 - **Per-display fit and rollback**: Native OS backends (`IDesktopWallpaper` COM + lock screen on Windows, `NSWorkspace` + display UUIDs on macOS, Wayland / KDE / GNOME / X11 on Linux) track individual displays and retain file-backed undo snapshots.
 - **Hardware super-resolution and schedules**: Real-CUGAN / Real-ESRGAN upscaling integration, interval/daily/startup/wake/hotplug rotation rules, and configurable background update checks.
-- **LAN and optional cloud sync**: Direct local-network device pairing via mDNS and TLS 1.3 with 6-digit PINs, plus optional metadata and relay sync via [Still Cloud](https://github.com/still-app/still-cloud#readme).
+- **LAN and optional cloud sync**: Direct local-network device pairing via mDNS and TLS 1.3 with 6-digit PINs, plus optional metadata and relay sync via [Still Cloud](https://github.com/still-app/still-cloud).
 - **Portable or system install**: Runs from a single `StillData/` folder beside the executable (or XDG directories on Linux) with SQLite state and `age`-encrypted backups.
 
 <p align="center">
@@ -59,7 +59,7 @@ Built-in sources work out of the box without configuration. Optional personal AP
 
 ## Download
 
-Prebuilt packages for Windows, macOS, and Linux are available from [still.numolen.com/download](https://still.numolen.com/download/) and [GitHub Releases](https://github.com/still-app/still/releases). Automatic update checks are built in and can be disabled in Settings.
+Prebuilt packages for Windows, macOS, and Linux are available from [still.numolen.com/download](https://still.numolen.com/download/) and [GitHub Releases](https://github.com/still-app/still/releases). See [CHANGELOG.md](CHANGELOG.md) for release notes. Automatic update checks are built in and can be disabled in Settings.
 
 ## Architecture
 
@@ -76,7 +76,7 @@ Prebuilt packages for Windows, macOS, and Linux are available from [still.numole
 | `apps/wallpaper-flutter` | Desktop UI client across Windows, macOS, and Linux ([details](apps/wallpaper-flutter/README.md)) |
 | `apps/wallpaper-cli` | Headless CLI for library indexing, display control, and automation |
 | `crates/` | Rust workspace (`wallpaper-core`, `wallpaper-storage`, `wallpaper-platform`, `wallpaper-source-host`, `wallpaper-plugin-registry`, `wallpaper-plugin-sdk`, `wallpaper-flutter-bridge`) |
-| `plugins/` | 17 built-in WebAssembly plugins and starter templates |
+| `plugins/` | 17 official WebAssembly plugins (16 bundled + 1 UI reference example) and starter templates |
 | `platform-drivers/` | Native OS wallpaper helper binaries and display integration tests |
 
 Further technical notes: [Architecture](docs/ARCHITECTURE.md) · [Desktop Behavior](docs/DESKTOP.md) · [Platform Drivers](docs/PLATFORM_DRIVERS.md) · [Plugin Development](docs/PLUGIN_DEVELOPMENT.md) · [Sync Protocol](docs/SYNC.md).
@@ -112,7 +112,7 @@ cargo run --locked -p wallpaper-cli -- --help
 
 Still supports 12 languages in the desktop app, CLI, and documentation: English, 简体中文, 繁體中文, 日本語, 한국어, Français, Deutsch, Español, Italiano, Português, Русский, and العربية (RTL).
 
-UI strings live in `apps/wallpaper-flutter/lib/l10n/*.arb`. Improvements and new locale contributions are welcome — see the [translation guide](https://still.numolen.com/docs/reference/translations/) and [CONTRIBUTING.md](CONTRIBUTING.md).
+UI strings live in `apps/wallpaper-flutter/lib/l10n/*.arb`. Improvements and new locale contributions are welcome: see the [translation guide](https://still.numolen.com/docs/reference/translations/) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Contributing & Security
 

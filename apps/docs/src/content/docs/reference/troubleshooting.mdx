@@ -18,7 +18,7 @@ description: Targeted fixes for Linux Wayland sessions, KDE Mesa crashes, source
 
 ## Online Source Stops Updating
 
-- **Wi-Fi only enabled:** Non-Wi-Fi or unrecognized interfaces pause online fetches and channel downloads quietly, re-checking every 30 seconds.
+- **Wi-Fi only enabled:** Non-Wi-Fi or unrecognized interfaces pause online fetches and channel downloads automatically, re-checking every 30 seconds.
 - **Provider rate limit (`HTTP 429` / `503 Retry-After`):** Only the throttled plugin pauses until its retry window expires; other sources continue normally.
 - **Invalid or missing credentials:** Run a connection test in **Sources**, or execute `wallpaper source diagnose <plugin-id> --live`.
 
@@ -38,4 +38,4 @@ description: Targeted fixes for Linux Wayland sessions, KDE Mesa crashes, source
 Include your OS, desktop environment/compositor, Still version, and reproduction steps. Diagnostic exports from **Settings** automatically redact tokens, passwords, and user home paths:
 
 - Issues: [github.com/still-app/still/issues](https://github.com/still-app/still/issues)
-- Private security reports: [github.com/still-app/still/security/advisories](https://github.com/still-app/still/security/advisories) or `security@numolen.com`
+- Private security reports: [github.com/still-app/still/security/advisories](https://github.com/still-app/still/security/advisories) or `still@numolen.com`

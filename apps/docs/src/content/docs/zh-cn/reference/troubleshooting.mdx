@@ -18,7 +18,7 @@ description: Linux Wayland 换壁纸失败、KDE Mesa 崩溃、限流退避与�
 
 ## 在线来源暂停更新
 
-- **仅在 Wi-Fi 下下载已开启**：非 Wi-Fi 或无法识别的网络接口会静默暂停在线拉取与频道下载，每 30 秒重新检查。
+- **仅在 Wi-Fi 下下载已开启**：非 Wi-Fi 或无法识别的网络接口会自动暂停在线拉取与频道下载，每 30 秒重新检查。
 - **触发服务端限流（HTTP `429` / `503 Retry-After`）**：仅暂停对应插件直至退避窗口结束，其它来源不受影响。
 - **凭据错误或缺失**：在 **来源** 页点击连接测试，或运行 `wallpaper source diagnose <plugin-id> --live` 查看具体字段状态。
 
@@ -38,4 +38,4 @@ description: Linux Wayland 换壁纸失败、KDE Mesa 崩溃、限流退避与�
 提交 Issue 时请附上操作系统、桌面环境/合成器、Still 版本及复现步骤，可使用 **设置** 中的诊断导出功能（导出前已自动脱敏令牌、密码与用户目录路径）：
 
 - 问题反馈：[github.com/still-app/still/issues](https://github.com/still-app/still/issues)
-- 安全漏洞私密报告：[github.com/still-app/still/security/advisories](https://github.com/still-app/still/security/advisories) 或 `security@numolen.com`
+- 安全漏洞私密报告：[github.com/still-app/still/security/advisories](https://github.com/still-app/still/security/advisories) 或 `still@numolen.com`

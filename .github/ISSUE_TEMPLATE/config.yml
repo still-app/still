@@ -6,6 +6,9 @@ contact_links:
   - name: Still Cloud & Self-Hosting Issues
     url: https://github.com/still-app/still-cloud/issues
     about: Issues specific to the self-hostable Still Cloud sync server.
+  - name: Questions & Discussions
+    url: https://github.com/still-app/still/discussions
+    about: Ask questions, share setups, or discuss ideas with maintainers and the community.
   - name: Documentation & Guides
     url: https://still.numolen.com/docs
     about: Quick-start guides for Windows, Linux Wayland/X11, macOS, Super-Resolution, and Still Cloud.

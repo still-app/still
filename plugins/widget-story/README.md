@@ -9,7 +9,7 @@ either the active wallpaper or the currently selected wallpaper.
 - **Surfaces**: In-app cards (`in_app`) and desktop overlays (`desktop`).
 - **Bindings**: Current wallpaper (`current_wallpaper`) and selected wallpaper
   (`selected_wallpaper`).
-- **Update policy**: `on_wallpaper_change` — re-renders only when the bound
+- **Update policy**: `on_wallpaper_change`: re-renders only when the bound
   wallpaper changes, with zero background polling.
 - **Permissions**: Pure Wasm with no WASI, network, filesystem, or process
   access.

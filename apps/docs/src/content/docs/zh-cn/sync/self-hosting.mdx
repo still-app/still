@@ -5,7 +5,7 @@ description: 使用 Docker Compose 以 self_hosted 模式部署私有 Still Clou
 
 **Still Cloud**（`still-app/still-cloud`，`AGPL-3.0-only`）通过环境变量 `STILL_CLOUD_MODE` 支持两种运行模式：
 
-- `hosted`（默认）：外部 OIDC 认证（如 Keycloak）+ 可选 Creem 一次性永久买断计费（保留旧版 Paddle 兼容）。
+- `hosted`（默认）：外部 OIDC 认证（如 Keycloak）+ 可选 Creem 一次性永久买断计费。
 - `self_hosted`：内置邮箱/密码认证、永久同步权限、默认 `4096 MiB` 单用户壁纸中继配额，无外部身份或计费依赖。
 
 ## 架构与数据卷
@@ -19,15 +19,16 @@ description: 使用 Docker Compose 以 self_hosted 模式部署私有 Still Clou
 
 ```bash
 git clone https://github.com/still-app/still-cloud.git
-cd still-cloud/deploy/self-hosted
+cd still-cloud
 cp .env.example .env
+chmod 600 .env
 ```
 
-编辑 `.env`：
+编辑 `.env`（`docker-compose.yml` 已自动预设 `STILL_CLOUD_MODE=self_hosted`）：
 
 ```dotenv
-STILL_CLOUD_MODE=self_hosted
-DATABASE_PASSWORD=<strong-random-password>
+# 可通过 openssl rand -hex 32 生成
+POSTGRES_PASSWORD=<strong-random-password>
 STILL_ALLOW_REGISTRATION=true
 STILL_REGISTRATION_INVITE_CODE=<optional-invite-code>
 STILL_MAX_USER_BLOB_QUOTA_MB=4096
@@ -47,8 +48,9 @@ curl -fsS http://127.0.0.1:8080/v1/server-info
 
 | 变量 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `STILL_CLOUD_MODE` | 是 | `hosted` | 设为 `self_hosted` 启用内置密码认证与永久权限 |
-| `DATABASE_URL` 或 `DATABASE_PASSWORD` / `DATABASE_PASSWORD_FILE` | 是 | — | PostgreSQL 连接串或密码（配合 `DATABASE_HOST/PORT/NAME/USER`） |
+| `POSTGRES_PASSWORD` | 是（Compose） | 无 | Docker Compose 中 `api` 与 `db` 共用的 PostgreSQL 随机密码 |
+| `STILL_CLOUD_MODE` | 是（裸二进制） | `self_hosted`（Compose）/ `hosted` | 设为 `self_hosted` 启用内置密码认证与永久权限 |
+| `DATABASE_URL` 或 `DATABASE_PASSWORD` / `DATABASE_PASSWORD_FILE` | 是（裸二进制） | 无 | PostgreSQL 连接串或密码（配合 `DATABASE_HOST/PORT/NAME/USER`） |
 | `STILL_JWT_SECRET` 或 `STILL_JWT_SECRET_FILE` | 否 | 自动生成 | 至少 32 字节 HS256 JWT 密钥；留空时自动生成并写入 `<STILL_CLOUD_BLOB_DIR>/.jwt-secret` |
 | `STILL_ALLOW_REGISTRATION` | 否 | `true` | 设为 `false` 关闭 `/v1/auth/register` 注册 |
 | `STILL_REGISTRATION_INVITE_CODE` | 否 | 未设置 | 设置后注册须提供匹配 `inviteCode` |

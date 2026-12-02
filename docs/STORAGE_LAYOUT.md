@@ -36,10 +36,6 @@ Create and verify a backup before changing modes. Initialize an empty target pro
 
 Restore verifies the archive before touching live metadata. Each target category has staging and rollback on its own filesystem, so configuration/state may reside on another disk. SQLite is validated then restored in place, preserving its inode and sidecar paths. Layout/ownership manifests, active-root selection, locks and epoch markers are excluded from archives and remain in place during restore. On failure, metadata rolls back across all categories; failed rollback material is retained with an explicit recovery location. Caches, runtime files, logs, backups and diagnostic outputs are not restored over the current profile.
 
-## Verification boundary
+## References
 
-The 2026-11-24 isolated Linux run verified CLI/FFI path agreement, installed preparation and 0700 runtime, plugin installation, real image scan/render into classified cache, and moving a portable root containing spaces and Chinese characters. A native Flutter test put config/state on `/dev/shm` and data/cache under `/tmp`, restored an actual SQLite backup and verified the database inode stayed unchanged. Cross-mode metadata migration and old archive compatibility are also covered.
-
-This does not assert a new Linux full-GUI release, every optional model/backend write, macOS session integration or actual logout/reboot lifecycle verification. Those platform/feature checks remain separate integration work.
-
-Specification: [XDG Base Directory 0.8](https://specifications.freedesktop.org/basedir/latest/).
+- [XDG Base Directory Specification 0.8](https://specifications.freedesktop.org/basedir/latest/)

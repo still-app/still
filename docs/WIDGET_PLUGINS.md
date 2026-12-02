@@ -1,7 +1,7 @@
 # Widget Plugins (API 1.12.0 / text inputs 1.13.0)
 
 Still's additive widget capability (API `1.12.0`, or `1.13.0` for text inputs) lets official and third-party
-Wasm plugins render calm, structured content cards for both in-app views and
+Wasm plugins render structured content cards for both in-app views and
 native desktop overlays without granting WASI, filesystem, process, or network
 access.
 
@@ -50,7 +50,7 @@ wallpaper binding is declared).
 | `supports_manual_refresh` | `bool` | Enables user-triggered refresh (`refresh_nonce` increments). |
 | `max_blocks` | `u8` | Maximum blocks this widget may emit (`1`–`16`, default `8`). |
 
-## 3. `WidgetBlock` and Honest Empty States
+## 3. `WidgetBlock` and Empty States
 
 `render_widget` returns `WidgetContentResult`:
 
@@ -67,12 +67,12 @@ wallpaper binding is declared).
 
 Supported `WidgetBlock` variants (`#[serde(tag = "type", rename_all = "snake_case")]`):
 
-- `heading { text }` — primary title line.
-- `body { text, max_lines? }` — paragraph text with optional line clamping.
-- `quote { text, attribution? }` — emphasized quote with optional author.
-- `caption { text }` — secondary credit, source, or section label.
-- `metadata { label, value }` — compact key-value pair.
-- `divider` — subtle visual separator.
+- `heading { text }`: Primary title line.
+- `body { text, max_lines? }`: Paragraph text with optional line clamping.
+- `quote { text, attribution? }`: Emphasized quote with optional author.
+- `caption { text }`: Secondary credit, source, or section label.
+- `metadata { label, value }`: Compact key-value pair.
+- `divider`: Subtle visual separator.
 
 When required context or user content is absent (for example, no wallpaper is
 bound, a wallpaper has no story metadata, or a custom quote list is empty),
@@ -86,14 +86,14 @@ The host schedules `render_widget` strictly according to `update_policy` and
 caches outputs by content hash so unchanged results trigger zero background
 repaints:
 
-- `static` — re-rendered only on configuration or locale changes.
-- `on_wallpaper_change` — re-rendered when the active wallpaper (or active
+- `static`: Re-rendered only on configuration or locale changes.
+- `on_wallpaper_change`: Re-rendered when the active wallpaper (or active
   translation) changes.
-- `on_selection_change` — re-rendered when the library selection changes.
-- `interval { min_seconds, default_seconds }` — re-rendered on a bounded
+- `on_selection_change`: Re-rendered when the library selection changes.
+- `interval { min_seconds, default_seconds }`: Re-rendered on a bounded
   interval; `render_widget` may return `next_refresh_seconds` (or `None` to
   pause automatic polling, e.g. in manual mode).
-- `daily` — re-rendered once per day boundary.
+- `daily`: Re-rendered once per day boundary.
 
 Because Wasm widgets have no system clock or RNG, derive time-based rotation
 deterministically from `request.now_unix_seconds`, `request.instance_id`, and

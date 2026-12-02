@@ -124,12 +124,9 @@ The isolated-bus regressions exercise absent ownership, failed reads, partial
 valid settings, live changes, and receiver destruction, including text-scaling
 verification at 1.0× and 2.0× across LTR and RTL interfaces.
 
-## Acceptance
+## Scope
 
-The integrated Release application has been verified against held raster
-presentations during Quit, repeated resize/Quit cycles, failed Dart drain with
-process/root retention, retry recovery, and clean root reacquisition by a fresh
-process after exit. This lock and overlay currently support **Release only**;
-matching Debug/Profile overlays are not provided. Preserve the unstripped
-build/symbol file in `symbols/` for debugger verification without adding timing
-gates to production code.
+This lock and overlay support **Release AOT** builds only (Debug and Profile
+overlays are not provided). Keep unstripped symbols in `symbols/` when debugging
+native shutdown or accessibility behavior without adding timing gates to
+production code.
