@@ -35,7 +35,7 @@ jobs:
     outputs:
       has_cloud: ${{ steps.detect.outputs.has_cloud }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: detect
         shell: bash
         run: |
@@ -57,7 +57,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -86,7 +86,7 @@ jobs:
     env:
       STILL_CLOUD_TEST_DATABASE_URL: postgres://still_test:still_ci_disposable_only@127.0.0.1:5432/still_verification
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked -p still-cloud -- --ignored --test-threads=1
@@ -107,7 +107,7 @@ jobs:
           - os: macos-latest
             target: macos
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Install macOS universal Rust targets
         if: runner.os == 'macOS'
