@@ -73,7 +73,10 @@ class _RecordingAdapter implements WallpaperPlatform {
 
 class _Repository implements AppStateRepository {
   PersistedAppState state = const PersistedAppState();
-  PersistedAppSettings settings = const PersistedAppSettings(locale: 'en');
+  PersistedAppSettings settings = const PersistedAppSettings(
+    locale: 'en',
+    autoCheckUpdates: false,
+  );
   @override
   Future<PersistedAppState> loadState() async => state;
   @override
@@ -194,6 +197,10 @@ class _Fixture {
       'key': 'plugins.updates',
       'value': jsonEncode({'channels': <String>[], 'automatic': false}),
     });
+    await core.request('set_setting', {
+      'key': 'sources.default_bootstrap_v1',
+      'value': 'test-disabled',
+    });
     final prepared = await WallpaperTransactionStore(bridge: core).prepare({
       'operation_id': WallpaperTransactionStore.newOperationId(),
       'kind': 'desktop',
@@ -232,11 +239,25 @@ Future<void> _waitFor(
   bool Function() ready, {
   String? reason,
 }) async {
-  for (var attempt = 0; attempt < 3000 && !ready(); attempt++) {
+  if (ready()) return;
+  final deadline = Stopwatch()..start();
+  var attempt = 0;
+  while (!ready() && deadline.elapsed < const Duration(seconds: 60)) {
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
     );
-    await tester.pump(const Duration(milliseconds: 10));
+    await tester.idle();
+    if (ready()) {
+      await tester.pump();
+      return;
+    }
+    attempt++;
+    if (attempt % 10 == 0) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+  if (ready()) {
+    await tester.pump();
   }
   expect(ready(), true, reason: reason);
 }

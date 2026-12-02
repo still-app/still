@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 from check_drivers import verify as verify_drivers
+from plugin_common import verify_bundled_plugins, verify_no_duplicate_plugins
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TIMESTAMP_URL = "http://timestamp.digicert.com"
@@ -136,6 +137,8 @@ def collect_release_entries(bundle: Path, *, include_plugins: bool) -> list[tupl
         if not (bundle / name).is_file():
             raise SystemExit(f"Missing Release file: {bundle / name}; run flutter build windows --release first")
     verify_drivers(bundle / "data/flutter_assets/assets/bundled-drivers", "windows")
+    bundled_plugins = bundle / "data/flutter_assets/assets/bundled-plugins"
+    verify_bundled_plugins(bundled_plugins, expected_dir=ROOT / "apps/wallpaper-flutter/assets/bundled-plugins")
     entries = [
         (path, path.relative_to(bundle).as_posix())
         for path in [
@@ -151,6 +154,7 @@ def collect_release_entries(bundle: Path, *, include_plugins: bool) -> list[tupl
         packages = ROOT / "dist/plugins"
         if not (packages / "catalog.json").is_file():
             raise SystemExit("Plugin catalog missing; run python scripts/package_plugins.py first")
+        verify_no_duplicate_plugins(bundled_plugins, packages)
         entries.append((packages / "catalog.json", "plugin-packages/catalog.json"))
         manifests = sorted(packages.glob("*/plugin.toml"))
         if not manifests:

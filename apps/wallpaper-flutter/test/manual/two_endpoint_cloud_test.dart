@@ -1,4 +1,7 @@
 // Opt-in integration against an isolated real server, never a production account.
+@Tags(['manual'])
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

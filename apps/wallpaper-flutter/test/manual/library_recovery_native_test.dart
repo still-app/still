@@ -1,4 +1,7 @@
 // Opt-in actual SQLite, image codecs and workspace lifecycle; no GUI or network.
+@Tags(['manual'])
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

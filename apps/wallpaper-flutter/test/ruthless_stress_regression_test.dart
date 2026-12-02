@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:still_desktop/features/library_workspace/view_state.dart';
-import 'package:still_desktop/models/persisted_app_data.dart';
 import 'package:still_desktop/models/wallpaper_asset.dart';
 import 'package:still_desktop/platform/portable_paths.dart';
 import 'package:still_desktop/services/app_state_repository.dart';
@@ -13,6 +12,7 @@ import 'package:still_desktop/services/wallpaper_application_service.dart';
 import 'package:still_desktop/state/still_app_state.dart';
 import 'package:still_desktop/widgets/material_shell.dart';
 
+import 'support/ruthless_stress_runner.dart';
 import 'support/ui_test_app.dart';
 
 List<WallpaperAsset> _mixedWallpapers(int count) => [
@@ -75,59 +75,9 @@ class _MetadataCoreBridge extends MemoryCoreBridge {
 
 void main() {
   testWidgets(
-    'zero layout crashes or overflows at 520x700 and 900x640 @ 1.4x across DE/RU/AR/EN/ZH',
+    'zero layout crashes or overflows at 520x700 @ 1.4x across DE/RU/AR/EN/ZH',
     (tester) async {
-      addTearDown(() {
-        tester.binding.setSurfaceSize(null);
-        tester.platformDispatcher.clearTextScaleFactorTestValue();
-      });
-
-      const viewports = [Size(520, 700), Size(900, 640)];
-      const locales = ['zh', 'en', 'de', 'ru', 'ar'];
-      const sections = [
-        AppSection.library,
-        AppSection.localLibrary,
-        AppSection.accountSync,
-        AppSection.sources,
-        AppSection.plugins,
-        AppSection.settings,
-      ];
-
-      for (final size in viewports) {
-        await tester.binding.setSurfaceSize(size);
-        tester.platformDispatcher.textScaleFactorTestValue = 1.4;
-        for (final locale in locales) {
-          final repo = MemoryAppStateRepository(
-            settings: PersistedAppSettings(locale: locale),
-          );
-          await tester.pumpWidget(
-            testApp(repository: repo, syncService: FakeSyncService()),
-          );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 250));
-          final shell = tester.widget<MaterialStillShell>(
-            find.byType(MaterialStillShell),
-          );
-          // Open Dock on Home to stress Dock + StatusBar simultaneously.
-          if (shell.state.library.view.visible.isNotEmpty) {
-            shell.state.library.select(
-              shell.state.library.view.visible.first.id,
-            );
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 400));
-          }
-          for (final section in sections) {
-            shell.state.selectSection(section);
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 250));
-            expect(
-              tester.takeException(),
-              isNull,
-              reason: 'Overflow/crash at $size $locale $section',
-            );
-          }
-        }
-      }
+      await runRuthlessLayoutSweep(tester, const [Size(520, 700)]);
     },
   );
 

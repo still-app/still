@@ -24,9 +24,14 @@ fn parallel_short_read_connections_survive_repeated_last_close() {
                         boundary.wait();
                         // Stagger the starts so one reader may close the last
                         // connection while another is still opening sidecars.
-                        std::thread::sleep(std::time::Duration::from_micros(
-                            ((worker + round) % 8 * 1500) as u64,
-                        ));
+                        let stagger_us = ((worker + round) % 8 * 150) as u64;
+                        if stagger_us > 0 {
+                            let target = std::time::Instant::now()
+                                + std::time::Duration::from_micros(stagger_us);
+                            while std::time::Instant::now() < target {
+                                std::thread::yield_now();
+                            }
+                        }
                         let result = Database::open(path).and_then(|database| {
                             database.bind_portable_root(root)?;
                             database.setting("parallel")

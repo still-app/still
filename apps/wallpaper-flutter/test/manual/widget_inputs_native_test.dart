@@ -1,5 +1,8 @@
 // Opt-in native Wasm/input/controller verification. The desktop surface is an
 // unavailable adapter: no native overlay rendering or Cloud transport is claimed.
+@Tags(['manual'])
+library;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show Locale;

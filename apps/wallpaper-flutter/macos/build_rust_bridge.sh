@@ -21,22 +21,47 @@ host_arch="$(uname -m)"
 architectures="${ARCHS:-$host_arch}"
 unset CARGO_BUILD_TARGET
 set --
+arch_count=0
 for architecture in $architectures; do
-  case "$architecture" in
-    x86_64) rust_target="x86_64-apple-darwin" ;;
-    arm64) rust_target="aarch64-apple-darwin" ;;
-    *) printf 'Unsupported macOS Rust bridge architecture: %s\n' "$architecture" >&2; exit 1 ;;
-  esac
-  if [ "$architecture" = "$host_arch" ]; then
-    cargo build --locked --target-dir "$target_dir" -p wallpaper-flutter-bridge $cargo_flags
-    library="$target_dir/$profile/libwallpaper_flutter_bridge.dylib"
-  else
-    cargo build --locked --target-dir "$target_dir" --target "$rust_target" \
-      -p wallpaper-flutter-bridge $cargo_flags
-    library="$target_dir/$rust_target/$profile/libwallpaper_flutter_bridge.dylib"
-  fi
-  set -- "$@" "$library"
+  arch_count=$((arch_count + 1))
 done
+if [ "$arch_count" -gt 1 ]; then
+  target_flags=""
+  for architecture in $architectures; do
+    case "$architecture" in
+      x86_64) rust_target="x86_64-apple-darwin" ;;
+      arm64) rust_target="aarch64-apple-darwin" ;;
+      *) printf 'Unsupported macOS Rust bridge architecture: %s\n' "$architecture" >&2; exit 1 ;;
+    esac
+    target_flags="$target_flags --target $rust_target"
+  done
+  cargo build --locked --target-dir "$target_dir" $target_flags \
+    -p wallpaper-flutter-bridge $cargo_flags
+  for architecture in $architectures; do
+    case "$architecture" in
+      x86_64) rust_target="x86_64-apple-darwin" ;;
+      arm64) rust_target="aarch64-apple-darwin" ;;
+    esac
+    set -- "$@" "$target_dir/$rust_target/$profile/libwallpaper_flutter_bridge.dylib"
+  done
+else
+  for architecture in $architectures; do
+    case "$architecture" in
+      x86_64) rust_target="x86_64-apple-darwin" ;;
+      arm64) rust_target="aarch64-apple-darwin" ;;
+      *) printf 'Unsupported macOS Rust bridge architecture: %s\n' "$architecture" >&2; exit 1 ;;
+    esac
+    if [ "$architecture" = "$host_arch" ]; then
+      cargo build --locked --target-dir "$target_dir" -p wallpaper-flutter-bridge $cargo_flags
+      library="$target_dir/$profile/libwallpaper_flutter_bridge.dylib"
+    else
+      cargo build --locked --target-dir "$target_dir" --target "$rust_target" \
+        -p wallpaper-flutter-bridge $cargo_flags
+      library="$target_dir/$rust_target/$profile/libwallpaper_flutter_bridge.dylib"
+    fi
+    set -- "$@" "$library"
+  done
+fi
 bridge="$frameworks_dir/libwallpaper_flutter_bridge.dylib"
 if [ "$#" -eq 1 ]; then
   cp "$1" "$bridge"

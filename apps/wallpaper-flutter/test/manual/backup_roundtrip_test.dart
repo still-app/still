@@ -1,5 +1,8 @@
 // Opt-in Windows portable -> Linux installed -> Windows portable verification.
 // Only public disposable fixtures and locally generated test identities are used.
+@Tags(['manual'])
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

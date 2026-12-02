@@ -1,3 +1,4 @@
+import json
 import sys
 import tarfile
 import tempfile
@@ -37,7 +38,8 @@ class PlatformPackagingTests(unittest.TestCase):
             appdir = root / "Still.AppDir"
 
             with patch.object(package_linux, "ROOT", root), \
-                    patch.object(package_linux, "verify_drivers"):
+                    patch.object(package_linux, "verify_drivers"), \
+                    patch.object(package_linux, "verify_bundled_plugins"):
                 package_linux.validate_bundle(bundle)
                 package_linux.build_tarball(bundle, tarball, include_plugins=False)
                 package_linux.stage_deb_tree(
@@ -78,7 +80,8 @@ class PlatformPackagingTests(unittest.TestCase):
             tarball = root / "still-macos.tar.gz"
 
             with patch.object(package_macos, "ROOT", root), \
-                    patch.object(package_macos, "verify_drivers"):
+                    patch.object(package_macos, "verify_drivers"), \
+                    patch.object(package_macos, "verify_bundled_plugins"):
                 package_macos.validate_app_bundle(app, require_universal=False)
                 nested = package_macos.collect_signable_nested(app)
                 self.assertTrue(any(p.name == "libwallpaper_flutter_bridge.dylib" for p in nested))
@@ -118,6 +121,115 @@ class PlatformPackagingTests(unittest.TestCase):
                 targets,
                 ["still_desktop.exe", "wallpaper_flutter_bridge.dll", "still-platform-driver.exe"],
             )
+
+    def _populate_plugin_tree(self, directory: Path, ids: list[str]) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "catalog.json").write_text(
+            json.dumps({"plugins": [{"id": pid} for pid in ids]}),
+            encoding="utf-8",
+        )
+        for pid in ids:
+            pdir = directory / pid
+            pdir.mkdir(parents=True, exist_ok=True)
+            (pdir / "plugin.toml").write_text(f'id = "{pid}"\n', encoding="utf-8")
+            (pdir / "plugin.wasm").write_bytes(b"wasm-fixture")
+
+    def test_linux_single_copy_and_refuses_duplicate_or_incomplete_bundled_plugins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bundle = self._make_linux_bundle(root)
+            (root / "LICENSE").write_text("MPL-2.0", encoding="utf-8")
+            (root / "THIRD_PARTY_NOTICES.txt").write_text("notices", encoding="utf-8")
+            pid = "org.wallpaper.source.bing"
+            self._populate_plugin_tree(bundle / "data/flutter_assets/assets/bundled-plugins", [pid])
+            expected = root / "apps/wallpaper-flutter/assets/bundled-plugins"
+            expected.mkdir(parents=True, exist_ok=True)
+            (expected / "catalog.json").write_text(json.dumps({"plugins": [{"id": pid}]}), encoding="utf-8")
+            self._populate_plugin_tree(root / "dist/plugins", [pid])
+            tarball = root / "still-linux.tar.xz"
+
+            with patch.object(package_linux, "ROOT", root), \
+                    patch.object(package_linux, "verify_drivers"):
+                package_linux.validate_bundle(bundle)
+                package_linux.build_tarball(bundle, tarball, include_plugins=False)
+                with self.assertRaises(SystemExit) as ctx:
+                    package_linux.collect_bundle_entries(bundle, include_plugins=True)
+                self.assertIn("duplicate", str(ctx.exception).lower())
+
+                (expected / "catalog.json").write_text(
+                    json.dumps({"plugins": [{"id": pid}, {"id": "org.wallpaper.source.unsplash"}]}),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(SystemExit):
+                    package_linux.validate_bundle(bundle)
+
+            with tarfile.open(tarball, "r:xz") as archive:
+                names = archive.getnames()
+                wasm_paths = [n for n in names if n.endswith("/plugin.wasm")]
+                self.assertEqual(wasm_paths, [f"data/flutter_assets/assets/bundled-plugins/{pid}/plugin.wasm"])
+                self.assertFalse(any(n.startswith("plugin-packages/") for n in names))
+
+    def test_macos_single_copy_and_refuses_duplicate_or_incomplete_bundled_plugins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            app = root / "still_desktop.app"
+            for rel in (
+                "Contents/MacOS/still_desktop",
+                "Contents/Frameworks/libwallpaper_flutter_bridge.dylib",
+                "Contents/Frameworks/App.framework/Resources/flutter_assets/assets/bundled-drivers/macos/still-platform-driver",
+            ):
+                p = app / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(b"macho")
+            (root / "LICENSE").write_text("MPL-2.0", encoding="utf-8")
+            (root / "THIRD_PARTY_NOTICES.txt").write_text("notices", encoding="utf-8")
+            pid = "org.wallpaper.source.bing"
+            self._populate_plugin_tree(
+                app / "Contents/Frameworks/App.framework/Resources/flutter_assets/assets/bundled-plugins",
+                [pid],
+            )
+            expected = root / "apps/wallpaper-flutter/assets/bundled-plugins"
+            expected.mkdir(parents=True, exist_ok=True)
+            (expected / "catalog.json").write_text(json.dumps({"plugins": [{"id": pid}]}), encoding="utf-8")
+            dist_plugins = root / "dist/plugins"
+            self._populate_plugin_tree(dist_plugins, [pid])
+            tarball = root / "still-macos.tar.xz"
+
+            with patch.object(package_macos, "ROOT", root), \
+                    patch.object(package_macos, "verify_drivers"):
+                package_macos.validate_app_bundle(app, require_universal=False)
+                package_macos.build_tarball(app, tarball)
+                with self.assertRaises(SystemExit) as ctx:
+                    package_macos.build_tarball(app, tarball, plugins=dist_plugins)
+                self.assertIn("duplicate", str(ctx.exception).lower())
+
+                (expected / "catalog.json").write_text(
+                    json.dumps({"plugins": [{"id": pid}, {"id": "org.wallpaper.source.unsplash"}]}),
+                    encoding="utf-8",
+                )
+                with self.assertRaises(SystemExit):
+                    package_macos.validate_app_bundle(app, require_universal=False)
+
+            with tarfile.open(tarball, "r:xz") as archive:
+                names = archive.getnames()
+                wasm_paths = [n for n in names if n.endswith("/plugin.wasm")]
+                self.assertEqual(
+                    wasm_paths,
+                    [f"Still.app/Contents/Frameworks/App.framework/Resources/flutter_assets/assets/bundled-plugins/{pid}/plugin.wasm"],
+                )
+                self.assertFalse(any(n.startswith("plugin-packages/") for n in names))
+
+    def test_repo_pubspec_and_release_workflow_plugin_contracts(self):
+        root = package_windows.ROOT
+        catalog = json.loads((root / "apps/wallpaper-flutter/assets/bundled-plugins/catalog.json").read_text(encoding="utf-8"))
+        catalog_ids = [entry["id"] for entry in catalog["plugins"]]
+        self.assertGreaterEqual(len(catalog_ids), 16)
+        pubspec = (root / "apps/wallpaper-flutter/pubspec.yaml").read_text(encoding="utf-8")
+        for pid in catalog_ids:
+            self.assertIn(f"assets/bundled-plugins/{pid}/", pubspec)
+        release_yml = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        for line in release_yml.splitlines():
+            self.assertNotEqual(line.strip(), "--plugins")
 
 
 if __name__ == "__main__":

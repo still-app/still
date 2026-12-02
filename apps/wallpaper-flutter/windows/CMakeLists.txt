@@ -39,7 +39,7 @@ add_definitions(-DUNICODE -D_UNICODE)
 # of modifying this function.
 function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_17)
-  target_compile_options(${TARGET} PRIVATE /W4 /WX /utf-8 /wd"4100")
+  target_compile_options(${TARGET} PRIVATE /MP /W4 /WX /utf-8 /wd"4100")
   target_compile_options(${TARGET} PRIVATE /EHsc)
   target_compile_definitions(${TARGET} PRIVATE "_HAS_EXCEPTIONS=0")
   target_compile_definitions(${TARGET} PRIVATE "$<$<CONFIG:Debug>:_DEBUG>")
@@ -61,25 +61,12 @@ endif()
 get_filename_component(STILL_WORKSPACE_ROOT
   "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 set(STILL_CORE_LIBRARY
-  "${STILL_WORKSPACE_ROOT}/target/release/wallpaper_flutter_bridge.dll")
-file(GLOB_RECURSE STILL_CORE_SOURCES CONFIGURE_DEPENDS
-  "${STILL_WORKSPACE_ROOT}/crates/wallpaper-flutter-bridge/src/*.rs"
-  "${STILL_WORKSPACE_ROOT}/crates/wallpaper-core/src/*.rs"
-  "${STILL_WORKSPACE_ROOT}/crates/wallpaper-plugin-registry/src/*.rs"
-  "${STILL_WORKSPACE_ROOT}/crates/wallpaper-plugin-sdk/src/*.rs"
-  "${STILL_WORKSPACE_ROOT}/crates/wallpaper-source-host/src/*.rs"
-  "${STILL_WORKSPACE_ROOT}/crates/*/Cargo.toml"
-  "${STILL_WORKSPACE_ROOT}/crates/wallpaper-storage/src/*.rs"
-  "${STILL_WORKSPACE_ROOT}/crates/wallpaper-storage/migrations/*.sql")
-add_custom_command(
-  OUTPUT "${STILL_CORE_LIBRARY}"
-  COMMAND "${CARGO_EXECUTABLE}" build --locked -p wallpaper-flutter-bridge --release
+  "${STILL_WORKSPACE_ROOT}/target/$<IF:$<CONFIG:Debug>,debug,release>/wallpaper_flutter_bridge.dll")
+add_custom_target(still_core_bridge ALL
+  COMMAND "${CARGO_EXECUTABLE}" build --locked -p wallpaper-flutter-bridge
+          --profile "$<IF:$<CONFIG:Debug>,dev,release>"
   WORKING_DIRECTORY "${STILL_WORKSPACE_ROOT}"
-  DEPENDS ${STILL_CORE_SOURCES}
-          "${STILL_WORKSPACE_ROOT}/Cargo.toml"
-          "${STILL_WORKSPACE_ROOT}/Cargo.lock"
   VERBATIM)
-add_custom_target(still_core_bridge ALL DEPENDS "${STILL_CORE_LIBRARY}")
 add_dependencies(${BINARY_NAME} still_core_bridge)
 
 
