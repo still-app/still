@@ -116,19 +116,27 @@ fn actual_forward_output_is_rejected_if_the_bound_runtime_device_changes() {
     assert!(local_devices::verify_run(&output, &binding).is_err());
 }
 
+fn super_resolution_package() -> std::path::PathBuf {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dist = root.join("../../dist/plugins/org.wallpaper.processor.super-resolution");
+    if dist.is_dir() {
+        dist
+    } else {
+        root.join("../../apps/wallpaper-flutter/assets/bundled-plugins/org.wallpaper.processor.super-resolution")
+    }
+}
+
 #[test]
 fn devices_command_always_succeeds_and_reports_hardware_and_auto_fallback() {
     use super::super::{
         AcceleratorPreference, Command, Configuration, Execution, enhance, execute, open_database,
     };
     use image::{DynamicImage, ImageBuffer, Rgba};
-    use std::path::Path;
 
     let root = tempfile::tempdir().unwrap();
     let paths = wallpaper_core::PortablePaths::from_root(root.path());
     paths.ensure_layout().unwrap();
-    let package = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dist/plugins/org.wallpaper.processor.super-resolution");
+    let package = super_resolution_package();
     wallpaper_plugin_registry::install_package(&package, &paths.plugins, &paths.temporary).unwrap();
     let id = "org.wallpaper.processor.super-resolution";
 

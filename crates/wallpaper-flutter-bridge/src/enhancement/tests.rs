@@ -1,12 +1,22 @@
 use super::*;
 use image::{ImageBuffer, Rgba};
+
+fn super_resolution_package() -> std::path::PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dist = root.join("../../dist/plugins/org.wallpaper.processor.super-resolution");
+    if dist.is_dir() {
+        dist
+    } else {
+        root.join("../../apps/wallpaper-flutter/assets/bundled-plugins/org.wallpaper.processor.super-resolution")
+    }
+}
+
 #[test]
 fn adequate_original_skips_model_and_network_and_disabled_plugin_cannot_reuse_cached_work() {
     let root = tempfile::tempdir().unwrap();
     let paths = wallpaper_core::PortablePaths::from_root(root.path());
     paths.ensure_layout().unwrap();
-    let package = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dist/plugins/org.wallpaper.processor.super-resolution");
+    let package = super_resolution_package();
     wallpaper_plugin_registry::install_package(&package, &paths.plugins, &paths.temporary).unwrap();
     let id = "org.wallpaper.processor.super-resolution";
     let database = open_database(root.path().into()).unwrap();
@@ -76,8 +86,7 @@ fn local_algorithms_do_not_claim_generative_outpaint_or_implicit_activation() {
     let root = tempfile::tempdir().unwrap();
     let paths = wallpaper_core::PortablePaths::from_root(root.path());
     paths.ensure_layout().unwrap();
-    let package = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dist/plugins/org.wallpaper.processor.super-resolution");
+    let package = super_resolution_package();
     wallpaper_plugin_registry::install_package(&package, &paths.plugins, &paths.temporary).unwrap();
     let id = "org.wallpaper.processor.super-resolution";
     let database = open_database(root.path().into()).unwrap();
@@ -164,8 +173,7 @@ fn api_outpaint_visibility_requires_explicit_configuration_and_matching_capabili
     let root = tempfile::tempdir().unwrap();
     let paths = wallpaper_core::PortablePaths::from_root(root.path());
     paths.ensure_layout().unwrap();
-    let package = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../dist/plugins/org.wallpaper.processor.super-resolution");
+    let package = super_resolution_package();
     wallpaper_plugin_registry::install_package(&package, &paths.plugins, &paths.temporary).unwrap();
     let id = "org.wallpaper.processor.super-resolution";
     let database = open_database(root.path().into()).unwrap();
