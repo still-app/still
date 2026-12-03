@@ -229,6 +229,39 @@ class _BasicPolicyControlsState extends State<BasicPolicyControls> {
                     widget.onCommand(() => widget.controller.setShuffle(value))
               : null,
         ),
+        if (view.shuffle && !view.favoritesOnly) ...[
+          const SizedBox(height: 12),
+          Text(
+            '${l10n.favoriteRotationWeight}  ${l10n.favoriteRotationWeightValue(view.favoriteWeight)}',
+            key: const ValueKey('rotation-favorite-weight-label'),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            l10n.favoriteRotationWeightHint,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final weight in const [1, 2, 3, 5, 10])
+                ChoiceChip(
+                  key: ValueKey('rotation-favorite-weight-$weight'),
+                  avatar: const SizedBox.square(dimension: 20),
+                  avatarBorder: const StillSelectionMarkBorder(),
+                  label: Text(l10n.favoriteRotationWeightValue(weight)),
+                  selected: view.favoriteWeight == weight,
+                  onSelected: editable
+                      ? (_) => widget.onCommand(
+                          () => widget.controller.setFavoriteWeight(weight),
+                        )
+                      : null,
+                ),
+            ],
+          ),
+        ],
       ],
     );
   }

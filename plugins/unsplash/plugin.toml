@@ -1,7 +1,7 @@
 id = "org.wallpaper.source.unsplash"
 name = "Unsplash"
 description = "Curated high-resolution photography from Unsplash (Wallpapers topic, search, collections, and photographers) ready out of the box or with your own Access Key."
-version = "0.3.0"
+version = "0.3.2"
 api_version = "1.4.0"
 config_schema_version = 1
 status = "stable"

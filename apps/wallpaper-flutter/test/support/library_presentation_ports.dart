@@ -60,13 +60,16 @@ class LibraryTestPreview extends ChangeNotifier
   int revision = 0, renders = 0;
   double? progress;
   Completer<String?>? pending;
+  ImageProcessingChoice? savedDefault;
   final calls = <({String asset, String? target})>[];
   @override
   ImagePreviewView get view => ImagePreviewView(
     options: enabled ? const [fitChoice] : const [],
-    choice: enabled ? fitChoice : null,
+    choice: enabled ? (savedDefault ?? fitChoice) : null,
     hasOverride: hasOverride,
     target: firstTarget,
+    displayAspectRatio: 16 / 9,
+    canSaveDefault: enabled,
     configurationRevision: revision,
     busy: pending != null,
     progress: progress,
@@ -82,6 +85,14 @@ class LibraryTestPreview extends ChangeNotifier
 
   @override
   void resetChoice() {
+    hasOverride = false;
+    revision++;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> saveAsDefault(ImageProcessingChoice choice) async {
+    savedDefault = choice;
     hasOverride = false;
     revision++;
     notifyListeners();

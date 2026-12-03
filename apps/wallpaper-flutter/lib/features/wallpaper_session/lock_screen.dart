@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../../capabilities/wallpaper_actions.dart'
+    show UnresolvedWallpaperTransactions;
 import '../../models/app_state_models.dart';
 import '../../models/image_processor.dart';
 import '../../models/wallpaper_asset.dart';
@@ -103,6 +105,8 @@ final class WallpaperLockScreen extends ChangeNotifier {
         notifyListeners();
       } on WallpaperExecutionCancelled {
         rethrow;
+      } on UnresolvedWallpaperTransactions {
+        rethrow;
       } catch (failure) {
         if (_disposed) return;
         final message = reportError(failure);
@@ -144,6 +148,8 @@ final class WallpaperLockScreen extends ChangeNotifier {
         undo.clearLockScreen();
         persist();
       } on WallpaperExecutionCancelled {
+        rethrow;
+      } on UnresolvedWallpaperTransactions {
         rethrow;
       } catch (failure) {
         reportError(failure);

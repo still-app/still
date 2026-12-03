@@ -70,6 +70,7 @@ final class AutomationWorkspaceController extends ChangeNotifier {
       shuffle:
           basic?.selectionMode == RotationSelectionMode.random ||
           config == null && _legacy.shuffle,
+      favoriteWeight: basic?.favoriteWeight ?? _legacy.favoriteWeight,
       sourcesEditable: basic != null && basicSourcesEditable(basic),
       rules: config?.explicitPolicies.map((value) => value.rule) ?? const [],
       error: _error ?? runtime.error,
@@ -149,6 +150,7 @@ final class AutomationWorkspaceController extends ChangeNotifier {
     int? intervalSeconds,
     bool? favoritesOnly,
     bool? shuffle,
+    int? favoriteWeight,
   }) => _edit(
     () => runtime.update((config) {
       final basic = config.defaultPolicy;
@@ -159,6 +161,7 @@ final class AutomationWorkspaceController extends ChangeNotifier {
           intervalSeconds: intervalSeconds,
           favoritesOnly: favoritesOnly,
           shuffle: shuffle,
+          favoriteWeight: favoriteWeight,
         ),
       );
     }),
@@ -187,6 +190,16 @@ final class AutomationWorkspaceController extends ChangeNotifier {
     if (!view.accepting) return false;
     if (runtime.config != null) return _basic(shuffle: value);
     _legacy = _legacy.copyWith(shuffle: value);
+    persistSettings();
+    _changed();
+    return true;
+  }
+
+  Future<bool> setFavoriteWeight(int value) async {
+    if (!view.accepting) return false;
+    final clamped = value.clamp(1, 10);
+    if (runtime.config != null) return _basic(favoriteWeight: clamped);
+    _legacy = _legacy.copyWith(favoriteWeight: clamped);
     persistSettings();
     _changed();
     return true;
@@ -335,6 +348,7 @@ final class AutomationWorkspaceController extends ChangeNotifier {
     int? intervalSeconds,
     bool? favoritesOnly,
     bool? shuffle,
+    int? favoriteWeight,
   }) async {
     if (!view.accepting)
       throw StateError('Automation is paused for maintenance');
@@ -344,12 +358,21 @@ final class AutomationWorkspaceController extends ChangeNotifier {
             intervalSeconds <= 86400
         ? intervalSeconds
         : null;
-    if (seconds == null && favoritesOnly == null && shuffle == null) return;
+    final weight =
+        favoriteWeight != null && favoriteWeight >= 1 && favoriteWeight <= 10
+        ? favoriteWeight
+        : null;
+    if (seconds == null &&
+        favoritesOnly == null &&
+        shuffle == null &&
+        weight == null)
+      return;
     if (runtime.config == null && !runtime.core.available) {
       _legacy = _legacy.copyWith(
         interval: seconds == null ? null : Duration(seconds: seconds),
         favoritesOnly: favoritesOnly,
         shuffle: shuffle,
+        favoriteWeight: weight,
       );
       persistSettings();
       _changed();
@@ -359,6 +382,7 @@ final class AutomationWorkspaceController extends ChangeNotifier {
       intervalSeconds: seconds,
       favoritesOnly: favoritesOnly,
       shuffle: shuffle,
+      favoriteWeight: weight,
     ))
       throw StateError(_error ?? runtime.error ?? 'automation_save_failed');
   }

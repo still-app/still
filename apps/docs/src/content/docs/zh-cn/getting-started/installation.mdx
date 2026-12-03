@@ -9,32 +9,39 @@ Still 为 Windows、Linux 和 macOS 分别提供发行包。每个发行包只�
 
 官方发布源：
 - GitHub Releases：[github.com/still-app/still/releases](https://github.com/still-app/still/releases)
-- 官网下载：[still.numolen.com/download](https://still.numolen.com/download)
+- 官网下载：[still.numolen.com/zh/download/](https://still.numolen.com/zh/download/)
 
 <Tabs>
   <TabItem label="Windows">
     系统要求：Windows 10 / 11（x64）。发行包内已附带 Visual C++ 运行库。
 
-    1. 下载 `Still-windows-x64.zip`。
-    2. 解压到任意可写目录。
-    3. 运行 `still.exe`。首次启动会在程序同级创建 `StillData\`。
+    - **安装包**：下载并运行 `Still-<version>-windows-x64-setup.exe`。
+    - **绿色便携版**：
+      1. 下载 `Still-<version>-windows-x64-portable.zip`。
+      2. 解压到任意可写目录。
+      3. 运行 `still_desktop.exe`（首次启动会在同级目录创建 `StillData\`）。
   </TabItem>
   <TabItem label="Linux">
-    系统要求：64 位 Linux（`x86_64` / `arm64`）、GTK 3 及受支持的 X11 或 Wayland 会话。
+    系统要求：64 位 Linux（`x86_64`）、GTK 3 及受支持的 X11 或 Wayland 会话。
 
-    ```bash
-    mkdir -p ~/Applications/Still
-    tar -xzf Still-linux-x64.tar.gz -C ~/Applications/Still
-    ~/Applications/Still/still
-    ```
+    - **Debian / Ubuntu（`.deb`）**：
+      ```bash
+      sudo apt install ./still-<version>-linux-amd64.deb
+      ```
+    - **绿色便携包（`.tar.xz`）**：
+      ```bash
+      mkdir -p ~/Applications/Still
+      tar -xJf still-<version>-linux-x64-portable.tar.xz -C ~/Applications/Still
+      ~/Applications/Still/still_desktop
+      ```
 
-    如需使用标准 XDG 目录（`~/.config/still`、`~/.local/share/still`、`~/.cache/still`、`~/.local/state/still`），启动时传入 `--storage-mode=installed` 或安装 `packaging/linux/com.still.app.desktop`。
+    如需使用标准 XDG 目录（`~/.config/still`、`~/.local/share/still`、`~/.cache/still`、`~/.local/state/still`），启动时传入 `--storage-mode=installed`（通过 `.deb` 或 `com.still.app.desktop` 安装时自动启用）。
   </TabItem>
   <TabItem label="macOS">
     系统要求：macOS 12.0 及以上，通用包支持 Apple Silicon（`arm64`）与 Intel（`x86_64`）。
 
-    1. 解压 `Still-macos-universal.zip` 得到 `Still.app`。
-    2. 拖入 `/Applications` 或任意可写目录（便携模式下 `StillData/` 位于 `Still.app` 同级）。
+    1. 下载 `still-<version>-macos-universal.dmg`（或 `still-<version>-macos-universal.tar.xz`）。
+    2. 将 `Still.app` 拖入 `/Applications` 或任意可写目录（便携模式下 `StillData/` 位于 `Still.app` 同级）。
     3. 如运行未公证的本地构建，可执行：
        ```bash
        xattr -dr com.apple.quarantine /Applications/Still.app
@@ -44,17 +51,17 @@ Still 为 Windows、Linux 和 macOS 分别提供发行包。每个发行包只�
 
 ## 校验下载文件
 
-发行包附带 `SHA256SUMS.txt`：
+发行包附带 `SHA256SUMS.txt` 与各安装包对应的 `.sha256` 校验文件：
 
 ```powershell
 # Windows (PowerShell)
-Get-FileHash .\Still-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\Still-<version>-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ```bash
 # Linux / macOS
 sha256sum -c SHA256SUMS.txt --ignore-missing
-shasum -a 256 Still-macos-universal.zip
+shasum -a 256 still-<version>-macos-universal.dmg
 ```
 
 ## 启动参数与环境变量

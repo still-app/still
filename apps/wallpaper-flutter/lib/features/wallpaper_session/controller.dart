@@ -70,9 +70,11 @@ final class WallpaperSession extends ChangeNotifier
       operations: operations,
       assets: assets,
       displays: () => displays.view.displays,
+      displayAliases: () => displays.data.aliases,
       newId: newId,
       persist: persistState,
     );
+    displays.addListener(history.reprojectDisplays);
     desktop = WallpaperDesktop(
       application: application,
       automation: automation,
@@ -236,12 +238,7 @@ final class WallpaperSession extends ChangeNotifier
     required void Function() checkAdmission,
   }) => desktop.applySynced(asset, checkAdmission: checkAdmission);
 
-  Future<int> recover() async {
-    final settled = await operations.recover();
-    if (operations.transactions.hasPending)
-      throw StateError('wallpaper_operation_needs_review');
-    return settled;
-  }
+  Future<int> recover() => operations.recover();
 
   Future<void> resolve(
     String id,
@@ -459,6 +456,7 @@ final class WallpaperSession extends ChangeNotifier
     _disposed = true;
     _accepting = false;
     _probeTimer?.cancel();
+    displays.removeListener(history.reprojectDisplays);
     automation.removeListener(_changed);
     for (final child in _children) child.removeListener(_changed);
     preview.dispose();

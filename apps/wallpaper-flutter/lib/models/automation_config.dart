@@ -97,6 +97,7 @@ class AutomationPolicy {
   AutomationPolicy withRule(RotationRuleRecord value) {
     final json = {..._json, ...value.toLocalJson()};
     if (value.adaptation == null) json.remove('adaptation');
+    if (value.favoriteWeight <= 1) json.remove('favorite_weight');
     return AutomationPolicy.fromJson(json);
   }
 

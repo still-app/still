@@ -4,6 +4,7 @@ mod backup_restore;
 mod history;
 mod journal;
 mod library_metadata;
+mod planner;
 mod plugins;
 mod portable;
 mod rules;
@@ -27,6 +28,10 @@ pub use journal::{
 };
 pub use library_metadata::{
     LibraryMetadataDocument, LibraryMetadataField, LibraryMetadataPatch, LibraryMetadataValues,
+};
+pub use planner::{
+    RuleAction, RuleDecision, RuleEvent, RulePlanBatch, has_automation, load_existing_automation,
+    plan_rules_in_database, rule_due, rule_due_with_anchor,
 };
 
 pub use sources::SourceMembership;

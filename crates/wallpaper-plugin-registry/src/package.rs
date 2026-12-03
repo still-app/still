@@ -1,8 +1,9 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock, RwLock},
+    time::UNIX_EPOCH,
 };
 
 use base64::Engine as _;
@@ -17,8 +18,42 @@ use wallpaper_plugin_sdk::{
 
 const MAX_MODULE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_LOGO_BYTES: u64 = 256 * 1024;
+const MAX_LOGO_CACHE_ENTRIES: usize = 128;
 pub(crate) const MAX_I18N_BYTES: u64 = 64 * 1024;
 pub(crate) const MAX_I18N_FILES: usize = 32;
+
+static LOGO_DATA_URL_CACHE: OnceLock<RwLock<HashMap<[u8; 32], String>>> = OnceLock::new();
+
+fn logo_data_url_cache() -> &'static RwLock<HashMap<[u8; 32], String>> {
+    LOGO_DATA_URL_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+type I18nFileStamp = (String, u64, u128);
+type CachedI18nEntry = (Vec<I18nFileStamp>, BTreeMap<String, PluginLocaleBundle>);
+
+static I18N_PACKAGE_CACHE: OnceLock<RwLock<HashMap<PathBuf, CachedI18nEntry>>> = OnceLock::new();
+
+fn i18n_package_cache() -> &'static RwLock<HashMap<PathBuf, CachedI18nEntry>> {
+    I18N_PACKAGE_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+#[cfg(test)]
+pub(crate) fn clear_logo_cache() {
+    if let Ok(mut guard) = logo_data_url_cache().write() {
+        guard.clear();
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn clear_i18n_cache() {
+    if let Ok(mut guard) = i18n_package_cache().write() {
+        guard.clear();
+    }
+}
+
+pub(crate) fn sha256_hex(digest: &[u8; 32]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginFieldTranslation {
@@ -113,10 +148,17 @@ pub enum RegistryError {
     Protocol(String),
 }
 
+pub(crate) struct VerifiedModule {
+    pub(crate) path: PathBuf,
+    pub(crate) digest: [u8; 32],
+    pub(crate) sha256_hex: String,
+    pub(crate) bytes: Arc<[u8]>,
+}
+
 pub(crate) fn load_verified_module(
     package: &Path,
     package_manifest: &PluginPackageManifest,
-) -> Result<Arc<[u8]>, RegistryError> {
+) -> Result<VerifiedModule, RegistryError> {
     let module_path = safe_module_path(package, &package_manifest.module)?;
     let metadata = fs::metadata(&module_path)?;
     if !metadata.is_file() || metadata.len() > MAX_MODULE_BYTES {
@@ -125,13 +167,19 @@ pub(crate) fn load_verified_module(
         )));
     }
     let module_bytes: Arc<[u8]> = fs::read(&module_path)?.into();
-    let actual = format!("{:x}", Sha256::digest(&module_bytes));
+    let digest: [u8; 32] = Sha256::digest(&module_bytes).into();
+    let actual = sha256_hex(&digest);
     if !actual.eq_ignore_ascii_case(&package_manifest.module_sha256) {
         return Err(RegistryError::InvalidPackage(
             "module SHA-256 does not match plugin.toml".into(),
         ));
     }
-    Ok(module_bytes)
+    Ok(VerifiedModule {
+        path: module_path,
+        digest,
+        sha256_hex: actual,
+        bytes: module_bytes,
+    })
 }
 
 pub(crate) fn load_verified_logo(
@@ -146,13 +194,26 @@ pub(crate) fn load_verified_logo(
         )));
     }
     let logo_bytes = fs::read(&logo_path)?;
-    let actual = format!("{:x}", Sha256::digest(&logo_bytes));
+    let digest: [u8; 32] = Sha256::digest(&logo_bytes).into();
+    let actual = sha256_hex(&digest);
     if !actual.eq_ignore_ascii_case(&package_manifest.logo_sha256) {
         return Err(RegistryError::InvalidPackage(
             "logo SHA-256 does not match plugin.toml".into(),
         ));
     }
-    logo_data_url(&logo_path, &logo_bytes)
+    if let Ok(guard) = logo_data_url_cache().read()
+        && let Some(cached) = guard.get(&digest)
+    {
+        return Ok(cached.clone());
+    }
+    let data_url = logo_data_url(&logo_path, &logo_bytes)?;
+    if let Ok(mut guard) = logo_data_url_cache().write() {
+        if guard.len() >= MAX_LOGO_CACHE_ENTRIES && !guard.contains_key(&digest) {
+            guard.clear();
+        }
+        guard.insert(digest, data_url.clone());
+    }
+    Ok(data_url)
 }
 
 pub(crate) fn validate_package_manifest(
@@ -193,6 +254,13 @@ pub(crate) fn parse_package_manifest(source: &str) -> Result<PluginPackageManife
         ));
     }
     Ok(toml::from_str(source)?)
+}
+
+/// Reads only the declared package identifier from `plugin.toml`, if readable.
+pub fn package_manifest_id(package: &Path) -> Option<String> {
+    let source = fs::read_to_string(package.join("plugin.toml")).ok()?;
+    let manifest = parse_package_manifest(&source).ok()?;
+    (!manifest.id.is_empty()).then_some(manifest.id)
 }
 
 pub(crate) fn safe_module_path(package: &Path, module: &str) -> Result<PathBuf, RegistryError> {
@@ -342,15 +410,17 @@ pub(crate) fn load_package_i18n(
             "i18n directory may contain at most {MAX_I18N_FILES} locale files"
         )));
     }
-    let mut bundles = BTreeMap::new();
+    let mut validated = Vec::with_capacity(entries.len());
+    let mut stamps = Vec::with_capacity(entries.len());
     for entry in entries {
         let path = entry.path();
-        let meta = fs::symlink_metadata(&path)?;
-        if meta.file_type().is_symlink() || !meta.is_file() {
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() || !file_type.is_file() {
             return Err(RegistryError::InvalidPackage(
                 "i18n entries must be regular JSON files".into(),
             ));
         }
+        let meta = entry.metadata()?;
         if meta.len() > MAX_I18N_BYTES {
             return Err(RegistryError::InvalidPackage(format!(
                 "i18n file must be no larger than {MAX_I18N_BYTES} bytes"
@@ -360,11 +430,37 @@ pub(crate) fn load_package_i18n(
         let locale = valid_i18n_filename(&file_name).ok_or_else(|| {
             RegistryError::InvalidPackage(format!("invalid i18n locale filename: {file_name}"))
         })?;
+        let modified_nanos = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        stamps.push((file_name.clone(), meta.len(), modified_nanos));
+        validated.push((path, file_name, locale));
+    }
+    if !stamps.is_empty()
+        && let Ok(guard) = i18n_package_cache().read()
+        && let Some((cached_stamps, cached_bundles)) = guard.get(&dir)
+        && cached_stamps == &stamps
+    {
+        return Ok(cached_bundles.clone());
+    }
+    let mut bundles = BTreeMap::new();
+    for (path, file_name, locale) in validated {
         let raw = fs::read_to_string(&path)?;
         let parsed: PluginLocaleBundle = serde_json::from_str(&raw).map_err(|error| {
             RegistryError::InvalidPackage(format!("invalid i18n/{file_name}: {error}"))
         })?;
         bundles.insert(locale, sanitize_bundle(parsed));
+    }
+    if !stamps.is_empty()
+        && let Ok(mut guard) = i18n_package_cache().write()
+    {
+        if guard.len() >= MAX_LOGO_CACHE_ENTRIES && !guard.contains_key(&dir) {
+            guard.clear();
+        }
+        guard.insert(dir, (stamps, bundles.clone()));
     }
     Ok(bundles)
 }

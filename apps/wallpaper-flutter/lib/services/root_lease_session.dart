@@ -86,6 +86,15 @@ final class RootLeaseSession {
     if (lease != null) await _release(lease);
   }
 
+  String? takeProfileLeaseToken() {
+    if (_requests.isNotEmpty || _transitioning) {
+      throw StateError('Cannot close a data session with active requests');
+    }
+    final lease = _profile;
+    _profile = null;
+    return lease?.token;
+  }
+
   Future<T> withExclusive<T>(Future<T> Function() action) async {
     if (_scope?.mode == 'exclusive') return action();
     if (_opened) {

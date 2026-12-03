@@ -1,5 +1,8 @@
 // Opt-in, coordinated two-machine verification. See docs/verification/2026-11-30.
 // Coordination files contain short-lived pairing invitations: keep them private.
+@Tags(['manual'])
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

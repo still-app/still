@@ -185,4 +185,29 @@ void main() {
     expect(empty.defaultPolicy, isNull);
     expect(empty.policies, isEmpty);
   });
+
+  test(
+    'favoriteWeight defaults to 1, clamps to 1..10, and omits default 1',
+    () {
+      final policy = AutomationPolicy.fromJson(_policy('p1'));
+      expect(policy.rule.favoriteWeight, 1);
+      expect(policy.toJson().containsKey('favorite_weight'), isFalse);
+
+      final weighted = policy.withRule(policy.rule.copyWith(favoriteWeight: 5));
+      expect(weighted.rule.favoriteWeight, 5);
+      expect(weighted.toJson()['favorite_weight'], 5);
+
+      final clamped = RotationRuleRecord.fromJson({
+        ..._policy('p2'),
+        'favorite_weight': 99,
+      });
+      expect(clamped.favoriteWeight, 10);
+
+      final reset = weighted.withRule(
+        weighted.rule.copyWith(favoriteWeight: 1),
+      );
+      expect(reset.rule.favoriteWeight, 1);
+      expect(reset.toJson().containsKey('favorite_weight'), isFalse);
+    },
+  );
 }

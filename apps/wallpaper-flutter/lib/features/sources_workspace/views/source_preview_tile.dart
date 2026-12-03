@@ -65,6 +65,7 @@ class SourcePreviewTileState extends State<SourcePreviewTile> {
               return WallpaperImage(
                 path: path,
                 revision: widget.page.token,
+                cacheWidth: 480,
                 fit: BoxFit.cover,
               );
             },

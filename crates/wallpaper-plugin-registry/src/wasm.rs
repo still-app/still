@@ -1,21 +1,29 @@
-use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, OnceLock, RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use wallpaper_plugin_sdk::{
     AuthorizationDescriptor, ConfigSchema, ConfigUiSchema, ContentOrder, ContentOrderRequest,
     ContentPolicyDescription, CredentialRefresh, HostHttpRequest, HostHttpResponse,
-    ImageProcessingRequest, ImageProcessorDescription, ImageRenderPlan, PluginCommand,
-    PluginDescription, PluginError, PluginManifest, PluginOperation, PluginWireResponse,
-    SourceCapabilities, SourcePlugin, SourceRequest, TextProcessingPlan, TextProcessingRequest,
-    TextProcessorDescription, UiActionRequest, UiActionResult, UiExtension, WallpaperItem,
-    WallpaperPage, WidgetContentRequest, WidgetContentResult, WidgetDescription,
+    ImageProcessingRequest, ImageProcessorDescription, ImageRenderPlan, PLUGIN_API_VERSION,
+    PluginCommand, PluginDescription, PluginError, PluginManifest, PluginOperation,
+    PluginWireResponse, SourceCapabilities, SourcePlugin, SourceRequest, TextProcessingPlan,
+    TextProcessingRequest, TextProcessorDescription, UiActionRequest, UiActionResult, UiExtension,
+    WallpaperItem, WallpaperPage, WidgetContentRequest, WidgetContentResult, WidgetDescription,
 };
 use wasmi::{Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder};
 
 use crate::package::{
     PluginLocaleBundle, RegistryError, SourceDescriptor, load_package_i18n, load_verified_logo,
-    load_verified_module, parse_package_manifest, validate_package_manifest,
+    load_verified_module, parse_package_manifest, sha256_hex, validate_package_manifest,
 };
 use crate::validation::validate_description;
 
@@ -28,24 +36,230 @@ const FUEL_PER_INPUT_BYTE: u64 = 1_024;
 // ceiling without clipping the size-scaled allowance at roughly 185 KiB.
 const MAX_FUEL_PER_CALL: u64 = 1_000_000_000;
 
+const MAX_MODULE_CACHE_ENTRIES: usize = 64;
+const MAX_DESCRIPTION_CACHE_ENTRIES: usize = 128;
+const DISK_CACHE_SCHEMA_VERSION: u32 = 1;
+const DISK_CACHE_FILENAME: &str = ".still-descriptor-cache-v1.json";
+
+static TEMP_CACHE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct DiskDescriptorCache {
+    pub(crate) schema_version: u32,
+    pub(crate) api_version: String,
+    pub(crate) entries: BTreeMap<String, PluginDescription>,
+}
+
+impl DiskDescriptorCache {
+    pub(crate) fn cache_path(root: &Path) -> PathBuf {
+        root.join(DISK_CACHE_FILENAME)
+    }
+
+    pub(crate) fn load(root: &Path) -> Self {
+        let path = Self::cache_path(root);
+        let Ok(raw) = fs::read_to_string(&path) else {
+            return Self::empty();
+        };
+        match serde_json::from_str::<Self>(&raw) {
+            Ok(parsed)
+                if parsed.schema_version == DISK_CACHE_SCHEMA_VERSION
+                    && parsed.api_version == PLUGIN_API_VERSION =>
+            {
+                parsed
+            }
+            _ => Self::empty(),
+        }
+    }
+
+    pub(crate) fn empty() -> Self {
+        Self {
+            schema_version: DISK_CACHE_SCHEMA_VERSION,
+            api_version: PLUGIN_API_VERSION.to_owned(),
+            entries: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn save(&self, root: &Path) {
+        let Ok(bytes) = serde_json::to_vec(self) else {
+            return;
+        };
+        let path = Self::cache_path(root);
+        let seq = TEMP_CACHE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp_path = root.join(format!(
+            ".still-descriptor-cache-v1.tmp.{}.{}",
+            std::process::id(),
+            seq
+        ));
+        if fs::write(&temp_path, &bytes).is_err() {
+            let _ = fs::remove_file(&temp_path);
+            return;
+        }
+        #[cfg(windows)]
+        let _ = fs::remove_file(&path);
+        if fs::rename(&temp_path, &path).is_err() {
+            let _ = fs::write(&path, &bytes);
+            let _ = fs::remove_file(&temp_path);
+        }
+    }
+}
+
+pub(crate) struct CachedWasmModule {
+    module: Module,
+    description: PluginDescription,
+}
+
+static SHARED_WASM_ENGINE: OnceLock<Engine> = OnceLock::new();
+
+fn shared_wasm_engine() -> &'static Engine {
+    SHARED_WASM_ENGINE.get_or_init(|| {
+        let mut config = Config::default();
+        config.consume_fuel(true);
+        Engine::new(&config)
+    })
+}
+
+static WASM_MODULE_CACHE: OnceLock<RwLock<HashMap<[u8; 32], Arc<CachedWasmModule>>>> =
+    OnceLock::new();
+
+fn wasm_module_cache() -> &'static RwLock<HashMap<[u8; 32], Arc<CachedWasmModule>>> {
+    WASM_MODULE_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+static WASM_DESCRIPTION_CACHE: OnceLock<RwLock<HashMap<[u8; 32], PluginDescription>>> =
+    OnceLock::new();
+
+fn wasm_description_cache() -> &'static RwLock<HashMap<[u8; 32], PluginDescription>> {
+    WASM_DESCRIPTION_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+#[cfg(test)]
+pub(crate) fn evict_wasm_caches_for_digest(digest: &[u8; 32]) {
+    if let Ok(mut guard) = wasm_module_cache().write() {
+        guard.remove(digest);
+    }
+    if let Ok(mut guard) = wasm_description_cache().write() {
+        guard.remove(digest);
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn is_module_cached_for_digest(digest: &[u8; 32]) -> bool {
+    wasm_module_cache()
+        .read()
+        .map(|guard| guard.contains_key(digest))
+        .unwrap_or(false)
+}
+
+fn store_description_cache(digest: [u8; 32], description: &PluginDescription) {
+    if let Ok(mut guard) = wasm_description_cache().write() {
+        if guard.len() >= MAX_DESCRIPTION_CACHE_ENTRIES && !guard.contains_key(&digest) {
+            guard.clear();
+        }
+        guard.insert(digest, description.clone());
+    }
+}
+
+fn compile_checked_module(module_bytes: &[u8]) -> Result<Module, RegistryError> {
+    let engine = shared_wasm_engine();
+    let module = Module::new(engine, module_bytes)
+        .map_err(|error| RegistryError::Wasm(error.to_string()))?;
+    if let Some(import) = module.imports().next() {
+        return Err(RegistryError::Wasm(format!(
+            "imports are forbidden (requested {}::{})",
+            import.module(),
+            import.name()
+        )));
+    }
+    Ok(module)
+}
+
+fn cached_wasm_module_with_digest(
+    module_bytes: &[u8],
+    digest: [u8; 32],
+) -> Result<Arc<CachedWasmModule>, RegistryError> {
+    if let Ok(guard) = wasm_module_cache().read()
+        && let Some(entry) = guard.get(&digest)
+    {
+        return Ok(Arc::clone(entry));
+    }
+
+    let module = compile_checked_module(module_bytes)?;
+    let description: PluginDescription =
+        WasmSourcePlugin::invoke_compiled(shared_wasm_engine(), &module, PluginCommand::Describe)?;
+    let entry = Arc::new(CachedWasmModule {
+        module,
+        description: description.clone(),
+    });
+    if let Ok(mut guard) = wasm_module_cache().write() {
+        if guard.len() >= MAX_MODULE_CACHE_ENTRIES && !guard.contains_key(&digest) {
+            guard.clear();
+        }
+        guard.insert(digest, Arc::clone(&entry));
+    }
+    store_description_cache(digest, &description);
+    Ok(entry)
+}
+
 pub(crate) struct WasmSourcePlugin {
-    module_bytes: Arc<[u8]>,
+    module_path: PathBuf,
+    module_sha256: [u8; 32],
+    module_sha256_hex: String,
+    compiled: OnceLock<Arc<CachedWasmModule>>,
+    pub(crate) raw_description: PluginDescription,
     pub(crate) descriptor: SourceDescriptor,
 }
 
 impl WasmSourcePlugin {
+    pub(crate) fn module_sha256_hex(&self) -> &str {
+        &self.module_sha256_hex
+    }
+
     pub(crate) fn load(package: &Path) -> Result<Self, RegistryError> {
+        Self::load_with_cache(package, None).map(|(plugin, _)| plugin)
+    }
+
+    pub(crate) fn load_with_cache(
+        package: &Path,
+        disk_cache: Option<&BTreeMap<String, PluginDescription>>,
+    ) -> Result<(Self, bool), RegistryError> {
         let package_manifest_path = package.join("plugin.toml");
         let package_manifest =
             parse_package_manifest(&fs::read_to_string(&package_manifest_path)?)?;
         validate_package_manifest(&package_manifest)?;
 
-        let module_bytes = load_verified_module(package, &package_manifest)?;
+        let verified_module = load_verified_module(package, &package_manifest)?;
         let logo_data_url = load_verified_logo(package, &package_manifest)?;
         let file_i18n = load_package_i18n(package)?;
 
-        let description: PluginDescription =
-            Self::invoke_module(&module_bytes, PluginCommand::Describe)?;
+        let compiled = OnceLock::new();
+        let mut cache_miss = false;
+        let description = if let Some(entry) = wasm_module_cache()
+            .read()
+            .ok()
+            .and_then(|guard| guard.get(&verified_module.digest).cloned())
+        {
+            let _ = compiled.set(Arc::clone(&entry));
+            entry.description.clone()
+        } else if let Some(cached_description) = wasm_description_cache()
+            .read()
+            .ok()
+            .and_then(|guard| guard.get(&verified_module.digest).cloned())
+        {
+            cached_description
+        } else if let Some(cached_description) =
+            disk_cache.and_then(|cache| cache.get(&verified_module.sha256_hex).cloned())
+        {
+            store_description_cache(verified_module.digest, &cached_description);
+            cached_description
+        } else {
+            cache_miss = true;
+            let entry =
+                cached_wasm_module_with_digest(&verified_module.bytes, verified_module.digest)?;
+            let description = entry.description.clone();
+            let _ = compiled.set(entry);
+            description
+        };
+        let raw_description = description.clone();
         validate_description(&package_manifest, &description)?;
         let mut manifest = description.manifest;
         let mut i18n: BTreeMap<String, PluginLocaleBundle> = BTreeMap::new();
@@ -129,18 +343,62 @@ impl WasmSourcePlugin {
             logo_data_url,
             i18n,
         };
-        Ok(Self {
-            module_bytes,
-            descriptor,
-        })
+        Ok((
+            Self {
+                module_path: verified_module.path,
+                module_sha256: verified_module.digest,
+                module_sha256_hex: verified_module.sha256_hex,
+                compiled,
+                raw_description,
+                descriptor,
+            },
+            cache_miss,
+        ))
+    }
+
+    fn ensure_compiled(&self) -> Result<Arc<CachedWasmModule>, RegistryError> {
+        if let Some(entry) = self.compiled.get() {
+            return Ok(Arc::clone(entry));
+        }
+        if let Some(entry) = wasm_module_cache()
+            .read()
+            .ok()
+            .and_then(|guard| guard.get(&self.module_sha256).cloned())
+        {
+            let _ = self.compiled.set(Arc::clone(&entry));
+            return Ok(entry);
+        }
+        let module_bytes = fs::read(&self.module_path)?;
+        let digest: [u8; 32] = Sha256::digest(&module_bytes).into();
+        if digest != self.module_sha256 {
+            return Err(RegistryError::InvalidPackage(format!(
+                "module SHA-256 changed since discovery (expected {}, got {})",
+                self.module_sha256_hex,
+                sha256_hex(&digest)
+            )));
+        }
+        let entry = cached_wasm_module_with_digest(&module_bytes, self.module_sha256)?;
+        let _ = self.compiled.set(Arc::clone(&entry));
+        Ok(entry)
     }
 
     fn invoke<T: DeserializeOwned>(&self, command: PluginCommand) -> Result<T, RegistryError> {
-        Self::invoke_module(&self.module_bytes, command)
+        let cached = self.ensure_compiled()?;
+        Self::invoke_compiled(shared_wasm_engine(), &cached.module, command)
     }
 
+    #[cfg(test)]
     pub(crate) fn invoke_module<T: DeserializeOwned>(
         module_bytes: &[u8],
+        command: PluginCommand,
+    ) -> Result<T, RegistryError> {
+        let module = compile_checked_module(module_bytes)?;
+        Self::invoke_compiled(shared_wasm_engine(), &module, command)
+    }
+
+    pub(crate) fn invoke_compiled<T: DeserializeOwned>(
+        engine: &Engine,
+        module: &Module,
         command: PluginCommand,
     ) -> Result<T, RegistryError> {
         let input = serde_json::to_vec(&command)
@@ -149,19 +407,6 @@ impl WasmSourcePlugin {
             return Err(RegistryError::Protocol(
                 "request exceeds protocol limit".into(),
             ));
-        }
-
-        let mut config = Config::default();
-        config.consume_fuel(true);
-        let engine = Engine::new(&config);
-        let module = Module::new(&engine, module_bytes)
-            .map_err(|error| RegistryError::Wasm(error.to_string()))?;
-        if let Some(import) = module.imports().next() {
-            return Err(RegistryError::Wasm(format!(
-                "imports are forbidden (requested {}::{})",
-                import.module(),
-                import.name()
-            )));
         }
 
         struct State {
@@ -175,7 +420,7 @@ impl WasmSourcePlugin {
             .table_elements(10_000)
             .trap_on_grow_failure(true)
             .build();
-        let mut store = Store::new(&engine, State { limits });
+        let mut store = Store::new(engine, State { limits });
         store.limiter(|state| &mut state.limits);
         // Parsing a page with full explanations costs more than describing a
         // plugin. Scale with the bounded wire payload while retaining a hard
@@ -186,8 +431,8 @@ impl WasmSourcePlugin {
         store
             .set_fuel(fuel)
             .map_err(|error| RegistryError::Wasm(error.to_string()))?;
-        let instance = Linker::new(&engine)
-            .instantiate_and_start(&mut store, &module)
+        let instance = Linker::new(engine)
+            .instantiate_and_start(&mut store, module)
             .map_err(|error| RegistryError::Wasm(error.to_string()))?;
         let memory = instance
             .get_memory(&store, "memory")
@@ -310,7 +555,7 @@ impl SourcePlugin for WasmSourcePlugin {
     }
 
     fn module_fingerprint(&self) -> Option<String> {
-        Some(format!("{:x}", Sha256::digest(&self.module_bytes)))
+        Some(self.module_sha256_hex.clone())
     }
 
     fn widget(&self) -> Option<WidgetDescription> {

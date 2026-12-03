@@ -15,26 +15,33 @@ Official downloads:
   <TabItem label="Windows">
     Requirements: Windows 10 or Windows 11 (x64). Visual C++ runtime DLLs are bundled.
 
-    1. Download `Still-windows-x64.zip`.
-    2. Extract to any writable directory.
-    3. Run `still.exe`. `StillData\` is created beside `still.exe` on first start.
+    - **Installer**: Download `Still-<version>-windows-x64-setup.exe` and run the setup wizard.
+    - **Portable**:
+      1. Download `Still-<version>-windows-x64-portable.zip`.
+      2. Extract to any writable directory.
+      3. Run `still_desktop.exe` (`StillData\` is created beside the executable on first launch).
   </TabItem>
   <TabItem label="Linux">
-    Requirements: 64-bit Linux (`x86_64` or `arm64`), GTK 3, and a supported X11 or Wayland session.
+    Requirements: 64-bit Linux (`x86_64`), GTK 3, and a supported X11 or Wayland session.
 
-    ```bash
-    mkdir -p ~/Applications/Still
-    tar -xzf Still-linux-x64.tar.gz -C ~/Applications/Still
-    ~/Applications/Still/still
-    ```
+    - **Debian / Ubuntu (`.deb`)**:
+      ```bash
+      sudo apt install ./still-<version>-linux-amd64.deb
+      ```
+    - **Portable archive (`.tar.xz`)**:
+      ```bash
+      mkdir -p ~/Applications/Still
+      tar -xJf still-<version>-linux-x64-portable.tar.xz -C ~/Applications/Still
+      ~/Applications/Still/still_desktop
+      ```
 
-    To store files in XDG Base Directories (`~/.config/still`, `~/.local/share/still`, `~/.cache/still`, `~/.local/state/still`), launch with `--storage-mode=installed` or install `packaging/linux/com.still.app.desktop`.
+    To store files in XDG Base Directories (`~/.config/still`, `~/.local/share/still`, `~/.cache/still`, `~/.local/state/still`), launch with `--storage-mode=installed` (used automatically by the `.deb` / `com.still.app.desktop` entry).
   </TabItem>
   <TabItem label="macOS">
     Requirements: macOS 12.0 (Monterey) or later. Universal build supports Apple Silicon (`arm64`) and Intel (`x86_64`).
 
-    1. Extract `Still-macos-universal.zip` to obtain `Still.app`.
-    2. Move `Still.app` to `/Applications` or any writable directory (`StillData/` is stored beside `Still.app` in portable mode).
+    1. Download `still-<version>-macos-universal.dmg` (or `still-<version>-macos-universal.tar.xz`).
+    2. Drag `Still.app` to `/Applications` or any writable directory (`StillData/` is created beside `Still.app` in portable mode).
     3. For ad-hoc signed local builds blocked by Gatekeeper, run:
        ```bash
        xattr -dr com.apple.quarantine /Applications/Still.app
@@ -44,17 +51,17 @@ Official downloads:
 
 ## Checksum Verification
 
-Each release includes `SHA256SUMS.txt`:
+Each release includes `SHA256SUMS.txt` and per-file `.sha256` digests:
 
 ```powershell
 # Windows (PowerShell)
-Get-FileHash .\Still-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\Still-<version>-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 ```bash
 # Linux / macOS
 sha256sum -c SHA256SUMS.txt --ignore-missing
-shasum -a 256 Still-macos-universal.zip
+shasum -a 256 still-<version>-macos-universal.dmg
 ```
 
 ## Launch Flags & Environment Variables

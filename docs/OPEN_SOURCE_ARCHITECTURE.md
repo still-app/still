@@ -8,7 +8,7 @@ Still keeps local wallpaper management, plugins, and encrypted LAN synchronizati
 | --- | --- | --- |
 | Desktop app, CLI, drivers, plugins & SDK | [`still-app/still`](https://github.com/still-app/still) | MPL-2.0 |
 | Self-hostable Cloud server | [`still-app/still-cloud`](https://github.com/still-app/still-cloud) | AGPL-3.0-only |
-| Official plugin update channel | [`still-plugins`](https://github.com/zjhv4/still-plugins) | MPL-2.0 |
+| Official plugin update channel | [`still-plugins`](https://github.com/still-app/still-plugins) | MPL-2.0 |
 | Website & hosted operations | `still-app/still-ops` (private) | Proprietary / operational |
 
 ## Architectural Boundaries

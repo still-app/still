@@ -128,6 +128,55 @@ class SettingsWorkspacePage extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 DropdownButtonFormField<String>(
+                  key: const ValueKey('gallery-tile-size'),
+                  initialValue: controller.galleryTileSize,
+                  isExpanded: true,
+                  borderRadius: BorderRadius.zero,
+                  elevation: 0,
+                  decoration: InputDecoration(labelText: l10n.galleryTileSize),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'compact',
+                      child: Text(
+                        l10n.tileSizeCompact,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'comfortable',
+                      child: Text(
+                        l10n.tileSizeComfortable,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'large',
+                      child: Text(
+                        l10n.tileSizeLarge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged: !controller.accepting
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            controller.setGalleryTileSize(value);
+                          }
+                        },
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.galleryTileSizeHint,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                DropdownButtonFormField<String>(
                   key: const ValueKey('language-selector'),
                   initialValue: controller.localePreference,
                   isExpanded: true,

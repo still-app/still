@@ -1,5 +1,8 @@
 // Opt-in: real directory notifications, image codecs, workspace owner and native
 // SQLite bridge. No GUI, network source, desktop apply or mock store is used.
+@Tags(['manual'])
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 from check_drivers import verify as verify_drivers
+from plugin_common import verify_bundled_plugins, verify_no_duplicate_plugins
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTITLEMENTS = ROOT / "packaging/macos/entitlements.plist"
@@ -120,7 +121,13 @@ def notarize_dmg(dmg: Path) -> None:
     run(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "-v", str(dmg)])
 
 
+def _bundled_plugins_dir(app: Path) -> Path:
+    return app / "Contents/Frameworks/App.framework/Resources/flutter_assets/assets/bundled-plugins"
+
+
 def build_tarball(app: Path, output: Path, *, plugins: Path | None = None) -> None:
+    if plugins is not None:
+        verify_no_duplicate_plugins(_bundled_plugins_dir(app), plugins)
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_name(output.name + ".tmp")
     mode = "w:xz" if output.name.endswith(".tar.xz") else "w:gz"
@@ -145,6 +152,10 @@ def validate_app_bundle(app: Path, *, require_universal: bool = True) -> None:
         raise SystemExit(f"Missing macOS executable: {main_bin}")
     drivers_dir = app / "Contents/Frameworks/App.framework/Resources/flutter_assets/assets/bundled-drivers"
     verify_drivers(drivers_dir, "macos")
+    verify_bundled_plugins(
+        _bundled_plugins_dir(app),
+        expected_dir=ROOT / "apps/wallpaper-flutter/assets/bundled-plugins",
+    )
     if require_universal:
         verify_universal_binary(main_bin)
         bridge = app / "Contents/Frameworks/libwallpaper_flutter_bridge.dylib"
@@ -175,6 +186,7 @@ def main() -> None:
         plugins_dir = ROOT / "dist/plugins"
         if not (plugins_dir / "catalog.json").is_file():
             raise SystemExit("Plugin catalog missing; run python scripts/package_plugins.py first")
+        verify_no_duplicate_plugins(_bundled_plugins_dir(app), plugins_dir)
 
     if args.sign_identity:
         sign_app(app, args.sign_identity)

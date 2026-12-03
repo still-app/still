@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:still_desktop/features/sources_workspace/controller.dart';
 import 'package:still_desktop/features/sources_workspace/views/plugin_source_configuration.dart';
 import 'package:still_desktop/features/sources_workspace/views/settings_form.dart';
+import 'package:still_desktop/features/sources_workspace/views/workspace_page.dart';
 import 'package:still_desktop/l10n/l10n.dart';
 import 'package:still_desktop/models/source_plugin.dart';
 import 'package:still_desktop/services/core_bridge.dart';
@@ -430,6 +431,46 @@ void main() {
       expect(await two, '/cached/image.jpg');
       expect(f.bridge.imageCalls['two'], 2);
       await f.close();
+    },
+  );
+
+  testWidgets(
+    'SourcesWorkspacePage shows loading indicator instead of empty state while bootstrapping',
+    (tester) async {
+      var booting = true;
+      final catalog = ValueNotifier(0);
+      final bridge = _Bridge()..instanceIds.clear();
+      final manager = SourceManager(bridge);
+      final controller = SourcesWorkspaceController(
+        manager: manager,
+        catalogChanges: catalog,
+        plugins: () => const [],
+        reloadCatalog: () async {},
+        isBootstrapping: () => booting,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: SourcesWorkspacePage(controller: controller)),
+        ),
+      );
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byIcon(Icons.public_outlined), findsNothing);
+
+      booting = false;
+      controller.notifyBootstrapChanged();
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byIcon(Icons.public_outlined), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await controller.suspend();
+      controller.dispose();
+      catalog.dispose();
     },
   );
 }

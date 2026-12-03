@@ -17,11 +17,13 @@ class DockImageStory extends StatefulWidget {
     required this.sourceEntry,
     this.storyBody,
     this.onEdit,
+    this.onTagTap,
   });
   final WallpaperAsset asset;
   final Widget sourceEntry;
   final LibraryStoryBodyBuilder? storyBody;
   final VoidCallback? onEdit;
+  final ValueChanged<String>? onTagTap;
 
   @override
   State<DockImageStory> createState() => DockImageStoryState();
@@ -140,6 +142,39 @@ class DockImageStoryState extends State<DockImageStory> {
                       Text(
                         exifChips.join(' · '),
                         style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
+                      ),
+                    ],
+                    if (asset.tags.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final tag in asset.tags.take(8))
+                            InkWell(
+                              onTap: widget.onTagTap == null
+                                  ? null
+                                  : () => widget.onTagTap!(tag),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.16),
+                                  ),
+                                ),
+                                child: Text(
+                                  '#$tag',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: Colors.white.withValues(alpha: 0.86),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                     if (license.isNotEmpty && license != 'userManaged') ...[

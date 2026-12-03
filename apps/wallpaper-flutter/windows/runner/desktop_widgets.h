@@ -23,6 +23,7 @@ class DesktopWidgetHost {
 
   void NotifyDisplaysChanged();
   void ClearAll();
+  bool HasActiveWidgets() const { return !entries_.empty(); }
 
  private:
   struct OverlayEntry {

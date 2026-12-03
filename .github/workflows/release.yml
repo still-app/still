@@ -93,7 +93,7 @@ jobs:
         run: |
           if [ "${{ matrix.target }}" != "macos" ]; then
             cmake -S platform-drivers -B driver-build -DCMAKE_BUILD_TYPE=Release
-            cmake --build driver-build --config Release
+            cmake --build driver-build --config Release --parallel
           fi
           if [ "${{ matrix.target }}" = "windows" ]; then
             python scripts/package_drivers.py --platform windows --windows driver-build/Release/still-platform-driver.exe
@@ -115,7 +115,7 @@ jobs:
           [ -n "$STILL_OIDC_ISSUER" ] && DEFINES+=("--dart-define=STILL_OIDC_ISSUER=$STILL_OIDC_ISSUER")
           [ -n "$STILL_OIDC_CLIENT_ID" ] && DEFINES+=("--dart-define=STILL_OIDC_CLIENT_ID=$STILL_OIDC_CLIENT_ID")
           [ -n "$STILL_PLUGIN_CHANNEL" ] && DEFINES+=("--dart-define=STILL_PLUGIN_CHANNEL=$STILL_PLUGIN_CHANNEL")
-          flutter build ${{ matrix.target }} --release "${DEFINES[@]}"
+          flutter build ${{ matrix.target }} --release --no-pub --split-debug-info="$RUNNER_TEMP/still-symbols" --tree-shake-icons "${DEFINES[@]}"
       - name: Prepare Windows Authenticode certificate (if configured)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -139,7 +139,6 @@ jobs:
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "$env:GITHUB_REF_NAME" }
           New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
           python scripts/package_windows.py `
-            --plugins `
             --version "$tag" `
             --output "release-artifacts/still-${tag}-windows-x64-portable.zip" `
             --installer "release-artifacts/still-${tag}-windows-x64-setup.exe"
@@ -153,7 +152,6 @@ jobs:
           fi
           mkdir -p release-artifacts
           python3 scripts/package_linux.py \
-            --plugins \
             --version "$TAG" \
             --tarball "release-artifacts/still-${TAG}-linux-x64-portable.tar.gz" \
             --deb "release-artifacts/still-${TAG}-linux-amd64.deb" \
@@ -202,7 +200,6 @@ jobs:
             EXTRA_FLAGS+=("--notarize")
           fi
           python3 scripts/package_macos.py \
-            --plugins \
             --dmg "release-artifacts/still-${TAG}-macos-universal.dmg" \
             --tarball "release-artifacts/still-${TAG}-macos-universal.tar.gz" \
             "${EXTRA_FLAGS[@]}"

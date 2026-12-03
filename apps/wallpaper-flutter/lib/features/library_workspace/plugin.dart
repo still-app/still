@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../capabilities/image_preview.dart';
 import '../../capabilities/wallpaper_actions.dart';
@@ -111,16 +111,21 @@ class _LibraryBackdrop extends StatelessWidget {
   const _LibraryBackdrop({required this.controller});
   final LibraryWorkspaceController controller;
   @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<AmbientBackdropRecord?>(
-        valueListenable: controller.ambientAssetListenable,
-        builder: (context, ambient, _) => ambient == null
-            ? const SizedBox.shrink()
-            : WallpaperImage(
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ValueListenableBuilder<AmbientBackdropRecord?>(
+      valueListenable: controller.ambientAssetListenable,
+      builder: (context, ambient, _) => ambient == null
+          ? const SizedBox.shrink()
+          : Opacity(
+              opacity: isDark ? 0.55 : 0.28,
+              child: WallpaperImage(
                 path: ambient.path,
                 revision: ambient.id,
                 cacheWidth: 640,
                 fit: BoxFit.cover,
               ),
-      );
+            ),
+    );
+  }
 }

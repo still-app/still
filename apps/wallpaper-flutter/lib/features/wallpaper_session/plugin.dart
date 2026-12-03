@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../l10n/l10n.dart';
+import '../../models/app_state_models.dart';
 import '../../models/plugin_ui.dart';
 import '../../models/wallpaper_asset.dart';
 import '../../plugins/plugin_contributions.dart';
@@ -15,10 +15,10 @@ final class WallpaperSessionPlugin extends ChangeNotifier
   WallpaperSessionPlugin({
     required this.session,
     required this.assetLookup,
+    this.resolveEntryAsset,
     required this.fallbackAsset,
     required this.showAsset,
     required this.chooseWallpaper,
-    required this.reviewOperations,
     this.isFavorite,
     this.onToggleFavorite,
     this.favoritesListenable,
@@ -28,9 +28,9 @@ final class WallpaperSessionPlugin extends ChangeNotifier
   static const id = 'org.still.core.wallpaper';
   final WallpaperSession session;
   final WallpaperAsset? Function(String) assetLookup;
+  final WallpaperAsset? Function(WallpaperHistoryEntry)? resolveEntryAsset;
   final WallpaperAsset? Function() fallbackAsset;
   final void Function(String) showAsset, chooseWallpaper;
-  final VoidCallback reviewOperations;
   final bool Function(String)? isFavorite;
   final void Function(String)? onToggleFavorite;
   final Listenable? favoritesListenable;
@@ -83,50 +83,15 @@ final class WallpaperSessionPlugin extends ChangeNotifier
   @override
   Iterable<PluginPageContribution> get pages => [
     PluginPageContribution(
-      route: const PluginUiRoute(
-        pluginId: id,
-        pageId: 'recovery-action',
-        title: {
-          'en': 'Review wallpaper operation',
-          'zh': '检查壁纸操作',
-          'zh-Hant': '檢視桌布操作',
-          'ja': '壁紙操作を確認',
-          'ko': '배경화면 작업 검토',
-          'de': 'Hintergrundvorgang prüfen',
-          'fr': 'Vérifier l’opération de fond d’écran',
-          'es': 'Revisar operación de fondo',
-          'pt': 'Revisar operação de papel de parede',
-          'it': 'Esamina operazione sfondo',
-          'ru': 'Проверить операцию с обоями',
-          'ar': 'مراجعة عملية الخلفية',
-        },
-        placement: 'region',
-        icon: 'info',
-      ),
-      region: 'window_actions',
-      body: (_) => ListenableBuilder(
-        listenable: session,
-        builder: (context, _) => session.operations.transactions.hasPending
-            ? IconButton(
-                key: const ValueKey('review-wallpaper-operation'),
-                tooltip: context.l10n.wallpaperRecoveryOpen,
-                onPressed: reviewOperations,
-                icon: const Icon(Icons.history_edu_outlined),
-              )
-            : const SizedBox.shrink(),
-      ),
-    ),
-    PluginPageContribution(
       route: historyRoute,
       order: 3,
       body: (_) => WallpaperHistoryPage(
         history: session.history,
-        operations: session.operations,
         actions: session,
-        resolve: session.resolve,
         retry: session.retryAccounting,
         clear: session.clearHistory,
         assetLookup: assetLookup,
+        resolveEntryAsset: resolveEntryAsset,
         showAsset: showAsset,
         isFavorite: isFavorite,
         onToggleFavorite: onToggleFavorite,

@@ -67,6 +67,23 @@ class RuleSelectionFields extends StatelessWidget {
             onChanged();
           },
         ),
+        if (draft.selection == RotationSelectionMode.random) ...[
+          const SizedBox(height: 12),
+          Text(
+            '${l10n.favoriteRotationWeight}  ${l10n.favoriteRotationWeightValue(draft.favoriteWeight)}',
+          ),
+          Slider(
+            key: const ValueKey('rule-favorite-weight-slider'),
+            value: draft.favoriteWeight.toDouble(),
+            min: 1,
+            max: 10,
+            divisions: 9,
+            onChanged: (value) {
+              draft.favoriteWeight = value.round().clamp(1, 10);
+              onChanged();
+            },
+          ),
+        ],
       ],
     );
   }

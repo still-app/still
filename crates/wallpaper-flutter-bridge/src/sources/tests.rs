@@ -178,3 +178,347 @@ fn uninstall_cleanup_removes_plugin_state_and_preserves_downloaded_assets_and_fa
     assert_eq!(widgets["instances"].as_array().unwrap().len(), 1);
     assert_eq!(widgets["instances"][0]["plugin_id"], "other.widget");
 }
+
+struct StaticTransport(Result<Vec<u8>, String>);
+
+impl wallpaper_source_host::HttpTransport for StaticTransport {
+    fn execute(
+        &self,
+        _request: &wallpaper_plugin_sdk::HostHttpRequest,
+        _timeout: std::time::Duration,
+        _proxy: Option<&url::Url>,
+    ) -> Result<wallpaper_source_host::TransportResponse, wallpaper_source_host::HostError> {
+        match &self.0 {
+            Ok(bytes) => Ok(wallpaper_source_host::TransportResponse {
+                status: 200,
+                content_type: Some("image/png".into()),
+                body: bytes.clone(),
+                retry_after: None,
+                location: None,
+            }),
+            Err(reason) => Err(wallpaper_source_host::HostError::Transport(reason.clone())),
+        }
+    }
+}
+
+fn encode_test_png(width: u32, height: u32, rgba: [u8; 4]) -> (Vec<u8>, String) {
+    use sha2::{Digest, Sha256};
+    let img = image::RgbaImage::from_pixel(width, height, image::Rgba(rgba));
+    let mut bytes = Vec::new();
+    img.write_to(
+        &mut std::io::Cursor::new(&mut bytes),
+        image::ImageFormat::Png,
+    )
+    .unwrap();
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    (bytes, sha)
+}
+
+#[test]
+fn ensure_original_asset_upgrades_preview_in_place_and_falls_back_when_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = wallpaper_core::PortablePaths::open_root(dir.path().to_path_buf()).unwrap();
+    paths.ensure_layout().unwrap();
+    let db = Database::open(&paths.database).unwrap();
+    let ctx = SourceContext {
+        paths: paths.clone(),
+        database: db,
+    };
+    let now = Utc::now();
+
+    let (preview_bytes, preview_sha) = encode_test_png(64, 36, [10, 20, 30, 255]);
+    let preview_file = dir.path().join("preview.png");
+    std::fs::write(&preview_file, &preview_bytes).unwrap();
+
+    let (original_bytes, original_sha) = encode_test_png(128, 72, [200, 80, 40, 255]);
+
+    let asset_id = Uuid::new_v4();
+    let mut metadata = std::collections::BTreeMap::new();
+    metadata.insert("download.is_preview".into(), json!(true));
+    metadata.insert(
+        "download.original".into(),
+        json!({
+            "url": "https://cdn.example.com/photo-full.png",
+            "width": 128,
+            "height": 72,
+            "mime_type": "image/png"
+        }),
+    );
+
+    ctx.database
+        .upsert_asset(&Asset {
+            id: asset_id,
+            kind: AssetKind::Remote,
+            local_path: Some(preview_file.clone()),
+            source_plugin_id: Some("unsplash".into()),
+            source_item_id: Some("u-1".into()),
+            source_page_url: Some("https://unsplash.com/photos/u-1".into()),
+            content_hash: Some(preview_sha),
+            width: 64,
+            height: 36,
+            mime_type: Some("image/png".into()),
+            title: Some("Preview Photo".into()),
+            description: None,
+            tags: vec!["mountain".into()],
+            content_rating: Default::default(),
+            attribution: None,
+            metadata,
+            created_at: now,
+            updated_at: now,
+            deleted_at: None,
+            hidden_at: None,
+        })
+        .unwrap();
+
+    // Network failure gracefully falls back to preview local_path.
+    let offline = ctx
+        .ensure_original_asset_with_transport(asset_id, StaticTransport(Err("offline".into())))
+        .unwrap();
+    assert_eq!(offline["upgraded"], false);
+    assert_eq!(offline["fallback"], true);
+    assert_eq!(
+        offline["localPath"],
+        preview_file.to_string_lossy().as_ref()
+    );
+
+    // Online upgrade preserves asset ID, replaces file & metadata cleanly.
+    let upgraded = ctx
+        .ensure_original_asset_with_transport(asset_id, StaticTransport(Ok(original_bytes)))
+        .unwrap();
+    assert_eq!(upgraded["assetId"], asset_id.to_string());
+    assert_eq!(upgraded["upgraded"], true);
+
+    let refreshed = ctx.database.asset(asset_id).unwrap().unwrap();
+    assert_eq!(refreshed.id, asset_id);
+    assert_eq!(refreshed.width, 128);
+    assert_eq!(refreshed.height, 72);
+    assert_eq!(
+        refreshed.content_hash.as_deref(),
+        Some(original_sha.as_str())
+    );
+    assert!(!refreshed.metadata.contains_key("download.is_preview"));
+    assert!(!refreshed.metadata.contains_key("download.original"));
+    assert!(refreshed.metadata.contains_key("thumbnail_path"));
+
+    // Calling again on non-preview asset is a no-op without hitting network.
+    let noop = ctx
+        .ensure_original_asset_with_transport(
+            asset_id,
+            StaticTransport(Err("should not dial".into())),
+        )
+        .unwrap();
+    assert_eq!(noop["upgraded"], false);
+    assert!(noop.get("fallback").is_none());
+}
+
+#[test]
+fn ensure_original_asset_upgrades_legacy_1080px_unsplash_without_download_original_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = wallpaper_core::PortablePaths::open_root(dir.path().to_path_buf()).unwrap();
+    paths.ensure_layout().unwrap();
+    let db = Database::open(&paths.database).unwrap();
+    let ctx = SourceContext {
+        paths: paths.clone(),
+        database: db,
+    };
+    let now = Utc::now();
+
+    let (legacy_bytes, legacy_sha) = encode_test_png(1080, 810, [10, 20, 30, 255]);
+    let legacy_file = dir.path().join("legacy.png");
+    std::fs::write(&legacy_file, &legacy_bytes).unwrap();
+    let (hires_bytes, hires_sha) = encode_test_png(1920, 1440, [40, 120, 200, 255]);
+
+    let asset_id = Uuid::new_v4();
+    let mut metadata = std::collections::BTreeMap::new();
+    metadata.insert("download.quality".into(), json!("original"));
+    metadata.insert("download.bytes".into(), json!(legacy_bytes.len()));
+    metadata.insert(
+        "download.url".into(),
+        json!("https://images.unsplash.com/photo-1793672888691-85eb51e58d76"),
+    );
+
+    ctx.database
+        .upsert_asset(&Asset {
+            id: asset_id,
+            kind: AssetKind::Remote,
+            local_path: Some(legacy_file),
+            source_plugin_id: Some("org.wallpaper.source.unsplash".into()),
+            source_item_id: Some("44EEpLzqd0Y".into()),
+            source_page_url: Some("https://unsplash.com/photos/44EEpLzqd0Y".into()),
+            content_hash: Some(legacy_sha),
+            width: 1080,
+            height: 810,
+            mime_type: Some("image/png".into()),
+            title: Some("Buddhist temple".into()),
+            description: None,
+            tags: Vec::new(),
+            content_rating: Default::default(),
+            attribution: None,
+            metadata,
+            created_at: now,
+            updated_at: now,
+            deleted_at: None,
+            hidden_at: None,
+        })
+        .unwrap();
+
+    let upgraded = ctx
+        .ensure_original_asset_with_transport(asset_id, StaticTransport(Ok(hires_bytes.clone())))
+        .unwrap();
+    assert_eq!(upgraded["upgraded"], true);
+    assert_eq!(upgraded["width"], 1920);
+    assert_eq!(upgraded["height"], 1440);
+
+    let refreshed = ctx.database.asset(asset_id).unwrap().unwrap();
+    assert_eq!(refreshed.width, 1920);
+    assert_eq!(refreshed.height, 1440);
+    assert_eq!(refreshed.content_hash.as_deref(), Some(hires_sha.as_str()));
+    assert_eq!(
+        refreshed
+            .metadata
+            .get("download.bytes")
+            .and_then(|v| v.as_u64()),
+        Some(hires_bytes.len() as u64)
+    );
+    assert_eq!(
+        refreshed.metadata.get("download.unsplash_upgraded"),
+        Some(&json!(true))
+    );
+
+    let noop = ctx
+        .ensure_original_asset_with_transport(
+            asset_id,
+            StaticTransport(Err("should not dial".into())),
+        )
+        .unwrap();
+    assert_eq!(noop["upgraded"], false);
+}
+
+#[test]
+fn import_peer_source_assets_verifies_sha256_deduplicates_and_rejects_tampered_blobs() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = wallpaper_core::PortablePaths::open_root(dir.path().to_path_buf()).unwrap();
+    paths.ensure_layout().unwrap();
+    let db = Database::open(&paths.database).unwrap();
+    let now = Utc::now();
+    db.upsert_source_instance(&SourceInstance {
+        id: "inst-mediarss".into(),
+        plugin_id: "mediarss".into(),
+        name: "Curated".into(),
+        plugin_version: "0.1.3".into(),
+        enabled: true,
+        use_proxy: false,
+        config_schema_version: 1,
+        config: Config::new(),
+        updated_at: now,
+        deleted_at: None,
+    })
+    .unwrap();
+    let ctx = SourceContext {
+        paths: paths.clone(),
+        database: db,
+    };
+
+    let (png_bytes, sha) = encode_test_png(48, 48, [12, 180, 90, 255]);
+    let valid_tmp = dir.path().join("peer-valid.tmp");
+    std::fs::write(&valid_tmp, &png_bytes).unwrap();
+
+    let tampered_tmp = dir.path().join("peer-tampered.tmp");
+    std::fs::write(&tampered_tmp, b"not-a-valid-hash").unwrap();
+
+    let result = ctx
+        .execute_source(Command::ImportPeerSourceAssets {
+            items: vec![
+                commands::PeerImportedAssetInput {
+                    temp_path: valid_tmp.clone(),
+                    expected_sha256: sha.clone(),
+                    source_plugin_id: "mediarss".into(),
+                    source_instance_id: Some("inst-mediarss".into()),
+                    source_content_id: Some("feed-1".into()),
+                    source_item_id: Some("item-42".into()),
+                    source_page_url: Some("https://feed.example/42".into()),
+                    title: Some("Peer Cached".into()),
+                    description: None,
+                    author: Some("Alice".into()),
+                    license: None,
+                    attribution_text: None,
+                    tags: vec!["nature".into()],
+                    download_quality: Some(wallpaper_source_host::DownloadQuality::Preview),
+                    download_original: Some(json!({"url": "https://cdn.example/42-orig.png"})),
+                },
+                commands::PeerImportedAssetInput {
+                    temp_path: tampered_tmp,
+                    expected_sha256: "f".repeat(64),
+                    source_plugin_id: "mediarss".into(),
+                    source_instance_id: None,
+                    source_content_id: None,
+                    source_item_id: None,
+                    source_page_url: None,
+                    title: None,
+                    description: None,
+                    author: None,
+                    license: None,
+                    attribution_text: None,
+                    tags: Vec::new(),
+                    download_quality: None,
+                    download_original: None,
+                },
+            ],
+        })
+        .unwrap();
+
+    assert_eq!(result["imported"], 1);
+    assert_eq!(result["reused"], 0);
+    assert_eq!(result["failed"].as_array().unwrap().len(), 1);
+    let ids = result["assetIds"].as_array().unwrap();
+    assert_eq!(ids.len(), 1);
+    let imported_id = Uuid::parse_str(ids[0].as_str().unwrap()).unwrap();
+
+    let saved = ctx.database.asset(imported_id).unwrap().unwrap();
+    assert_eq!(
+        saved.metadata.get("download.source_peer"),
+        Some(&json!(true))
+    );
+    assert_eq!(
+        saved.metadata.get("download.is_preview"),
+        Some(&json!(true))
+    );
+    assert_eq!(
+        saved.metadata.get("source_content_id"),
+        Some(&json!("feed-1"))
+    );
+    assert_eq!(
+        saved.metadata.get("source_instance_id"),
+        Some(&json!("inst-mediarss"))
+    );
+    assert_eq!(saved.width, 48);
+    assert!(saved.local_path.as_ref().unwrap().is_file());
+
+    // Re-importing the exact hash reuses the existing asset without duplicating.
+    let dup_tmp = dir.path().join("peer-dup.tmp");
+    std::fs::write(&dup_tmp, &png_bytes).unwrap();
+    let second = ctx
+        .execute_source(Command::ImportPeerSourceAssets {
+            items: vec![commands::PeerImportedAssetInput {
+                temp_path: dup_tmp,
+                expected_sha256: sha,
+                source_plugin_id: "mediarss".into(),
+                source_instance_id: Some("inst-mediarss".into()),
+                source_content_id: Some("feed-1".into()),
+                source_item_id: Some("item-42".into()),
+                source_page_url: None,
+                title: None,
+                description: None,
+                author: None,
+                license: None,
+                attribution_text: None,
+                tags: Vec::new(),
+                download_quality: None,
+                download_original: None,
+            }],
+        })
+        .unwrap();
+    assert_eq!(second["imported"], 0);
+    assert_eq!(second["reused"], 1);
+    assert_eq!(second["assetIds"][0], imported_id.to_string());
+}

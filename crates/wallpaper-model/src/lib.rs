@@ -1,3 +1,5 @@
+//! Pure serializable domain models shared across Still crates without filesystem or UI dependencies.
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -150,6 +152,14 @@ pub enum SelectionMode {
     Random,
 }
 
+fn default_favorite_weight() -> u32 {
+    1
+}
+
+fn is_default_favorite_weight(value: &u32) -> bool {
+    *value == 1
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RotationRule {
     pub id: Uuid,
@@ -161,6 +171,11 @@ pub struct RotationRule {
     pub sources: Vec<CandidateSource>,
     pub selection_mode: SelectionMode,
     pub avoid_recent_count: usize,
+    #[serde(
+        default = "default_favorite_weight",
+        skip_serializing_if = "is_default_favorite_weight"
+    )]
+    pub favorite_weight: u32,
     pub placement: Placement,
     pub updated_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -245,4 +260,38 @@ pub struct SyncChange {
     pub changed_at: DateTime<Utc>,
     pub deleted: bool,
     pub payload: serde_json::Value,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_parsing_is_case_insensitive_and_rejects_unknown() {
+        assert_eq!("FILL".parse::<Placement>(), Ok(Placement::Fill));
+        assert_eq!("fit".parse::<Placement>(), Ok(Placement::Fit));
+        assert!("mosaic".parse::<Placement>().is_err());
+    }
+
+    #[test]
+    fn rotation_rule_omits_default_favorite_weight() {
+        let now = Utc::now();
+        let rule = RotationRule {
+            id: Uuid::new_v4(),
+            name: "Daily".into(),
+            enabled: true,
+            priority: 0,
+            target_display_ids: Vec::new(),
+            triggers: vec![RuleTrigger::OnStartup],
+            sources: vec![CandidateSource::LocalLibrary],
+            selection_mode: SelectionMode::Random,
+            avoid_recent_count: 4,
+            favorite_weight: 1,
+            placement: Placement::Fill,
+            updated_at: now,
+            deleted_at: None,
+        };
+        let serialized = serde_json::to_value(&rule).unwrap();
+        assert!(serialized.get("favorite_weight").is_none());
+    }
 }

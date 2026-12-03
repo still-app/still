@@ -100,8 +100,9 @@ class LocalLibraryRepository
         RecoverableLocalLibraryWatch {
   LocalLibraryRepository({required this.paths, this.core});
 
-  static const _thumbnailMaximumDimension = 720;
+  static const _thumbnailMaximumDimension = 1280;
   static const _ioBatchSize = 32;
+  static final _localThumbnailPattern = RegExp(r'^[0-9a-f]{32}\.png$');
 
   static const _supportedExtensions = {
     '.jpg',
@@ -269,7 +270,11 @@ class LocalLibraryRepository
     if (!await directory.exists()) return const {};
     final files = await directory
         .list(followLinks: false)
-        .where((entry) => entry is File)
+        .where(
+          (entry) =>
+              entry is File &&
+              _localThumbnailPattern.hasMatch(_basename(entry.path)),
+        )
         .cast<File>()
         .toList();
     if (files.isEmpty) return const {};
@@ -618,13 +623,18 @@ class LocalLibraryRepository
     final stale = <File>[];
     if (existingPaths != null) {
       for (final path in existingPaths) {
-        if (!retained.contains(path)) stale.add(File(path));
+        if (_localThumbnailPattern.hasMatch(_basename(path)) &&
+            !retained.contains(path)) {
+          stale.add(File(path));
+        }
       }
     } else {
       final directory = Directory(paths.thumbnails);
       if (!await directory.exists()) return;
       await for (final entity in directory.list(followLinks: false)) {
-        if (entity is File && !retained.contains(entity.path)) {
+        if (entity is File &&
+            _localThumbnailPattern.hasMatch(_basename(entity.path)) &&
+            !retained.contains(entity.path)) {
           stale.add(entity);
         }
       }

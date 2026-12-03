@@ -48,6 +48,13 @@ class WallpaperActionsView {
   final WallpaperUndoState? desktopUndo, lockScreenUndo;
 }
 
+class UnresolvedWallpaperTransactions implements Exception {
+  const UnresolvedWallpaperTransactions();
+  @override
+  String toString() =>
+      'Review the unfinished wallpaper operation before continuing';
+}
+
 /// Only wallpaper application and target state cross this boundary. The
 /// capability never owns gallery assets, selection, filtering or navigation.
 abstract class WallpaperActions implements Listenable {

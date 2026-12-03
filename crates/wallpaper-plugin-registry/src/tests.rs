@@ -618,3 +618,122 @@ fn uninstall_rejects_builtin_package() {
     assert!(err.to_string().contains("built-in"));
     assert!(plugins_dir.join("org.example.source.builtin").is_dir());
 }
+
+#[test]
+fn repeated_discover_uses_cached_module_without_losing_validation_or_isolation() {
+    let root = tempfile::tempdir().unwrap();
+    let plugins_dir = root.path().join("plugins");
+    let temp_dir = root.path().join("tmp");
+    let package = test_package(root.path(), "cached-src", "org.example.source.cached");
+    install_package(&package, &plugins_dir, &temp_dir).unwrap();
+
+    let first = PluginRegistry::discover(&plugins_dir).unwrap();
+    let second = PluginRegistry::discover(&plugins_dir).unwrap();
+    assert_eq!(first.descriptors(), second.descriptors());
+
+    let plugin_a = first.find("org.example.source.cached").unwrap();
+    let plugin_b = second.find("org.example.source.cached").unwrap();
+    assert_eq!(plugin_a.manifest().id, "org.example.source.cached");
+    assert_eq!(plugin_a.module_fingerprint(), plugin_b.module_fingerprint());
+    assert!(plugin_a.module_fingerprint().is_some());
+
+    // Tampering plugin.toml id while reusing the exact cached Wasm bytes must still be rejected.
+    let mismatch_dir = root.path().join("mismatch-pkg");
+    fs::create_dir(&mismatch_dir).unwrap();
+    fs::copy(
+        plugins_dir.join("org.example.source.cached/plugin.wasm"),
+        mismatch_dir.join("plugin.wasm"),
+    )
+    .unwrap();
+    fs::copy(
+        plugins_dir.join("org.example.source.cached/logo.png"),
+        mismatch_dir.join("logo.png"),
+    )
+    .unwrap();
+    let tampered_toml =
+        fs::read_to_string(plugins_dir.join("org.example.source.cached/plugin.toml"))
+            .unwrap()
+            .replace("org.example.source.cached", "org.example.source.spoofed");
+    fs::write(mismatch_dir.join("plugin.toml"), tampered_toml).unwrap();
+    assert!(WasmSourcePlugin::load(&mismatch_dir).is_err());
+}
+
+#[test]
+fn disk_descriptor_cache_skips_cold_compilation_until_invoked_and_preserves_verification() {
+    use sha2::{Digest, Sha256};
+
+    let root = tempfile::tempdir().unwrap();
+    let plugins_dir = root.path().join("plugins");
+    let temp_dir = root.path().join("tmp");
+    let package = test_package(
+        root.path(),
+        "disk-cached-src",
+        "org.example.source.diskcached",
+    );
+    install_package(&package, &plugins_dir, &temp_dir).unwrap();
+
+    // Cold miss compiles Wasm, describes, and writes the disk descriptor cache.
+    let first = PluginRegistry::discover(&plugins_dir).unwrap();
+    assert!(
+        crate::wasm::DiskDescriptorCache::cache_path(&plugins_dir).is_file(),
+        "discovery should write disk descriptor cache"
+    );
+
+    let wasm_path = plugins_dir.join("org.example.source.diskcached/plugin.wasm");
+    let wasm_digest: [u8; 32] = Sha256::digest(fs::read(&wasm_path).unwrap()).into();
+    assert!(crate::wasm::is_module_cached_for_digest(&wasm_digest));
+
+    // Evict in-memory caches for this module digest to simulate a cold launch.
+    crate::wasm::evict_wasm_caches_for_digest(&wasm_digest);
+    crate::package::clear_logo_cache();
+    crate::package::clear_i18n_cache();
+    assert!(!crate::wasm::is_module_cached_for_digest(&wasm_digest));
+
+    // Cold discovery now hits the disk descriptor cache without compiling Wasm.
+    let second = PluginRegistry::discover(&plugins_dir).unwrap();
+    assert_eq!(first.descriptors(), second.descriptors());
+    assert!(
+        !crate::wasm::is_module_cached_for_digest(&wasm_digest),
+        "disk cache hit must not compile Wasm during discovery"
+    );
+
+    // Invoking a runtime plugin method compiles Wasm lazily on demand.
+    let plugin = second.find("org.example.source.diskcached").unwrap();
+    let _ = plugin.validate_config(&std::collections::BTreeMap::new());
+    assert!(
+        crate::wasm::is_module_cached_for_digest(&wasm_digest),
+        "first plugin invocation must compile and cache the Wasm module"
+    );
+
+    // Modifying plugin.wasm bytes must fail SHA-256 verification during discovery
+    // even when a valid disk cache exists.
+    crate::wasm::evict_wasm_caches_for_digest(&wasm_digest);
+    let mut modified_bytes = fs::read(&wasm_path).unwrap();
+    let last = modified_bytes.len() - 1;
+    modified_bytes[last] ^= 0xff;
+    fs::write(&wasm_path, &modified_bytes).unwrap();
+    let failed = PluginRegistry::discover(&plugins_dir).unwrap();
+    assert!(failed.find("org.example.source.diskcached").is_none());
+    assert!(!failed.issues().is_empty());
+
+    // Tampering plugin.toml ID must still be rejected by validate_description.
+    let restored = test_package(
+        root.path(),
+        "disk-cached-restore",
+        "org.example.source.diskcached",
+    );
+    let installed_dir = plugins_dir.join("org.example.source.diskcached");
+    fs::copy(
+        restored.join("plugin.wasm"),
+        installed_dir.join("plugin.wasm"),
+    )
+    .unwrap();
+    let tampered_toml = fs::read_to_string(installed_dir.join("plugin.toml"))
+        .unwrap()
+        .replace(
+            "org.example.source.diskcached",
+            "org.example.source.spoofed",
+        );
+    fs::write(installed_dir.join("plugin.toml"), tampered_toml).unwrap();
+    assert!(WasmSourcePlugin::load(&installed_dir).is_err());
+}

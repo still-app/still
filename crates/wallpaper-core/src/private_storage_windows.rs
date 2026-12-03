@@ -271,7 +271,7 @@ pub fn protect_path(path: &Path, directory: bool) -> io::Result<()> {
         CreateFileW(
             name.as_ptr(),
             0x60080,
-            3,
+            7,
             ptr::null(),
             3,
             0x02200000,

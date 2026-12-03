@@ -4,7 +4,8 @@ use chrono::Utc;
 use serde_json::{Value, json};
 use wallpaper_core::{PluginInstallation, PortablePaths};
 use wallpaper_plugin_registry::{
-    PluginRegistry, install_package_with_config, uninstall_package_with_cleanup,
+    PluginRegistry, install_package_with_config, package_manifest_id,
+    uninstall_package_with_cleanup,
 };
 use wallpaper_plugin_sdk::SourcePlugin;
 use wallpaper_storage::Database;
@@ -32,7 +33,7 @@ pub(super) fn execute(paths: PortablePaths, command: Command) -> Result<Value, S
         allow_new_permissions,
     } = command
     {
-        let registry = PluginRegistry::discover(&paths.plugins).map_err(message)?;
+        let registry = PluginRegistry::discover_selected(&paths.plugins, &id).map_err(message)?;
         let previous = registry.find(&id).ok_or("Plugin is no longer installed")?;
         let old = previous.manifest();
         if old.version != previous_version {
@@ -63,12 +64,20 @@ pub(super) fn execute(paths: PortablePaths, command: Command) -> Result<Value, S
             return Err("Expected plugin identity and version must be provided together".into());
         }
         if let Some(id) = &id {
-            let registry = PluginRegistry::discover(&paths.plugins).map_err(message)?;
+            let registry =
+                PluginRegistry::discover_selected(&paths.plugins, id).map_err(message)?;
             if registry.find(id).is_some() {
                 return Err("Plugin was already installed; refresh the catalog".into());
             }
         }
-        let previous = PluginRegistry::discover(&paths.plugins).map_err(message)?;
+        let target_id = id.clone().or_else(|| package_manifest_id(&package));
+        let was_installed = match target_id.as_deref() {
+            Some(target_id) => PluginRegistry::discover_selected(&paths.plugins, target_id)
+                .map_err(message)?
+                .find(target_id)
+                .is_some(),
+            None => false,
+        };
         let database = Database::open(&paths.database).map_err(message)?;
         let installed =
             install_package_with_config(&package, &paths.plugins, &paths.temporary, |plugin| {
@@ -81,11 +90,7 @@ pub(super) fn execute(paths: PortablePaths, command: Command) -> Result<Value, S
                         "Downloaded plugin identity/version differs from its channel".into(),
                     );
                 }
-                migrate_instances(
-                    &database,
-                    plugin,
-                    previous.find(&plugin.manifest().id).is_none(),
-                )
+                migrate_instances(&database, plugin, !was_installed)
             })
             .map_err(message)?;
         return serde_json::to_value(installed).map_err(message);

@@ -252,4 +252,44 @@ void main() {
       expect(feed.visible.single.id, 'retained');
     },
   );
+
+  test('restored seen history deprioritizes previously seen wallpapers until unseen are exhausted', () async {
+    final policy = ContentPolicyController(const UnavailableCoreBridge())
+      ..restoreSeenHistory(['a0', 'a1']);
+    addTearDown(policy.dispose);
+    final feed = GalleryFeed(policy, pageSize: 2, shuffleSeed: 7);
+    feed.reconcile([
+      picture('a0', 'inst'),
+      picture('a1', 'inst'),
+      picture('a2', 'inst'),
+      picture('a3', 'inst'),
+    ]);
+    await feed.loadMore();
+    expect(feed.visible.map((a) => a.id).toSet(), {'a2', 'a3'});
+    await feed.loadMore();
+    expect(feed.visible.map((a) => a.id).toSet(), {'a0', 'a1', 'a2', 'a3'});
+  });
+
+  test(
+    'prependEarlier loads non-duplicate earlier items above the forward feed',
+    () async {
+      final policy = ContentPolicyController(const UnavailableCoreBridge());
+      addTearDown(policy.dispose);
+      final feed = GalleryFeed(policy, pageSize: 2);
+      feed.reconcile([for (var i = 0; i < 6; i++) picture('p$i', 'inst')]);
+      await feed.loadMore();
+      expect(feed.visible.map((a) => a.id).toList(), ['p0', 'p1']);
+      expect(feed.hasEarlier, isTrue);
+
+      final added = await feed.prependEarlier();
+      expect(added, isTrue);
+      expect(feed.earlierVisible.map((a) => a.id).toList(), ['p5', 'p4']);
+
+      await feed.loadMore();
+      final forwardIds = feed.visible.map((a) => a.id).toSet();
+      final earlierIds = feed.earlierVisible.map((a) => a.id).toSet();
+      expect(forwardIds.intersection(earlierIds), isEmpty);
+      expect(forwardIds, {'p0', 'p1', 'p2', 'p3'});
+    },
+  );
 }

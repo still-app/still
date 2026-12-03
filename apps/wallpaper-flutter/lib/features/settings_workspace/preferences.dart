@@ -10,6 +10,7 @@ final class SettingsPreferences {
     this.wifiOnly = false,
     this.cacheLimitGb = 12,
     this.downloadQuality = 'original',
+    this.galleryTileSize = 'comfortable',
     this.localePreference = 'system',
     this.autoCheckUpdates = true,
   });
@@ -19,6 +20,7 @@ final class SettingsPreferences {
         wifiOnly: value.wifiOnly,
         cacheLimitGb: value.cacheLimitGb,
         downloadQuality: value.downloadQuality,
+        galleryTileSize: value.galleryTileSize,
         localePreference: supportedLocalePreferences.contains(value.locale)
             ? value.locale
             : 'system',
@@ -26,12 +28,13 @@ final class SettingsPreferences {
       );
   final bool launchAtStartup, wifiOnly, autoCheckUpdates;
   final double cacheLimitGb;
-  final String downloadQuality, localePreference;
+  final String downloadQuality, galleryTileSize, localePreference;
   SettingsPreferences copyWith({
     bool? launchAtStartup,
     bool? wifiOnly,
     double? cacheLimitGb,
     String? downloadQuality,
+    String? galleryTileSize,
     String? localePreference,
     bool? autoCheckUpdates,
   }) => SettingsPreferences(
@@ -39,6 +42,7 @@ final class SettingsPreferences {
     wifiOnly: wifiOnly ?? this.wifiOnly,
     cacheLimitGb: cacheLimitGb ?? this.cacheLimitGb,
     downloadQuality: downloadQuality ?? this.downloadQuality,
+    galleryTileSize: galleryTileSize ?? this.galleryTileSize,
     localePreference: localePreference ?? this.localePreference,
     autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
   );

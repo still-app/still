@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../../capabilities/wallpaper_actions.dart'
+    show UnresolvedWallpaperTransactions;
 import '../../models/app_state_models.dart';
 import '../../models/core_rule_action.dart';
 import '../../models/image_processor.dart';
@@ -123,6 +125,8 @@ final class WallpaperDesktop extends ChangeNotifier {
         onDesktopApplied?.call(asset, displayId: displayId);
       } on WallpaperExecutionCancelled {
         rethrow;
+      } on UnresolvedWallpaperTransactions {
+        rethrow;
       } catch (failure) {
         if (_disposed) return;
         final message = reportError(failure);
@@ -175,7 +179,12 @@ final class WallpaperDesktop extends ChangeNotifier {
       snapshot = await application.captureDesktopState();
     } catch (_) {}
     lease.checkpoint();
-    final image = imagePath ?? await application.materialize(asset!);
+    final image = imagePath != null
+        ? await application.materializeOriginalPath(
+            assetId: assetId ?? asset?.id,
+            fallbackPath: imagePath,
+          )
+        : await application.materializeOriginal(asset!);
     final targets = displayIds.isNotEmpty
         ? displayIds.map<String?>((id) => id).toList()
         : useDisplayDefault &&
@@ -348,6 +357,8 @@ final class WallpaperDesktop extends ChangeNotifier {
           onDesktopApplied?.call(restoredAsset, displayId: memento.targetId);
         }
       } on WallpaperExecutionCancelled {
+        rethrow;
+      } on UnresolvedWallpaperTransactions {
         rethrow;
       } catch (failure) {
         reportError(failure);

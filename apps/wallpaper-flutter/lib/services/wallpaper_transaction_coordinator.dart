@@ -1,4 +1,9 @@
+import '../capabilities/wallpaper_actions.dart'
+    show UnresolvedWallpaperTransactions;
 import 'wallpaper_transaction_store.dart';
+
+export '../capabilities/wallpaper_actions.dart'
+    show UnresolvedWallpaperTransactions;
 
 /// Native execution still belongs to WallpaperExecutionQueue. This scope only
 /// records whether that actor crossed the native mutation boundary.
@@ -18,13 +23,6 @@ final class WallpaperTransactionOutcome<T> {
   final String operationId;
   final Object? accountingError;
   bool get historyPending => accountingError != null;
-}
-
-class UnresolvedWallpaperTransactions implements Exception {
-  const UnresolvedWallpaperTransactions();
-  @override
-  String toString() =>
-      'Review the unfinished wallpaper operation before continuing';
 }
 
 final class WallpaperRecoveryObservation {
@@ -172,6 +170,76 @@ final class WallpaperTransactionCoordinator {
     _remember(await store.commit(id));
   }
 
+  static String _normalizePath(String path) =>
+      path.trim().replaceAll('/', '\\').toLowerCase();
+
+  static bool _matchesObservedDesktop(
+    WallpaperTransactionRecord record,
+    WallpaperRecoveryObservation observation,
+  ) {
+    final kind = record.intent['kind']?.toString() ?? '';
+    if (kind.contains('lock_screen')) return false;
+    if (observation.driverIdentity != record.intent['driver_identity']) {
+      return false;
+    }
+    final rawImages = observation.observation['images'];
+    final rawTargets = record.intent['targets'];
+    if (rawImages is! Map || rawTargets is! List || rawTargets.isEmpty) {
+      return false;
+    }
+    final observed = <String, String>{};
+    for (final entry in rawImages.entries) {
+      final path = entry.value?.toString();
+      if (path != null && path.isNotEmpty) {
+        observed[entry.key.toString().toLowerCase()] = _normalizePath(path);
+      }
+    }
+    if (observed.isEmpty) return false;
+
+    final beforeImages = <String, String>{};
+    final beforeState = record.intent['before_state'];
+    if (beforeState is Map && beforeState['displays'] is List) {
+      for (final display in beforeState['displays'] as List) {
+        if (display is Map) {
+          final id = display['id']?.toString();
+          final path = display['imagePath']?.toString();
+          if (id != null && path != null && path.isNotEmpty) {
+            beforeImages[id.toLowerCase()] = _normalizePath(path);
+          }
+        }
+      }
+    }
+
+    var anyChangedFromBefore = beforeImages.isEmpty;
+    for (final rawTarget in rawTargets) {
+      if (rawTarget is! Map) return false;
+      final expectedRaw = rawTarget['image_path']?.toString();
+      if (expectedRaw == null || expectedRaw.isEmpty) return false;
+      final expected = _normalizePath(expectedRaw);
+      final displayId = rawTarget['display_id']?.toString();
+      if (displayId != null) {
+        final key = displayId.toLowerCase();
+        final actual =
+            observed[key] ??
+            observed['all'] ??
+            (observed.length == 1 ? observed.values.single : null);
+        if (actual != expected) return false;
+        if (!anyChangedFromBefore && beforeImages[key] != expected) {
+          anyChangedFromBefore = true;
+        }
+      } else {
+        if (!observed.values.every((actual) => actual == expected)) {
+          return false;
+        }
+        if (!anyChangedFromBefore &&
+            beforeImages.values.any((before) => before != expected)) {
+          anyChangedFromBefore = true;
+        }
+      }
+    }
+    return anyChangedFromBefore;
+  }
+
   /// Called inside the existing actor before planning/executing new work.
   /// Returns the number of settled operations so an old rule plan can replan.
   Future<int> recover(
@@ -202,6 +270,23 @@ final class WallpaperTransactionCoordinator {
             observation: observation.observation,
           );
           _remember(record);
+        }
+        if (record.state == WallpaperTransactionState.inDoubt) {
+          observation ??= await observe();
+          if (_matchesObservedDesktop(record, observation)) {
+            record = await store.resolve(
+              record.operationId,
+              resolution: WallpaperTransactionResolution.confirmedApplied,
+              appliedAt: DateTime.now(),
+            );
+            _remember(record);
+          } else {
+            record = await store.resolve(
+              record.operationId,
+              resolution: WallpaperTransactionResolution.abandoned,
+            );
+            _remember(record);
+          }
         }
         if (record.state == WallpaperTransactionState.nativeApplied) {
           _remember(await store.commit(record.operationId));

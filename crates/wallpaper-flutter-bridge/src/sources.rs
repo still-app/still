@@ -42,27 +42,22 @@ pub(super) fn execute(root: PathBuf, command: Command) -> Result<Value, String> 
     ) {
         return installation::execute(paths, command);
     }
-    let registry = PluginRegistry::discover(&paths.plugins).map_err(validation::message)?;
     let database = Database::open(&paths.database).map_err(validation::message)?;
     database
         .bind_portable_root(&paths.root)
         .map_err(validation::message)?;
-    SourceContext {
-        paths,
-        registry,
-        database,
-    }
-    .execute(command)
+    SourceContext { paths, database }.execute(command)
 }
 
 struct SourceContext {
     paths: PortablePaths,
-    registry: PluginRegistry,
     database: Database,
 }
 impl SourceContext {
     fn plugin(&self, id: &str) -> Result<Arc<dyn SourcePlugin>, String> {
-        self.registry
+        let registry = PluginRegistry::discover_selected(&self.paths.plugins, id)
+            .map_err(validation::message)?;
+        registry
             .find(id)
             .ok_or_else(|| format!("Source plugin is not installed: {id}"))
     }

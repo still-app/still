@@ -58,6 +58,13 @@ class DockReadingPane extends StatelessWidget {
             onClose: onClosePanel,
           );
         }
+        if (panel == DockPanel.imageFit) {
+          return DockImageFitPanel(
+            preview: preview,
+            asset: asset,
+            onClose: onClosePanel,
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -70,19 +77,25 @@ class DockReadingPane extends StatelessWidget {
                 onEdit: controller.metadata.available
                     ? () => onTogglePanel(DockPanel.metadata)
                     : null,
+                onTagTap: (tag) {
+                  final current = controller.view;
+                  controller.setQuery(
+                    current.query.copyWith(search: tag),
+                    view: current.activeView,
+                  );
+                  controller.setSearchOpen(true);
+                },
               ),
             ),
-            if (panel != null)
+            if (panel == DockPanel.displays)
               Expanded(
                 flex: 5,
-                child: panel == DockPanel.displays
-                    ? DockDisplayTargets(
-                        actions: actions,
-                        preview: preview,
-                        asset: asset,
-                        onClose: onClosePanel,
-                      )
-                    : DockImageFitPanel(preview: preview, asset: asset),
+                child: DockDisplayTargets(
+                  actions: actions,
+                  preview: preview,
+                  asset: asset,
+                  onClose: onClosePanel,
+                ),
               ),
           ],
         );

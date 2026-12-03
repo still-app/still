@@ -412,6 +412,32 @@ final class PortableOidcSyncService
     );
   }
 
+  Future<void> publishDeviceP2pMetadata(Map<String, Object?> metadata) async {
+    if (!available) return;
+    final configuration = await _store.loadConfiguration();
+    _cachedCloudBaseUrl = configuration.cloudBaseUrl;
+    final session = await _ensureActiveSession();
+    try {
+      await _transport.registerDevice(
+        configuration,
+        bearerToken: session.accessToken,
+        deviceId: _deviceId,
+        clientVersion: _clientVersion,
+        p2pMetadata: metadata,
+      );
+    } on SyncServiceException catch (error) {
+      if (error.statusCode != HttpStatus.unauthorized) rethrow;
+      final refreshed = await _refreshAndPersist(session);
+      await _transport.registerDevice(
+        configuration,
+        bearerToken: refreshed.accessToken,
+        deviceId: _deviceId,
+        clientVersion: _clientVersion,
+        p2pMetadata: metadata,
+      );
+    }
+  }
+
   @override
   Future<SyncAccountExportInfo> exportAccountData() async =>
       _transport.exportAccountData(

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:still_desktop/models/persisted_app_data.dart';
+import 'package:still_desktop/widgets/glass_surface.dart';
 import 'package:still_desktop/widgets/still_brand.dart';
 
 import 'support/ui_test_app.dart';
@@ -43,7 +44,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('wallpaper-detail-idle')), findsOneWidget);
-    expect(find.byType(BackdropFilter), findsNWidgets(3));
+    expect(find.byType(StillGlassSurface), findsNWidgets(3));
+    expect(find.byType(BackdropFilter), findsOneWidget);
     expect(find.byTooltip('打开菜单'), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const ValueKey('window-chrome'))).height,

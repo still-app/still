@@ -9,20 +9,24 @@ class LegacyRotationPreferences {
     this.interval = const Duration(seconds: 30),
     this.favoritesOnly = false,
     this.shuffle = false,
+    this.favoriteWeight = 1,
   });
   final bool enabled, favoritesOnly, shuffle;
   final Duration interval;
+  final int favoriteWeight;
 
   LegacyRotationPreferences copyWith({
     bool? enabled,
     Duration? interval,
     bool? favoritesOnly,
     bool? shuffle,
+    int? favoriteWeight,
   }) => LegacyRotationPreferences(
     enabled: enabled ?? this.enabled,
     interval: interval ?? this.interval,
     favoritesOnly: favoritesOnly ?? this.favoritesOnly,
     shuffle: shuffle ?? this.shuffle,
+    favoriteWeight: favoriteWeight ?? this.favoriteWeight,
   );
 
   Map<String, Object?> get migration => {
@@ -30,5 +34,6 @@ class LegacyRotationPreferences {
     'intervalSeconds': interval.inSeconds,
     'favoritesOnly': favoritesOnly,
     'shuffle': shuffle,
+    if (favoriteWeight > 1) 'favoriteWeight': favoriteWeight,
   };
 }

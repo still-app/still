@@ -158,9 +158,34 @@ class WallpaperSyncDispatcher {
     );
     onTransferUpdate(record);
     try {
+      for (final item in event.items) {
+        token.throwIfCancelled();
+        final file = await resolveOutgoingBlob(item.sha256);
+        if (file != null && await file.exists()) {
+          try {
+            await lanTransport.pushBlob(
+              peer: peer,
+              sha256: item.sha256,
+              file: file,
+              cancelToken: token,
+            );
+          } on SyncCancelledException {
+            rethrow;
+          } on LanTransportException catch (error) {
+            if (error.code == 'peer_identity_mismatch' ||
+                error.code == 'peer_requires_repair') {
+              rethrow;
+            }
+            // Best-effort proactive push; fall back cleanly to peer pull.
+          } on Object {
+            // Fall back cleanly to peer pull in sendEvent below.
+          }
+        }
+      }
       final receipt = await lanTransport.sendEvent(
         peer: peer,
         event: event,
+        senderNowUtc: _clock().toUtc(),
         cancelToken: token,
       );
       record = record.copyWith(
@@ -241,9 +266,9 @@ class WallpaperSyncDispatcher {
       try {
         for (final item in event.items) {
           token.throwIfCancelled();
-          final hasRemoteMapping =
-              item.metadata.sourceUri != null &&
-              item.metadata.sourceUri!.isNotEmpty;
+          final hasRemoteMapping = SyncWallpaperMetadata.isDirectDownloadUri(
+            item.metadata.sourceUri,
+          );
           // 1. Online-source wallpapers never upload image bytes; receiving
           // devices reuse local copies or re-fetch directly from sourceUri.
           if (hasRemoteMapping &&

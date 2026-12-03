@@ -23,6 +23,7 @@ class WallpaperApplicationService {
   late final PortablePaths paths;
   late final WallpaperPlatform platform;
   ImageProcessingService? imageProcessing;
+  Future<String?> Function(String assetId)? ensureOriginal;
 
   PlatformDriverManager? get driverManager => platform is PlatformDriverManager
       ? platform as PlatformDriverManager
@@ -78,7 +79,7 @@ class WallpaperApplicationService {
     bool useImageProcessing = true,
   }) async {
     execution?.checkpoint();
-    final image = await materialize(asset);
+    final image = await materializeOriginal(asset);
     execution?.checkpoint();
     await applyDesktopPath(
       imagePath: image,
@@ -222,7 +223,7 @@ class WallpaperApplicationService {
     WallpaperExecutionLease? execution,
   }) async {
     execution?.checkpoint();
-    var image = await materialize(asset);
+    var image = await materializeOriginal(asset);
     execution?.checkpoint();
     if (imageProcessing?.options.isNotEmpty ?? false) {
       final displays = await platform.listDisplays();
@@ -256,6 +257,39 @@ class WallpaperApplicationService {
 
   Future<void> restoreLockScreen(String imagePath) {
     return platform.setLockScreen(imagePath: imagePath);
+  }
+
+  Future<String> materializeOriginal(WallpaperAsset asset) async {
+    if (ensureOriginal != null) {
+      try {
+        final upgradedPath = await ensureOriginal!(asset.id);
+        if (upgradedPath != null && upgradedPath.isNotEmpty) {
+          final upgraded = File(upgradedPath);
+          if (upgraded.isAbsolute && await upgraded.exists()) {
+            return await upgraded.resolveSymbolicLinks();
+          }
+        }
+      } catch (_) {}
+    }
+    return materialize(asset);
+  }
+
+  Future<String> materializeOriginalPath({
+    required String? assetId,
+    required String fallbackPath,
+  }) async {
+    if (assetId != null && ensureOriginal != null) {
+      try {
+        final upgradedPath = await ensureOriginal!(assetId);
+        if (upgradedPath != null && upgradedPath.isNotEmpty) {
+          final upgraded = File(upgradedPath);
+          if (upgraded.isAbsolute && await upgraded.exists()) {
+            return await upgraded.resolveSymbolicLinks();
+          }
+        }
+      } catch (_) {}
+    }
+    return fallbackPath;
   }
 
   Future<String> materialize(WallpaperAsset asset) async {

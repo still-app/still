@@ -9,10 +9,13 @@ impl SourceContext {
     pub(super) fn configure(&self, command: Command) -> Result<Value, String> {
         match command {
             Command::ListInstances => {
+                let registry =
+                    wallpaper_plugin_registry::PluginRegistry::discover(&self.paths.plugins)
+                        .map_err(message)?;
                 let mut result = Vec::new();
                 for mut instance in self.database.source_instances(None).map_err(message)? {
                     let mut configured_secrets = Vec::new();
-                    if let Some(plugin) = self.registry.find(&instance.plugin_id) {
+                    if let Some(plugin) = registry.find(&instance.plugin_id) {
                         for field in plugin
                             .config_schema()
                             .fields

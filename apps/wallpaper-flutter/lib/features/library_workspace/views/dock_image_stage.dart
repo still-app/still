@@ -1,11 +1,16 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../capabilities/image_preview.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/wallpaper_asset.dart';
+import '../../../theme/still_design_system.dart';
 import '../../../widgets/wallpaper_image.dart';
 import '../controller.dart';
+import 'dock_reading_pane.dart';
 
 int dockImagePixelWidth(
   BuildContext context,
@@ -13,14 +18,20 @@ int dockImagePixelWidth(
   Size area,
   BoxFit fit,
 ) {
-  final heightBasedWidth = area.height * asset.aspectRatio;
+  final safeAssetWidth = asset.width > 0 ? asset.width : 1920;
+  final aspect = asset.width > 0 && asset.height > 0
+      ? asset.aspectRatio
+      : 16 / 9;
+  final heightBasedWidth = area.height * aspect;
   final renderedWidth = fit == BoxFit.contain
       ? (area.width < heightBasedWidth ? area.width : heightBasedWidth)
       : (area.width > heightBasedWidth ? area.width : heightBasedWidth);
   final pixels =
       (renderedWidth * MediaQuery.devicePixelRatioOf(context) / 128).ceil() *
       128;
-  return pixels.clamp(1, asset.width);
+  final floorWidth = math.min(768, safeAssetWidth);
+  final ceilingWidth = math.min(2560, safeAssetWidth);
+  return pixels.clamp(floorWidth, math.max(floorWidth, ceilingWidth));
 }
 
 /// Full-bleed blurred background image behind the Dock content. Keeps a single
@@ -32,47 +43,54 @@ class DockBackgroundBackdrop extends StatelessWidget {
   final LibraryWorkspaceController controller;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => ValueListenableBuilder<String?>(
-      valueListenable: controller.selectedIdListenable,
-      builder: (context, _, _) {
-        final asset = controller.view.selected;
-        if (asset == null) return const SizedBox.shrink();
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
+    valueListenable: controller.selectedIdListenable,
+    builder: (context, _, _) {
+      final asset = controller.view.selected;
+      if (asset == null) return const SizedBox.shrink();
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRect(
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(
+                sigmaX: 24,
+                sigmaY: 24,
+                tileMode: TileMode.clamp,
+              ),
               child: WallpaperImage(
-                path: asset.assetPath,
+                path: asset.thumbnailPath ?? asset.assetPath,
+                fallbackPath: asset.assetPath,
                 revision: asset.id,
                 fit: BoxFit.cover,
-                cacheWidth: dockImagePixelWidth(
-                  context,
-                  asset,
-                  constraints.biggest,
-                  BoxFit.cover,
-                ),
+                cacheWidth: 256,
               ),
             ),
-            IgnorePointer(
-              child: SizedBox.expand(
-                key: ValueKey(('dock-image-background', asset.id)),
-              ),
+          ),
+          IgnorePointer(
+            child: SizedBox.expand(
+              key: ValueKey(('dock-image-background', asset.id)),
             ),
-          ],
-        );
-      },
-    ),
+          ),
+        ],
+      );
+    },
   );
 }
 
-/// Foreground wallpaper stage inside the Dock with static close/hide buttons
-/// and an isolated favorite toggle that only rebuilds on favorite state flips.
+/// Foreground wallpaper stage inside the Dock with static close/hide buttons,
+/// instant fit-mode visual framing, and an isolated favorite toggle.
 class DockImageStage extends StatelessWidget {
-  const DockImageStage({super.key, required this.controller});
+  const DockImageStage({
+    super.key,
+    required this.controller,
+    required this.preview,
+    required this.panelListenable,
+  });
 
   final LibraryWorkspaceController controller;
+  final ImagePreviewCapability preview;
+  final ValueListenable<DockPanel?> panelListenable;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -83,25 +101,57 @@ class DockImageStage extends StatelessWidget {
         child: const SizedBox.expand(),
       ),
       LayoutBuilder(
-        builder: (context, bounds) => ValueListenableBuilder<String?>(
-          valueListenable: controller.selectedIdListenable,
-          builder: (context, _, _) {
-            final asset = controller.view.selected;
+        builder: (context, bounds) => ListenableBuilder(
+          listenable: Listenable.merge([
+            controller.selectedAssetListenable,
+            preview,
+            panelListenable,
+          ]),
+          builder: (context, _) {
+            final asset =
+                controller.selectedAssetListenable.value ??
+                controller.view.selected;
             if (asset == null) return const SizedBox.shrink();
+            final previewState = preview.view;
+            final showFitFrame =
+                previewState.choice != null &&
+                (panelListenable.value == DockPanel.imageFit ||
+                    previewState.hasOverride);
+            final stageChild = showFitFrame
+                ? _LiveFitStageFrame(
+                    asset: asset,
+                    choiceId: previewState.choice!.id,
+                    choiceLabel: previewState.choice!.label(
+                      Localizations.localeOf(context).toLanguageTag(),
+                    ),
+                    targetName: previewState.target?.name,
+                    displayAspectRatio:
+                        (previewState.displayAspectRatio ?? (16 / 9)).clamp(
+                          0.5,
+                          3.2,
+                        ),
+                    cacheWidth: dockImagePixelWidth(
+                      context,
+                      asset,
+                      bounds.biggest,
+                      BoxFit.cover,
+                    ),
+                  )
+                : WallpaperImage(
+                    path: asset.assetPath,
+                    revision: asset.id,
+                    fit: BoxFit.contain,
+                    cacheWidth: dockImagePixelWidth(
+                      context,
+                      asset,
+                      bounds.biggest,
+                      BoxFit.contain,
+                    ),
+                  );
             return Stack(
               fit: StackFit.expand,
               children: [
-                WallpaperImage(
-                  path: asset.assetPath,
-                  revision: asset.id,
-                  fit: BoxFit.contain,
-                  cacheWidth: dockImagePixelWidth(
-                    context,
-                    asset,
-                    bounds.biggest,
-                    BoxFit.contain,
-                  ),
-                ),
+                stageChild,
                 IgnorePointer(
                   child: SizedBox.expand(
                     key: ValueKey(('dock-original-image', asset.id)),
@@ -199,5 +249,107 @@ class DockImageStage extends StatelessWidget {
           ),
         ),
       );
+  }
+}
+
+class _LiveFitStageFrame extends StatelessWidget {
+  const _LiveFitStageFrame({
+    required this.asset,
+    required this.choiceId,
+    required this.choiceLabel,
+    required this.targetName,
+    required this.displayAspectRatio,
+    required this.cacheWidth,
+  });
+
+  final WallpaperAsset asset;
+  final String choiceId;
+  final String choiceLabel;
+  final String? targetName;
+  final double displayAspectRatio;
+  final int cacheWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final fit = switch (choiceId) {
+      'fit' || 'blur' => BoxFit.contain,
+      'stretch' => BoxFit.fill,
+      'original' => BoxFit.none,
+      _ => BoxFit.cover,
+    };
+    final hairline = StillMetrics.hairline(context);
+    final badgeText = targetName != null && targetName!.trim().isNotEmpty
+        ? '$targetName · $choiceLabel'
+        : choiceLabel;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 54, 16, 16),
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: displayAspectRatio,
+          child: Container(
+            key: ValueKey(('dock-fit-stage-frame', choiceId)),
+            clipBehavior: Clip.hardEdge,
+            decoration: BoxDecoration(
+              color: const Color(0xFF101418),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.28),
+                width: hairline,
+              ),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (choiceId == 'blur')
+                  ClipRect(
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(
+                        sigmaX: 18,
+                        sigmaY: 18,
+                        tileMode: TileMode.clamp,
+                      ),
+                      child: WallpaperImage(
+                        path: asset.thumbnailPath ?? asset.assetPath,
+                        fallbackPath: asset.assetPath,
+                        revision: asset.id,
+                        fit: BoxFit.cover,
+                        cacheWidth: 256,
+                      ),
+                    ),
+                  ),
+                WallpaperImage(
+                  path: asset.assetPath,
+                  revision: asset.id,
+                  fit: fit,
+                  cacheWidth: cacheWidth,
+                ),
+                PositionedDirectional(
+                  start: 8,
+                  bottom: 8,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      color: const Color(0xFF101418).withValues(alpha: 0.78),
+                      child: Text(
+                        badgeText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

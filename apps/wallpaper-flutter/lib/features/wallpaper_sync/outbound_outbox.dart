@@ -219,7 +219,8 @@ class WallpaperSyncOutboundOutbox {
         return false;
       }
       final reason = (record.reason ?? '').toLowerCase();
-      return reason.contains('local_file_requires_lan_or_self_hosted') ||
+      return reason.contains('local_file_requires_lan_or_byos') ||
+          reason.contains('local_file_requires_lan_or_self_hosted') ||
           reason.contains('blob_quota_exceeded') ||
           reason.contains('sync_entitlement_required') ||
           reason.contains('device_limit_reached') ||

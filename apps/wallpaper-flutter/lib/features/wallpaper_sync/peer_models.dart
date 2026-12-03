@@ -15,6 +15,7 @@ class LanPeer {
     required this.receiveEnabled,
     required this.online,
     required this.lastSeenUtc,
+    this.hosts = const [],
     this.certificatePem,
     this.certificateSha256,
     this.needsRepair = false,
@@ -28,32 +29,55 @@ class LanPeer {
         pem != null &&
         pin != null &&
         certificateFingerprint(pem) == pin;
+    final primaryHost = requireSyncString(json, 'host');
+    final parsedHosts = parseSyncStringList(json['hosts']);
     return LanPeer(
       deviceId: requireSyncString(json, 'deviceId'),
       name: requireSyncString(json, 'name'),
       platform: optionalSyncString(json['platform']) ?? 'unknown',
-      host: requireSyncString(json, 'host'),
+      host: primaryHost,
       httpPort: requireSyncInt(json, 'httpPort'),
       paired: secure && json['paired'] == true,
       receiveEnabled: json['receiveEnabled'] != false,
       online: false,
       lastSeenUtc: DateTime.parse(requireSyncString(json, 'lastSeenUtc'))
           .toUtc(),
+      hosts: parsedHosts.isEmpty ? [primaryHost] : parsedHosts,
       certificatePem: secure ? pem : null,
       certificateSha256: secure ? pin : null,
       needsRepair: !secure || json['needsRepair'] == true,
     );
   }
   final String deviceId, name, platform, host;
+  final List<String> hosts;
   final int httpPort;
   final bool paired, receiveEnabled, online, needsRepair;
   final DateTime lastSeenUtc;
   final String? certificatePem, certificateSha256;
+
+  List<String> get candidateHosts {
+    final out = <String>[];
+    void addHost(String value) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty || trimmed == '0.0.0.0' || out.contains(trimmed)) {
+        return;
+      }
+      out.add(trimmed);
+    }
+
+    addHost(host);
+    for (final entry in hosts) {
+      addHost(entry);
+    }
+    return List.unmodifiable(out);
+  }
+
   Map<String, Object?> toPublicSummary() => {
     'deviceId': deviceId,
     'name': name,
     'platform': platform,
     'host': host,
+    if (hosts.isNotEmpty) 'hosts': hosts,
     'httpPort': httpPort,
     'paired': paired,
     'receiveEnabled': receiveEnabled,
@@ -71,6 +95,7 @@ class LanPeer {
     String? name,
     String? platform,
     String? host,
+    List<String>? hosts,
     int? httpPort,
     bool? paired,
     bool? receiveEnabled,
@@ -84,6 +109,7 @@ class LanPeer {
     name: name ?? this.name,
     platform: platform ?? this.platform,
     host: host ?? this.host,
+    hosts: hosts ?? this.hosts,
     httpPort: httpPort ?? this.httpPort,
     paired: paired ?? this.paired,
     receiveEnabled: receiveEnabled ?? this.receiveEnabled,

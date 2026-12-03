@@ -2,8 +2,40 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use uuid::Uuid;
 use wallpaper_source_host::DownloadQuality;
 type Config = BTreeMap<String, Value>;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct PeerImportedAssetInput {
+    pub temp_path: PathBuf,
+    pub expected_sha256: String,
+    pub source_plugin_id: String,
+    #[serde(default)]
+    pub source_instance_id: Option<String>,
+    #[serde(default)]
+    pub source_content_id: Option<String>,
+    #[serde(default)]
+    pub source_item_id: Option<String>,
+    #[serde(default)]
+    pub source_page_url: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub license: Option<String>,
+    #[serde(default)]
+    pub attribution_text: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub download_quality: Option<DownloadQuality>,
+    #[serde(default)]
+    pub download_original: Option<Value>,
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
@@ -95,6 +127,8 @@ pub(crate) enum Command {
         content_id: String,
         cursor: Option<String>,
         limit: Option<u16>,
+        #[serde(default)]
+        query: Option<String>,
     },
     Import {
         instance_id: String,
@@ -102,6 +136,8 @@ pub(crate) enum Command {
         preview_token: String,
         #[serde(default)]
         quality: DownloadQuality,
+        #[serde(default)]
+        query: Option<String>,
     },
     PreviewImage {
         instance_id: String,
@@ -116,5 +152,11 @@ pub(crate) enum Command {
         url: String,
         username: String,
         password: Option<String>,
+    },
+    EnsureOriginalAsset {
+        asset_id: Uuid,
+    },
+    ImportPeerSourceAssets {
+        items: Vec<PeerImportedAssetInput>,
     },
 }

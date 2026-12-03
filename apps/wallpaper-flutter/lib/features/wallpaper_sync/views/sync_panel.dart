@@ -138,15 +138,31 @@ class WallpaperSyncPanel extends StatelessWidget {
 
   Widget _buildTargetSelector(BuildContext context) {
     final l10n = context.l10n;
-    final authorizedDevices = <({String id, String label})>[
-      for (final p in controller.lanPeers.where((p) => p.paired))
-        (
-          id: p.deviceId,
-          label: '${p.name} (${l10n.wallpaperSyncTransportLan})',
-        ),
+    final lanPeersById = {
+      for (final p in controller.lanPeers.where((p) => p.paired)) p.deviceId: p,
+    };
+    final cloudDevicesById = {
       for (final d in controller.cloudDevices)
-        if (d.id != controller.deviceId)
-          (id: d.id, label: '${d.name} (${l10n.wallpaperSyncTransportCloud})'),
+        if (d.id != controller.deviceId) d.id: d,
+    };
+    final orderedIds = <String>[
+      ...lanPeersById.keys,
+      for (final id in cloudDevicesById.keys)
+        if (!lanPeersById.containsKey(id)) id,
+    ];
+    final authorizedDevices = <({String id, String label})>[
+      for (final id in orderedIds)
+        (
+          id: id,
+          label: switch ((lanPeersById[id], cloudDevicesById[id])) {
+            (final p?, _?) =>
+              '${p.name} (${l10n.wallpaperSyncTransportLan} · ${l10n.wallpaperSyncTransportCloud})',
+            (final p?, null) => '${p.name} (${l10n.wallpaperSyncTransportLan})',
+            (null, final d?) =>
+              '${d.name} (${l10n.wallpaperSyncTransportCloud})',
+            (null, null) => id,
+          },
+        ),
     ];
     return TonalSection(
       child: Column(

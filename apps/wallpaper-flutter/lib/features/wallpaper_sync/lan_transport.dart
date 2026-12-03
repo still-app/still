@@ -8,6 +8,7 @@ import 'lan_client.dart';
 import 'lan_discovery.dart' show selectPreferredLanHost;
 import 'lan_identity.dart';
 import 'lan_pairing_server.dart';
+import 'media_io.dart';
 import 'models.dart';
 import 'peer_store.dart';
 import 'task_scope.dart';
@@ -32,6 +33,8 @@ class LanTransport {
     required WallpaperSyncPeerStore store,
     required this.bindLocalIdentity,
     this.onAckReceived,
+    this.onFeedManifestRequested,
+    this.tempDirectory,
     DateTime Function()? clock,
   }) : assert(localDeviceId != null || localDeviceIdProvider != null),
        _localDeviceIdStatic = localDeviceId,
@@ -56,6 +59,13 @@ class LanTransport {
   final Future<LanTlsIdentity> Function() identityProvider;
   final Future<void> Function(String) bindLocalIdentity;
   final Future<void> Function(SyncEventReceipt)? onAckReceived;
+  final Future<List<Map<String, Object?>>> Function({
+    required List<String> sourcePluginIds,
+    required List<String> excludeHashes,
+    required int limit,
+  })?
+  onFeedManifestRequested;
+  final String? tempDirectory;
   final DateTime Function() _clock;
   late final LanHttpClient _client;
   late final LanPairingRegistry _pairings;
@@ -66,8 +76,80 @@ class LanTransport {
   Future<void> _listener = Future.value();
   bool _enabled = false;
   final SyncTaskScope _serverTasks = SyncTaskScope();
+  final Map<String, String> _pushedBlobs = {};
   bool get running => _server != null;
   int? get boundPort => _server?.port;
+  String? get localCertificatePem => _identity?.certificatePem;
+  String? get localCertificateSha256 => _identity?.fingerprint;
+
+  Future<void> refreshTrustedPeers() async {
+    if (running) await _refreshListener();
+  }
+
+  File? lookupPushedBlob(String sha256) {
+    final path = _pushedBlobs[sha256.toLowerCase()];
+    if (path == null) return null;
+    final file = File(path);
+    if (!file.existsSync()) {
+      _pushedBlobs.remove(sha256.toLowerCase());
+      return null;
+    }
+    return file;
+  }
+
+  void _clearPushedBlobs() {
+    for (final path in _pushedBlobs.values) {
+      try {
+        final file = File(path);
+        if (file.existsSync()) file.deleteSync();
+      } on Object {
+        // Best-effort temp cleanup.
+      }
+    }
+    _pushedBlobs.clear();
+  }
+
+  Future<HttpServer> _bindSecureSocket(SecurityContext context) async {
+    Future<HttpServer> tryBind(
+      Object address,
+      int port, {
+      bool v6Only = false,
+    }) {
+      return address is InternetAddress &&
+              address.type == InternetAddressType.IPv6
+          ? HttpServer.bindSecure(
+              address,
+              port,
+              context,
+              requestClientCertificate: true,
+              v6Only: v6Only,
+            )
+          : HttpServer.bindSecure(
+              address,
+              port,
+              context,
+              requestClientCertificate: true,
+            );
+    }
+
+    Future<HttpServer> bindDualOrV4(int port) async {
+      if (_bindHost == '0.0.0.0') {
+        try {
+          return await tryBind(InternetAddress.anyIPv6, port, v6Only: false);
+        } on SocketException {
+          return tryBind(InternetAddress.anyIPv4, port);
+        }
+      }
+      return tryBind(_bindHost, port);
+    }
+
+    try {
+      return await bindDualOrV4(_boundPort);
+    } on SocketException {
+      if (_boundPort == 0) rethrow;
+      return bindDualOrV4(0);
+    }
+  }
 
   Future<int> start({String host = '0.0.0.0', int port = 0}) async {
     await _listener;
@@ -93,18 +175,13 @@ class LanTransport {
       if (old != null) await old.close(force: true);
       if (!_enabled) return;
       final trusted = [
-        ...pairedPeers().where((p) => p.paired),
+        ...pairedPeers().where((p) => p.paired && p.certificatePem != null),
         ..._pairings.trustedPendingPeers,
       ];
       final context = _identity!.context(
         trustedCertificates: trusted.map((p) => p.certificatePem!).toSet(),
       );
-      final server = await HttpServer.bindSecure(
-        _bindHost,
-        _boundPort,
-        context,
-        requestClientCertificate: true,
-      );
+      final server = await _bindSecureSocket(context);
       if (!_enabled) {
         await server.close(force: true);
         return;
@@ -140,6 +217,7 @@ class LanTransport {
     _server = null;
     _client.abortAll();
     if (server != null) await server.close(force: true);
+    _clearPushedBlobs();
     await _pairings.drain();
     await drained;
   }
@@ -209,11 +287,51 @@ class LanTransport {
     if (running) await _refreshListener();
   }
 
+  Future<bool> probePeer(
+    LanPeer peer, {
+    SyncCancelToken? cancelToken,
+    Duration timeout = const Duration(seconds: 4),
+  }) => _client.probePeer(peer, cancelToken: cancelToken, timeout: timeout);
+
+  Future<bool> pushBlob({
+    required LanPeer peer,
+    required String sha256,
+    required File file,
+    void Function(int sentBytes, int totalBytes)? onProgress,
+    SyncCancelToken? cancelToken,
+  }) => _client.pushBlob(
+    peer: peer,
+    sha256: sha256,
+    file: file,
+    onProgress: onProgress,
+    cancelToken: cancelToken,
+  );
+
+  Future<List<Map<String, Object?>>> requestFeedManifest({
+    required LanPeer peer,
+    required List<String> sourcePluginIds,
+    required List<String> excludeHashes,
+    int limit = 24,
+    SyncCancelToken? cancelToken,
+  }) => _client.requestFeedManifest(
+    peer: peer,
+    sourcePluginIds: sourcePluginIds,
+    excludeHashes: excludeHashes,
+    limit: limit,
+    cancelToken: cancelToken,
+  );
+
   Future<SyncEventReceipt> sendEvent({
     required LanPeer peer,
     required WallpaperSyncEvent event,
+    DateTime? senderNowUtc,
     SyncCancelToken? cancelToken,
-  }) => _client.sendEvent(peer: peer, event: event, cancelToken: cancelToken);
+  }) => _client.sendEvent(
+    peer: peer,
+    event: event,
+    senderNowUtc: senderNowUtc,
+    cancelToken: cancelToken,
+  );
   Future<void> sendAck({
     required LanPeer peer,
     required SyncEventReceipt receipt,
@@ -283,14 +401,57 @@ class LanTransport {
         return;
       }
       if (path == '/v2/lan/events' && method == 'POST') {
-        final event = WallpaperSyncEvent.fromJson(await _body(request));
+        var event = WallpaperSyncEvent.fromJson(await _body(request));
         token.throwIfCancelled();
         if (event.originDeviceId != peer.deviceId) {
           await _json(request, 403, {'error': 'origin_device_mismatch'});
           return;
         }
+        final senderClockHeader = request.headers.value(
+          'x-still-sender-now-utc',
+        );
+        if (senderClockHeader != null && senderClockHeader.isNotEmpty) {
+          final senderNow = DateTime.tryParse(senderClockHeader)?.toUtc();
+          if (senderNow != null) {
+            final skew = _clock().toUtc().difference(senderNow);
+            if (skew.abs() > const Duration(seconds: 2) &&
+                skew.abs() <= const Duration(minutes: 5)) {
+              event = WallpaperSyncEvent(
+                schemaVersion: event.schemaVersion,
+                eventId: event.eventId,
+                originDeviceId: event.originDeviceId,
+                sentAtUtc: event.sentAtUtc.add(skew),
+                expiresAtUtc: event.expiresAtUtc?.add(skew),
+                intent: event.intent,
+                targetMode: event.targetMode,
+                targetDeviceIds: event.targetDeviceIds,
+                targetGroupIds: event.targetGroupIds,
+                items: event.items,
+              );
+            }
+          }
+        }
         final receipt = await onEventReceived(event, peer);
         await _json(request, 200, receipt.toJson());
+        return;
+      }
+      if (path == '/v2/lan/feed/manifest' && method == 'POST') {
+        final body = await _body(request);
+        token.throwIfCancelled();
+        final pluginIds = parseSyncStringList(body['sourcePluginIds']);
+        final excludeHashes = parseSyncStringList(body['excludeHashes'])
+            .map((e) => e.toLowerCase())
+            .toList(growable: false);
+        final rawLimit = optionalSyncInt(body['limit']) ?? 24;
+        final limit = rawLimit.clamp(1, 50);
+        final items = onFeedManifestRequested == null
+            ? const <Map<String, Object?>>[]
+            : await onFeedManifestRequested!(
+                sourcePluginIds: pluginIds,
+                excludeHashes: excludeHashes,
+                limit: limit,
+              );
+        await _json(request, 200, {'items': items});
         return;
       }
       if (path == '/v2/lan/acks' && method == 'POST') {
@@ -302,6 +463,90 @@ class LanTransport {
         }
         await onAckReceived?.call(receipt);
         await _json(request, 200, {});
+        return;
+      }
+      if (path.startsWith('/v2/lan/blobs/') && method == 'PUT') {
+        final hash = path.substring('/v2/lan/blobs/'.length).toLowerCase();
+        if (!isValidSha256Hex(hash)) {
+          throw const FormatException('Invalid hash');
+        }
+        final baseDir = tempDirectory ?? Directory.systemTemp.path;
+        await Directory(baseDir).create(recursive: true);
+        final partFile = File(
+          '$baseDir${Platform.pathSeparator}lan-push-$hash-${_clock().microsecondsSinceEpoch}.part',
+        );
+        final sink = partFile.openWrite();
+        var closed = false;
+        var totalBytes = 0;
+        var committed = false;
+        try {
+          if (request.contentLength > maxSyncedWallpaperBytes) {
+            throw const LanTransportException(
+              'blob_too_large',
+              statusCode: 413,
+            );
+          }
+          await for (final chunk in request) {
+            token.throwIfCancelled();
+            totalBytes += chunk.length;
+            if (totalBytes > maxSyncedWallpaperBytes) {
+              throw const LanTransportException(
+                'blob_too_large',
+                statusCode: 413,
+              );
+            }
+            sink.add(chunk);
+          }
+          await sink.flush();
+          await sink.close();
+          closed = true;
+          if (totalBytes <= 0 ||
+              detectImageMimeType(await readHeaderBytes(partFile)) == null) {
+            throw const FormatException('Invalid image payload');
+          }
+          if (await computeFileSha256(partFile) != hash) {
+            throw const FormatException('Blob SHA-256 mismatch');
+          }
+          final previous = _pushedBlobs.remove(hash);
+          if (previous != null) {
+            try {
+              final prevFile = File(previous);
+              if (await prevFile.exists()) await prevFile.delete();
+            } on Object {
+              // Ignore stale cleanup errors.
+            }
+          }
+          while (_pushedBlobs.length >= 16) {
+            final oldestKey = _pushedBlobs.keys.first;
+            final oldestPath = _pushedBlobs.remove(oldestKey);
+            if (oldestPath != null) {
+              try {
+                final f = File(oldestPath);
+                if (await f.exists()) await f.delete();
+              } on Object {
+                // Ignore eviction cleanup errors.
+              }
+            }
+          }
+          _pushedBlobs[hash] = partFile.path;
+          committed = true;
+          await _json(request, 200, {'stored': true});
+        } finally {
+          if (!closed) {
+            try {
+              await sink.close();
+            } on Object {
+              // Ignore close error on abort.
+            }
+          }
+          if (!committed && await partFile.exists()) {
+            try {
+              await partFile.delete();
+            } on Object {
+              // Ignore temp delete error.
+            }
+          }
+        }
         return;
       }
       if (path.startsWith('/v2/lan/blobs/') && method == 'GET') {

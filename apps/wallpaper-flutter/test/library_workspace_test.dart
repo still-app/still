@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:still_desktop/features/library_workspace/controller.dart';
 import 'package:still_desktop/models/wallpaper_asset.dart';
 import 'package:still_desktop/services/automation_controller.dart';
+import 'package:still_desktop/services/content_policy_controller.dart';
 import 'package:still_desktop/services/core_bridge.dart';
 import 'package:still_desktop/services/library_metadata_service.dart';
 
@@ -582,6 +584,303 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 220));
     expect(fixture.store.scans, 3);
   });
+
+  test('LibraryQuery matches tags, location, colorFilter, portraitOnly, and 4K resolution', () {
+    const assetA = WallpaperAsset(
+      id: 'a',
+      title: 'Mountain Dawn',
+      assetPath: '/tmp/a.jpg',
+      sourceUri: 'https://example.com/a',
+      source: WallpaperSource.unsplash,
+      sourceDetail: 'Unsplash',
+      width: 3840,
+      height: 2160,
+      fileSize: '4.2 MB',
+      author: 'Alice',
+      license: 'Unsplash',
+      palette: [Color(0xFF2B6CB0)],
+      tags: ['alpine', 'sunrise'],
+      location: 'Dolomites, Italy',
+    );
+    const assetB = WallpaperAsset(
+      id: 'b',
+      title: 'Desert Night',
+      assetPath: '/tmp/b.jpg',
+      sourceUri: 'https://example.com/b',
+      source: WallpaperSource.local,
+      sourceDetail: 'Local',
+      width: 1080,
+      height: 1920,
+      fileSize: '1.1 MB',
+      author: 'Bob',
+      license: 'CC0',
+      palette: [Color(0xFFD64545)],
+      tags: ['stars', 'sand'],
+      location: 'Atacama, Chile',
+    );
+
+    expect(const LibraryQuery(search: 'alpine').matches(assetA), isTrue);
+    expect(const LibraryQuery(search: 'alpine').matches(assetB), isFalse);
+    expect(const LibraryQuery(search: 'dolomites').matches(assetA), isTrue);
+    expect(
+      const LibraryQuery(colorFilter: WallpaperColorFilter.blue)
+          .matches(assetA),
+      isTrue,
+    );
+    expect(
+      const LibraryQuery(colorFilter: WallpaperColorFilter.blue)
+          .matches(assetB),
+      isFalse,
+    );
+    expect(
+      const LibraryQuery(colorFilter: WallpaperColorFilter.red).matches(assetB),
+      isTrue,
+    );
+    expect(const LibraryQuery(portraitOnly: true).matches(assetB), isTrue);
+    expect(const LibraryQuery(portraitOnly: true).matches(assetA), isFalse);
+    expect(
+      const LibraryQuery(resolutionFilter: WallpaperResolutionFilter.uhd4k)
+          .matches(assetA),
+      isTrue,
+    );
+    expect(
+      const LibraryQuery(resolutionFilter: WallpaperResolutionFilter.uhd4k)
+          .matches(assetB),
+      isFalse,
+    );
+  });
+
+  test('LibraryWorkspaceController.searchOnline dispatches preview and import with query', () async {
+    final recorded = <Map<String, Object?>>[];
+    final bridge = _OnlineSearchBridge(recorded);
+    final fixture = await WorkspaceFixture.create(backend: bridge);
+    await fixture.sources.load();
+    fixture.sources.setSearchablePlugins(const [
+      'org.wallpaper.source.wallhaven',
+    ]);
+    expect(fixture.controller.canSearchOnline, isTrue);
+
+    final result = await fixture.controller.searchOnline('cyberpunk');
+    expect(result.imported, 1);
+    expect(recorded.map((c) => c['command']), [
+      'list_instances',
+      'preview',
+      'import',
+    ]);
+    expect(recorded[1]['query'], 'cyberpunk');
+    expect(recorded[2]['query'], 'cyberpunk');
+    expect(recorded[2]['preview_token'], 'search-tok');
+  });
+
+  test('LibraryWorkspaceController.ensureMore does not toggle feed loading or fetch online when home already has a cached page', () async {
+    final recorded = <Map<String, Object?>>[];
+    final tempDir = await Directory.systemTemp.createTemp('still-cached-page-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final sampleBytes = File('test/fixtures/images/iceland-coast.png')
+        .readAsBytesSync();
+    final snapshotAssets = [
+      for (var i = 0; i < 28; i++)
+        () {
+          final file = File('${tempDir.path}/cached-$i.png')
+            ..writeAsBytesSync(sampleBytes);
+          return {
+            'id': '00000000-0000-4000-8000-${i.toString().padLeft(12, '0')}',
+            'local_path': file.absolute.path,
+            'source_plugin_id': 'org.wallpaper.source.wallhaven',
+            'title': 'Cached $i',
+            'width': 1920,
+            'height': 1080,
+          };
+        }(),
+    ];
+    final bridge = _OnlineSearchBridge(
+      recorded,
+      snapshotAssets: snapshotAssets,
+    );
+    final fixture = await WorkspaceFixture.create(backend: bridge);
+    fixture.controller.setSourceCatalog(const [
+      WallpaperSource('org.wallpaper.source.wallhaven', 'Wallhaven'),
+    ]);
+    await fixture.sources.load();
+    await fixture.controller.ensureMore(nearEnd: false);
+    expect(fixture.controller.view.visible.length, 24);
+    expect(fixture.controller.view.feed.hasBuffered, isTrue);
+    recorded.clear();
+
+    var masonryRebuilds = 0;
+    var feedUpdates = 0;
+    fixture.controller.masonryListenable.addListener(() => masonryRebuilds++);
+    fixture.controller.feedStateListenable.addListener(() => feedUpdates++);
+
+    await fixture.controller.ensureMore(nearEnd: false);
+
+    expect(masonryRebuilds, 0);
+    expect(feedUpdates, 0);
+    expect(fixture.controller.view.feed.loading, isFalse);
+    expect(
+      recorded.where(
+        (call) => call['command'] == 'preview' || call['command'] == 'import',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('clearSelectionIfHidden preserves a catalog selection outside the first Home page', () async {
+    final recorded = <Map<String, Object?>>[];
+    final tempDir = await Directory.systemTemp.createTemp('still-hidden-sel-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final sampleBytes = File('test/fixtures/images/iceland-coast.png')
+        .readAsBytesSync();
+    final snapshotAssets = [
+      for (var i = 0; i < 30; i++)
+        () {
+          final file = File('${tempDir.path}/item-$i.png')
+            ..writeAsBytesSync(sampleBytes);
+          return {
+            'id': '00000000-0000-4000-8000-${i.toString().padLeft(12, '0')}',
+            'local_path': file.absolute.path,
+            'title': 'Asset $i',
+            'source_plugin_id': 'org.wallpaper.source.wallhaven',
+            'source_page_url': 'https://example.com/$i',
+            'width': 1920,
+            'height': 1080,
+          };
+        }(),
+    ];
+    final targetId = snapshotAssets.last['id']! as String;
+    final bridge = _OnlineSearchBridge(
+      recorded,
+      snapshotAssets: snapshotAssets,
+    );
+    final fixture = await WorkspaceFixture.create(
+      backend: bridge,
+      restored: LibrarySavedState(selectedAssetId: targetId),
+    );
+    fixture.controller.setSourceCatalog(const [
+      WallpaperSource('org.wallpaper.source.wallhaven', 'Wallhaven'),
+    ]);
+    await fixture.sources.load();
+    await fixture.controller.ensureMore(nearEnd: false);
+    expect(
+      fixture.controller.view.visible.any((asset) => asset.id == targetId),
+      isFalse,
+    );
+    expect(fixture.controller.view.selected?.id, targetId);
+    fixture.controller.clearSelectionIfHidden();
+    expect(fixture.controller.view.selected?.id, targetId);
+  });
+
+  test('setTileSize updates view.tileSize, forwards changes, and notifies bootstrap', () async {
+    final root = await Directory.systemTemp.createTemp('still-tile-size-');
+    addTearDown(() => root.delete(recursive: true));
+    final core = WorkspaceCore();
+    final store = WorkspaceStore();
+    final events = <LibraryChange>[];
+    var tileSize = 'comfortable';
+    var bootstrapping = true;
+    final controller = LibraryWorkspaceController(
+      core: core,
+      localStore: store,
+      libraryItemsPath: root.path,
+      metadata: LibraryMetadataService(core),
+      contentPolicy: ContentPolicyController(core),
+      tileSize: () => tileSize,
+      onTileSizeChanged: (next) => tileSize = next,
+      isBootstrapping: () => bootstrapping,
+      onChanged: events.add,
+    );
+    addTearDown(() async {
+      controller.dispose();
+      await store.changes.close();
+    });
+
+    expect(controller.view.tileSize, 'comfortable');
+    expect(controller.bootstrapping, isTrue);
+
+    var masonryNotifications = 0;
+    controller.masonryListenable.addListener(() => masonryNotifications++);
+
+    controller.setTileSize('compact');
+    expect(tileSize, 'compact');
+    expect(controller.view.tileSize, 'compact');
+    expect(events.last.domains, contains(LibraryChangeDomain.diagnostics));
+    expect(masonryNotifications, 1);
+
+    controller.setTileSize('large');
+    expect(tileSize, 'large');
+    expect(controller.view.tileSize, 'large');
+    expect(masonryNotifications, 2);
+
+    bootstrapping = false;
+    controller.notifyBootstrapChanged();
+    expect(controller.bootstrapping, isFalse);
+    expect(masonryNotifications, 3);
+  });
+}
+
+class _OnlineSearchBridge extends WorkspaceCore {
+  _OnlineSearchBridge(this.recorded, {this.snapshotAssets = const []});
+  final List<Map<String, Object?>> recorded;
+  final List<Map<String, Object?>> snapshotAssets;
+
+  @override
+  Future<Object?> request(
+    String operation, [
+    Map<String, Object?> arguments = const {},
+  ]) async {
+    if (operation == 'snapshot' && snapshotAssets.isNotEmpty) {
+      return {'assets': snapshotAssets, 'sourceMemberships': const <Object?>[]};
+    }
+    if (operation == 'sources') {
+      recorded.add(Map<String, Object?>.from(arguments));
+      final cmd = arguments['command'];
+      if (cmd == 'list_instances') {
+        return [
+          {
+            'instance': {
+              'id': 'inst-wh',
+              'plugin_id': 'org.wallpaper.source.wallhaven',
+              'name': 'Wallhaven',
+              'enabled': true,
+              'use_proxy': false,
+              'config': <String, Object?>{},
+            },
+            'contents': [
+              {
+                'id': 'c1',
+                'name': 'Feed',
+                'enabled': true,
+                'config': <String, Object?>{},
+              },
+            ],
+            'configuredSecrets': <String>[],
+            'folders': <Object?>[],
+            'pluginEnabled': true,
+          },
+        ];
+      }
+      if (cmd == 'preview') {
+        return {
+          'items': [
+            {'id': 'wh-1'},
+          ],
+          'next_cursor': null,
+          'preview_token': 'search-tok',
+        };
+      }
+      if (cmd == 'import') {
+        return {
+          'imported': 1,
+          'reused': 0,
+          'failed': <String>[],
+          'assetIds': ['a1'],
+          'nextCursor': null,
+          'retryAfterMs': 0,
+        };
+      }
+    }
+    return super.request(operation, arguments);
+  }
 }
 
 class _HiddenRestoreGatedCore extends WorkspaceCore {

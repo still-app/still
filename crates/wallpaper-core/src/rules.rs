@@ -36,6 +36,16 @@ pub fn choose_candidate<'a>(
     recent_asset_ids: &[Uuid],
     seed: u64,
 ) -> Option<&'a Asset> {
+    choose_candidate_with_favorites(rule, assets, recent_asset_ids, &HashSet::new(), seed)
+}
+
+pub fn choose_candidate_with_favorites<'a>(
+    rule: &RotationRule,
+    assets: &'a [Asset],
+    recent_asset_ids: &[Uuid],
+    favorites: &HashSet<Uuid>,
+    seed: u64,
+) -> Option<&'a Asset> {
     let recent: HashSet<_> = recent_asset_ids
         .iter()
         .take(rule.avoid_recent_count)
@@ -67,9 +77,38 @@ pub fn choose_candidate<'a>(
                 .copied()
         }
         SelectionMode::Random => {
+            if candidates.is_empty() {
+                return None;
+            }
             let mut rng = StdRng::seed_from_u64(seed);
+            let fav_weight = u64::from(rule.favorite_weight.clamp(1, 10));
+            if fav_weight > 1 && candidates.iter().any(|asset| favorites.contains(&asset.id)) {
+                let total_weight: u64 = candidates
+                    .iter()
+                    .map(|asset| {
+                        if favorites.contains(&asset.id) {
+                            fav_weight
+                        } else {
+                            1
+                        }
+                    })
+                    .sum();
+                let mut pick = rng.gen_range(0..total_weight);
+                for candidate in candidates {
+                    let weight = if favorites.contains(&candidate.id) {
+                        fav_weight
+                    } else {
+                        1
+                    };
+                    if pick < weight {
+                        return Some(candidate);
+                    }
+                    pick -= weight;
+                }
+                return None;
+            }
             candidates.shuffle(&mut rng);
-            let index = rng.gen_range(0..candidates.len().max(1));
+            let index = rng.gen_range(0..candidates.len());
             candidates.get(index).copied()
         }
     }
@@ -93,6 +132,7 @@ mod tests {
             sources: vec![CandidateSource::LocalLibrary],
             selection_mode: SelectionMode::Random,
             avoid_recent_count: 10,
+            favorite_weight: 1,
             placement: Placement::Fill,
             updated_at: Utc::now(),
             deleted_at: None,
@@ -215,5 +255,45 @@ mod tests {
             assert_eq!(chosen, Uuid::from_u128(expected));
             recent.insert(0, chosen);
         }
+    }
+
+    #[test]
+    fn favorite_weight_biases_random_selection_toward_favorites() {
+        let mut weighted = rule(0, "display-a");
+        weighted.avoid_recent_count = 0;
+        weighted.favorite_weight = 5;
+
+        let fav = asset(1);
+        let non_fav = asset(2);
+        let assets = [fav.clone(), non_fav];
+        let favorites = HashSet::from([fav.id]);
+
+        let mut fav_hits = 0usize;
+        for seed in 0..300u64 {
+            let picked =
+                choose_candidate_with_favorites(&weighted, &assets, &[], &favorites, seed).unwrap();
+            if picked.id == fav.id {
+                fav_hits += 1;
+            }
+        }
+        // Expected ratio is 5/6 (~250/300); weighted sampling must strongly exceed 50%.
+        assert!(
+            fav_hits > 210,
+            "expected > 210 favorite hits, got {fav_hits}"
+        );
+
+        // Legacy default weight (1) omits favorite_weight in serde and defaults back on parse.
+        let mut default_rule = weighted.clone();
+        default_rule.favorite_weight = 1;
+        let json_default = serde_json::to_value(&default_rule).unwrap();
+        assert!(json_default.get("favorite_weight").is_none());
+        let parsed: RotationRule = serde_json::from_value(json_default).unwrap();
+        assert_eq!(parsed.favorite_weight, 1);
+
+        let mut invalid = default_rule;
+        invalid.favorite_weight = 0;
+        assert!(crate::automation::validate_rotation_rule(&invalid).is_err());
+        invalid.favorite_weight = 11;
+        assert!(crate::automation::validate_rotation_rule(&invalid).is_err());
     }
 }

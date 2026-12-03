@@ -130,10 +130,14 @@ class BundledPlatformDrivers {
       }
     }
     final pending = File('${receipt.path}.tmp');
-    await pending.writeAsString(jsonEncode(next), flush: true);
-    // Receipts only permit updating an already authorized, unchanged package.
-    // Losing one on interruption preserves the package for manual review.
-    if (await receipt.exists()) await receipt.delete();
-    await pending.rename(receipt.path);
+    final encodedPrevious = jsonEncode(previous);
+    final encodedNext = jsonEncode(next);
+    if (encodedNext != encodedPrevious || !await receipt.exists()) {
+      await pending.writeAsString(encodedNext, flush: true);
+      // Receipts only permit updating an already authorized, unchanged package.
+      // Losing one on interruption preserves the package for manual review.
+      if (await receipt.exists()) await receipt.delete();
+      await pending.rename(receipt.path);
+    }
   }
 }

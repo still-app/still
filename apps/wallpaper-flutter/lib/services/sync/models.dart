@@ -225,16 +225,24 @@ class SyncDevice {
     required this.clientVersion,
     required this.lastSeenAt,
     required this.revoked,
+    this.p2pMetadata,
   });
 
-  factory SyncDevice.fromJson(Map<String, Object?> json) => SyncDevice(
-    id: requiredSyncString(json, 'deviceId'),
-    name: requiredSyncString(json, 'name'),
-    platform: requiredSyncString(json, 'platform'),
-    clientVersion: requiredSyncString(json, 'clientVersion'),
-    lastSeenAt: DateTime.parse(requiredSyncString(json, 'lastSeenAt')).toUtc(),
-    revoked: json['revokedAt'] != null,
-  );
+  factory SyncDevice.fromJson(Map<String, Object?> json) {
+    final rawMeta = json['p2pMetadata'];
+    return SyncDevice(
+      id: requiredSyncString(json, 'deviceId'),
+      name: requiredSyncString(json, 'name'),
+      platform: requiredSyncString(json, 'platform'),
+      clientVersion: requiredSyncString(json, 'clientVersion'),
+      lastSeenAt: DateTime.parse(requiredSyncString(json, 'lastSeenAt'))
+          .toUtc(),
+      revoked: json['revokedAt'] != null,
+      p2pMetadata: rawMeta is Map
+          ? Map<String, Object?>.unmodifiable(rawMeta.cast<String, Object?>())
+          : null,
+    );
+  }
 
   final String id;
   final String name;
@@ -242,6 +250,7 @@ class SyncDevice {
   final String clientVersion;
   final DateTime lastSeenAt;
   final bool revoked;
+  final Map<String, Object?>? p2pMetadata;
 }
 
 class SyncAccountExportInfo {

@@ -34,6 +34,9 @@ final class ApplicationSnapshots implements ApplicationSnapshotReader {
     libraryLandscapeOnly: library.savedState.landscapeOnly,
     libraryFitScreenResolution: library.savedState.fitScreenResolution,
     libraryToneFilter: library.savedState.toneFilter.name,
+    libraryFeedSeed: library.savedState.feedSeed,
+    librarySeenIds: library.savedState.seenIds,
+    libraryHomeScrollOffset: library.savedState.homeScrollOffset,
     history: wallpaper.history.saved,
     desktopWallpaperIds: wallpaper.displays.data.indexBindings,
     desktopWallpaperIdsByDisplay: wallpaper.displays.data.stableBindings,
@@ -54,6 +57,7 @@ final class ApplicationSnapshots implements ApplicationSnapshotReader {
       wifiOnly: preferences.wifiOnly,
       cacheLimitGb: preferences.cacheLimitGb,
       downloadQuality: preferences.downloadQuality,
+      galleryTileSize: preferences.galleryTileSize,
       locale: preferences.localePreference,
       autoCheckUpdates: preferences.autoCheckUpdates,
       rotationIntervalSeconds: automation.view.interval.inSeconds,
@@ -90,6 +94,9 @@ final class ApplicationSnapshots implements ApplicationSnapshotReader {
           'light' => WallpaperToneFilter.light,
           _ => WallpaperToneFilter.any,
         },
+        feedSeed: saved.libraryFeedSeed,
+        seenIds: saved.librarySeenIds,
+        homeScrollOffset: saved.libraryHomeScrollOffset,
       );
 
   /// Preserve the saved display/history fields while migrating local image IDs.

@@ -115,6 +115,21 @@ final class WallpaperSessionPreview extends ChangeNotifier
     final language =
         locale.value?.toLanguageTag() ??
         resolveAppLanguageTag(Platform.localeName);
+    final canSelect =
+        _accepting &&
+        !_disposed &&
+        !const {
+          WallpaperExecutionKind.manualDesktop,
+          WallpaperExecutionKind.undoDesktop,
+        }.contains(automation.execution.running);
+    final aspect =
+        display != null &&
+            display.width != null &&
+            display.height != null &&
+            display.width! > 0 &&
+            display.height! > 0
+        ? display.width! / display.height!
+        : null;
     return ImagePreviewView(
       options: processing.options,
       choice: _choice,
@@ -122,14 +137,10 @@ final class WallpaperSessionPreview extends ChangeNotifier
       target: display == null
           ? null
           : WallpaperTarget(id: display.id, name: display.name),
+      displayAspectRatio: aspect,
       configurationRevision: _revision,
-      canSelect:
-          _accepting &&
-          !_disposed &&
-          !const {
-            WallpaperExecutionKind.manualDesktop,
-            WallpaperExecutionKind.undoDesktop,
-          }.contains(automation.execution.running),
+      canSelect: canSelect,
+      canSaveDefault: display != null && canSelect,
       busy: _renders.isNotEmpty,
       taskLabel: _choice?.label(language),
       progress: fraction is num ? fraction.toDouble().clamp(0.0, 1.0) : null,
@@ -151,6 +162,15 @@ final class WallpaperSessionPreview extends ChangeNotifier
   @override
   void resetChoice() {
     if (_disposed) return;
+    _temporaryChoice = null;
+    refresh();
+  }
+
+  @override
+  Future<void> saveAsDefault(ImageProcessingChoice choice) async {
+    final display = displays.view.previewDisplay;
+    if (display == null || !view.canSaveDefault) return;
+    await processing.select(choice, display.id);
     _temporaryChoice = null;
     refresh();
   }

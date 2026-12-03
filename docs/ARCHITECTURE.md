@@ -14,7 +14,8 @@ The desktop client uses the standalone `material_ui` package with registered loc
 
 | Rust Crate | Responsibility |
 | --- | --- |
-| `wallpaper-core` | Domain models, directory scanning, candidate selection, scheduling rules, and portable paths |
+| `wallpaper-model` | Serializable domain schemas shared across crates without storage or OS dependencies |
+| `wallpaper-core` | Directory scanning, candidate selection, scheduling rules, and portable paths |
 | `wallpaper-storage` | SQLite schema migrations and domain-scoped persistence queries |
 | `wallpaper-platform` | Platform driver protocol client, trust fingerprints, and native desktop snapshots |
 | `wallpaper-plugin-sdk` | Typed source, image-processor, widget, and declarative UI contracts + Wasm ABI |

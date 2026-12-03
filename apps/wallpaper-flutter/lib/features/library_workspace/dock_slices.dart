@@ -88,6 +88,9 @@ final class LibraryDockSlices {
         a.width == b.width &&
         a.height == b.height &&
         a.fileSize == b.fileSize &&
+        a.location == b.location &&
+        a.isPreview == b.isPreview &&
+        listEquals(a.tags, b.tags) &&
         listEquals(a.palette, b.palette);
   }
 

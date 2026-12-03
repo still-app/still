@@ -85,6 +85,9 @@ class WallpaperDisplaysPage extends StatelessWidget {
                             fit: displays.fitForIndex(
                               displays.indexForId(descriptor.id),
                             ),
+                            processingChoiceId: processing
+                                .choiceFor(descriptor.id)
+                                ?.id,
                             availableFits: view.availableFits,
                             processingControl: processing.options.isEmpty
                                 ? null
@@ -138,6 +141,7 @@ class _DisplayCard extends StatelessWidget {
     required this.availableFits,
     required this.onFitChanged,
     required this.onChoose,
+    this.processingChoiceId,
     this.processingControl,
   });
   final DisplayDescriptor descriptor;
@@ -147,7 +151,25 @@ class _DisplayCard extends StatelessWidget {
   final List<WallpaperFit> availableFits;
   final ValueChanged<WallpaperFit> onFitChanged;
   final VoidCallback onChoose;
+  final String? processingChoiceId;
   final Widget? processingControl;
+
+  BoxFit get _previewBoxFit {
+    if (processingChoiceId != null) {
+      return switch (processingChoiceId) {
+        'fit' || 'blur' => BoxFit.contain,
+        'stretch' => BoxFit.fill,
+        'original' => BoxFit.none,
+        _ => BoxFit.cover,
+      };
+    }
+    return switch (fit) {
+      WallpaperFit.contain => BoxFit.contain,
+      WallpaperFit.center => BoxFit.none,
+      WallpaperFit.cover => BoxFit.cover,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -176,10 +198,15 @@ class _DisplayCard extends StatelessWidget {
                       child: StillWordmark(width: 100, height: 58),
                     ),
                   )
-                : WallpaperImage(
-                    path: asset!.assetPath,
-                    revision: asset!.id,
-                    fit: BoxFit.cover,
+                : ColoredBox(
+                    color: const Color(0xFF101418),
+                    child: WallpaperImage(
+                      path: asset!.thumbnailPath ?? asset!.assetPath,
+                      fallbackPath: asset!.assetPath,
+                      cacheWidth: 640,
+                      revision: asset!.id,
+                      fit: _previewBoxFit,
+                    ),
                   ),
           ),
           Padding(

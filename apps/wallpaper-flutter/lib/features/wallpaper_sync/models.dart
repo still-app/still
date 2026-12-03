@@ -167,6 +167,44 @@ class SyncWallpaperMetadata {
     'client_secret',
   };
 
+  static const _directImageExtensions = <String>[
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.webp',
+    '.avif',
+    '.gif',
+    '.bmp',
+  ];
+
+  static const _directImageCdnHosts = <String>{
+    'images.unsplash.com',
+    'cdna.artstation.com',
+    'cdnb.artstation.com',
+    'www.gstatic.com',
+    'i.redd.it',
+    'w.wallhaven.cc',
+    'th.wallhaven.cc',
+    'images.pexels.com',
+    'live.staticflickr.com',
+  };
+
+  /// Returns `true` only when [raw] points to a downloadable image asset rather
+  /// than an HTML gallery/artwork page.
+  static bool isDirectDownloadUri(String? raw) {
+    final sanitized = sanitizeHttpUri(raw);
+    if (sanitized == null) return false;
+    final parsed = Uri.parse(sanitized);
+    final host = parsed.host.toLowerCase();
+    final path = parsed.path.toLowerCase();
+    if (path.endsWith('.html') || path.endsWith('.htm')) return false;
+    if (_directImageExtensions.any(path.endsWith)) return true;
+    final qp = parsed.queryParameters;
+    if (qp.containsKey('fm') || qp.containsKey('format')) return true;
+    if (_directImageCdnHosts.contains(host)) return true;
+    return false;
+  }
+
   /// Only http/https URIs with a host and no embedded credentials are allowed.
   static String? sanitizeHttpUri(String? raw) {
     final trimmed = trimOrNull(raw);

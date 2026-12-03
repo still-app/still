@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -218,7 +220,8 @@ class WallpaperSyncController extends ChangeNotifier {
 
   DateTime? get effectiveLastManualApplyUtc {
     final persisted = _state.lastManualApplyAtUtc;
-    final external = _externalLastManualApplyUtc?.call()?.toUtc();
+    final rawExternal = _externalLastManualApplyUtc?.call()?.toUtc();
+    final external = rawExternal?.add(_runtime.serverClockOffset);
     if (persisted == null) return external;
     if (external == null) return persisted;
     return persisted.isAfter(external) ? persisted : external;
@@ -242,6 +245,9 @@ class WallpaperSyncController extends ChangeNotifier {
       _safeNotify();
       if (_pluginEnabled && !_suspended && _state.pendingLiveDesktop != null) {
         _outbox.scheduleFlush(Duration.zero);
+      }
+      if (_pluginEnabled && !_suspended && _state.lanEnabled) {
+        unawaited(probePairedPeers());
       }
     } catch (_) {
       _initFuture = null;
@@ -334,13 +340,120 @@ class WallpaperSyncController extends ChangeNotifier {
     if (_disposed || !_pluginEnabled || _suspended) return;
     if (!_initialized) await initialize();
     if (_disposed || !_pluginEnabled || _suspended) return;
-    if (_state.lanEnabled) _runtime.discovery.announceNow();
+    if (_state.lanEnabled) {
+      await _runtime.refreshLanHosts();
+      _runtime.discovery.announceNow();
+      unawaited(probePairedPeers());
+    }
     if (_state.cloudEnabled && _runtime.cloudTransport?.available == true) {
       _runtime.wakeCloudPollLoop();
       unawaited(pollCloudNow());
     }
     if (_state.pendingLiveDesktop != null) unawaited(flushPendingOutbox());
   }
+
+  bool _probingPeers = false;
+
+  Future<void> probePairedPeers() async {
+    if (_disposed ||
+        !_pluginEnabled ||
+        _suspended ||
+        !_state.lanEnabled ||
+        !_runtime.lanTransport.running ||
+        _probingPeers) {
+      return;
+    }
+    final peers = _directory.lanPeers
+        .where((p) => p.paired && p.candidateHosts.isNotEmpty)
+        .toList(growable: false);
+    if (peers.isEmpty) return;
+    _probingPeers = true;
+    try {
+      await Future.wait(
+        peers.map((peer) async {
+          final reachable = await _runtime.lanTransport.probePeer(peer);
+          if (_disposed || !_pluginEnabled || _suspended || !reachable) return;
+          _directory.mergeDiscoveredPeer(
+            peer.copyWith(online: true, lastSeenUtc: _clock().toUtc()),
+          );
+        }),
+      );
+    } finally {
+      _probingPeers = false;
+    }
+  }
+
+  Map<String, Object?>? buildLocalP2pMetadata() {
+    if (!_runtime.lanTransport.running) return null;
+    final port = _runtime.lanTransport.boundPort;
+    final pem = _runtime.lanTransport.localCertificatePem;
+    final pin = _runtime.lanTransport.localCertificateSha256;
+    if (port == null || port <= 0 || pem == null || pin == null) return null;
+    final hosts = List<String>.of(_runtime.advertisedLanHosts);
+    Map<String, Object?> payload(List<String> hostSlice) => {
+      'protocolVersion': 2,
+      'lanPort': port,
+      'hosts': hostSlice,
+      'certificatePem': pem,
+      'certificateSha256': pin,
+      'receiveEnabled': _state.receiveEnabled,
+    };
+    while (hosts.length > 1 &&
+        utf8.encode(jsonEncode(payload(hosts))).length > 4000) {
+      hosts.removeLast();
+    }
+    final candidate = payload(hosts);
+    if (utf8.encode(jsonEncode(candidate)).length > 4096) return null;
+    return candidate;
+  }
+
+  Future<void> ingestCloudDevices(List<SyncDevice> devices) async {
+    if (_disposed || devices.isEmpty) return;
+    final trustChanged = await _directory.upsertCloudP2pPeers(
+      localDeviceId: deviceId,
+      devices: devices,
+      nowUtc: _clock().toUtc(),
+    );
+    if (_disposed) return;
+    if (trustChanged && _pluginEnabled && !_suspended && _state.lanEnabled) {
+      await _runtime.lanTransport.refreshTrustedPeers();
+      unawaited(probePairedPeers());
+    }
+  }
+
+  List<LanPeer> get onlinePairedLanPeers => List.unmodifiable(
+    _directory.lanPeers.where(
+      (p) => p.paired && p.online && p.deviceId != deviceId,
+    ),
+  );
+
+  Future<List<Map<String, Object?>>> requestPeerFeedManifest({
+    required LanPeer peer,
+    required List<String> sourcePluginIds,
+    required List<String> excludeHashes,
+    int limit = 24,
+    SyncCancelToken? cancelToken,
+  }) => _runtime.lanTransport.requestFeedManifest(
+    peer: peer,
+    sourcePluginIds: sourcePluginIds,
+    excludeHashes: excludeHashes,
+    limit: limit,
+    cancelToken: cancelToken,
+  );
+
+  Future<int> downloadPeerBlob({
+    required LanPeer peer,
+    required String sha256,
+    required IOSink sink,
+    void Function(int receivedBytes, int totalBytes)? onProgress,
+    SyncCancelToken? cancelToken,
+  }) => _runtime.lanTransport.downloadBlob(
+    peer: peer,
+    sha256: sha256,
+    sink: sink,
+    onProgress: onProgress,
+    cancelToken: cancelToken,
+  );
 
   void handleNetworkPolicyChanged() {
     if (_disposed || !_pluginEnabled || _suspended) return;
@@ -684,6 +797,18 @@ class WallpaperSyncController extends ChangeNotifier {
         lanEnabled: _state.lanEnabled,
         cloudEnabled: _state.cloudEnabled,
       );
+      if (active && _state.lanEnabled && _runtime.lanTransport.running) {
+        final bound = _runtime.lanTransport.boundPort;
+        if (bound != null &&
+            bound > 0 &&
+            _defaultLanBindPort == 0 &&
+            _runtime.enableLanDiscovery &&
+            (_state.lanPort == null || _state.lanPort == 0)) {
+          _state = _state.copyWith(lanPort: bound);
+          _runtime.syncConfiguredLanPort(bound);
+          await store.saveState(_state);
+        }
+      }
     } catch (_) {
       _state = _state.copyWith(lanEnabled: false);
       await store.saveState(_state);

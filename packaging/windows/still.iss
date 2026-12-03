@@ -52,6 +52,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 ; Stage from a clean prepared bundle directory (never contains StillData/ user profile).
 Source: "{#StillSourceDir}\still_desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StillSourceDir}\still_daemon.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: ".still-installed"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StillSourceDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StillSourceDir}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs

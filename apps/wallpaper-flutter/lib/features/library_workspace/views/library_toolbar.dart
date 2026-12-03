@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -57,6 +59,7 @@ class _LibrarySearchStripState extends State<LibrarySearchStrip> {
     text: widget.controller.view.queries[widget.view]?.search ?? '',
   );
   final FocusNode _focus = FocusNode();
+  Timer? _debounce;
 
   @override
   void initState() {
@@ -72,7 +75,7 @@ class _LibrarySearchStripState extends State<LibrarySearchStrip> {
   void didUpdateWidget(LibrarySearchStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
     final text = widget.controller.view.queries[widget.view]?.search ?? '';
-    if (_search.text != text) {
+    if (_search.text != text && !_debounceActive) {
       _search.value = TextEditingValue(
         text: text,
         selection: TextSelection.collapsed(offset: text.length),
@@ -85,175 +88,570 @@ class _LibrarySearchStripState extends State<LibrarySearchStrip> {
     }
   }
 
+  bool get _debounceActive => _debounce?.isActive ?? false;
+
   @override
   void dispose() {
+    _debounce?.cancel();
     _focus.dispose();
     _search.dispose();
     super.dispose();
   }
 
-  void _updateQuery(String value) {
-    final current = widget.controller.view;
-    final query = current.queries[widget.view] ?? const LibraryQuery();
-    widget.controller.setQuery(
-      query.copyWith(search: value),
-      view: widget.view,
-    );
+  void _updateQuery(String value, {bool immediate = false}) {
+    _debounce?.cancel();
+    void apply() {
+      if (!mounted) return;
+      final current = widget.controller.view;
+      final query = current.queries[widget.view] ?? const LibraryQuery();
+      if (query.search == value) return;
+      widget.controller.setQuery(
+        query.copyWith(search: value),
+        view: widget.view,
+      );
+    }
+
+    if (immediate || value.trim().isEmpty) {
+      apply();
+    } else {
+      _debounce = Timer(const Duration(milliseconds: 150), apply);
+    }
   }
 
   void _clearOrDismiss() {
+    _debounce?.cancel();
+    final query =
+        widget.controller.view.queries[widget.view] ?? const LibraryQuery();
     if (_search.text.isNotEmpty) {
       _search.clear();
-      _updateQuery('');
+      _updateQuery('', immediate: true);
+    } else if (query.hasAestheticFilters) {
+      _clearFilters();
     } else if (widget.dismissible) {
       widget.controller.setSearchOpen(false);
     }
   }
 
+  void _clearFilters() {
+    final current = widget.controller.view;
+    final query = current.queries[widget.view] ?? const LibraryQuery();
+    widget.controller.setQuery(
+      query.copyWith(
+        landscapeOnly: false,
+        portraitOnly: false,
+        fitScreenResolution: false,
+        toneFilter: WallpaperToneFilter.any,
+        colorFilter: WallpaperColorFilter.any,
+        resolutionFilter: WallpaperResolutionFilter.any,
+      ),
+      view: widget.view,
+    );
+  }
+
+  void _triggerOnlineSearch() {
+    final value = _search.text.trim();
+    if (value.isEmpty) return;
+    _updateQuery(value, immediate: true);
+    unawaited(widget.controller.searchOnline(value));
+  }
+
   @override
   Widget build(BuildContext context) {
     final isSaved = widget.view == LibraryView.saved;
+    final isHome = widget.view == LibraryView.home;
     final hairline = StillMetrics.hairline(context);
+    final query =
+        widget.controller.view.queries[widget.view] ?? const LibraryQuery();
     final hasQuery = _search.text.trim().isNotEmpty;
-    final visibleCount = widget.controller.view.visible.length;
+    final matchCount = widget.controller.view.totalMatchCount;
+    final canOnline = isHome && widget.controller.canSearchOnline;
+    final popularTags = widget.controller.popularTags;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Focus(
-              onKeyEvent: (_, event) {
-                if (event is KeyDownEvent &&
-                    event.logicalKey == LogicalKeyboardKey.escape) {
-                  _clearOrDismiss();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: ListenableBuilder(
-                listenable: _focus,
-                builder: (context, child) => StillGlassSurface(
+          Row(
+            children: [
+              Expanded(
+                child: Focus(
+                  onKeyEvent: (_, event) {
+                    if (event is KeyDownEvent &&
+                        event.logicalKey == LogicalKeyboardKey.escape) {
+                      _clearOrDismiss();
+                      return KeyEventResult.handled;
+                    }
+                    return KeyEventResult.ignored;
+                  },
+                  child: ListenableBuilder(
+                    listenable: _focus,
+                    builder: (context, child) => StillGlassSurface(
+                      blurSigma: 28,
+                      surfaceColor: const Color(0xFF1A1E24),
+                      surfaceOpacity: 0.72,
+                      border: Border.all(
+                        color: Colors.white.withValues(
+                          alpha: _focus.hasFocus ? 0.52 : 0.18,
+                        ),
+                        width: hairline,
+                      ),
+                      child: child!,
+                    ),
+                    child: TextField(
+                      key: ValueKey(
+                        isSaved
+                            ? 'local-library-search'
+                            : 'library-search-${widget.view.name}',
+                      ),
+                      controller: _search,
+                      focusNode: _focus,
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
+                      cursorColor: Colors.white,
+                      textInputAction: canOnline
+                          ? TextInputAction.search
+                          : TextInputAction.done,
+                      onSubmitted: (_) {
+                        _updateQuery(_search.text, immediate: true);
+                        if (canOnline && _search.text.trim().isNotEmpty) {
+                          _triggerOnlineSearch();
+                        }
+                      },
+                      decoration: InputDecoration(
+                        isDense: true,
+                        constraints: const BoxConstraints(
+                          minHeight: StillMetrics.controlHeight,
+                        ),
+                        hintText: context.l10n.localLibrarySearch,
+                        hintStyle: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.68),
+                        ),
+                        prefixIcon: Icon(
+                          Icons.search,
+                          size: 18,
+                          color: Colors.white.withValues(alpha: 0.78),
+                        ),
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        suffixIconConstraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (hasQuery || query.hasAestheticFilters)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                child: Text(
+                                  '$matchCount',
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.78),
+                                    fontSize: 12,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            if (canOnline && hasQuery)
+                              ValueListenableBuilder<bool>(
+                                valueListenable:
+                                    widget.controller.onlineSearchingListenable,
+                                builder: (context, searching, _) => searching
+                                    ? Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                        ),
+                                        child: SizedBox.square(
+                                          dimension: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white.withValues(
+                                              alpha: 0.85,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                    : TextButton.icon(
+                                        key: const ValueKey(
+                                          'library-search-online',
+                                        ),
+                                        onPressed: _triggerOnlineSearch,
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: Colors.white,
+                                          minimumSize: const Size(0, 32),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                          ),
+                                          backgroundColor: Colors.white
+                                              .withValues(alpha: 0.12),
+                                          textStyle: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.travel_explore,
+                                          size: 15,
+                                        ),
+                                        label: Text(context.l10n.searchOnline),
+                                      ),
+                              ),
+                            if (hasQuery ||
+                                query.hasAestheticFilters ||
+                                widget.dismissible)
+                              IconButton(
+                                key: const ValueKey('library-search-clear'),
+                                tooltip: context.l10n.cancel,
+                                onPressed: _clearOrDismiss,
+                                icon: Icon(
+                                  Icons.close,
+                                  size: 16,
+                                  color: Colors.white.withValues(alpha: 0.78),
+                                ),
+                              ),
+                          ],
+                        ),
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                      ),
+                      onChanged: _updateQuery,
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.showImport) ...[
+                const SizedBox(width: 10),
+                StillGlassSurface(
                   blurSigma: 28,
                   surfaceColor: const Color(0xFF1A1E24),
                   surfaceOpacity: 0.72,
                   border: Border.all(
-                    color: Colors.white.withValues(
-                      alpha: _focus.hasFocus ? 0.52 : 0.18,
-                    ),
+                    color: Colors.white.withValues(alpha: 0.16),
                     width: hairline,
                   ),
-                  child: child!,
-                ),
-                child: TextField(
-                  key: ValueKey(
-                    isSaved
-                        ? 'local-library-search'
-                        : 'library-search-${widget.view.name}',
-                  ),
-                  controller: _search,
-                  focusNode: _focus,
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                  cursorColor: Colors.white,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    constraints: const BoxConstraints(
-                      minHeight: StillMetrics.controlHeight,
+                  child: IconButton(
+                    key: const ValueKey('local-library-import'),
+                    tooltip: context.l10n.importLocalImages,
+                    style: IconButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(
+                        StillMetrics.controlHeight,
+                        StillMetrics.controlHeight,
+                      ),
+                      shape: const RoundedRectangleBorder(),
                     ),
-                    hintText: context.l10n.localLibrarySearch,
-                    hintStyle: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.68),
-                    ),
-                    prefixIcon: Icon(
-                      Icons.search,
-                      size: 18,
-                      color: Colors.white.withValues(alpha: 0.78),
-                    ),
-                    prefixIconConstraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
-                    ),
-                    suffixIconConstraints: const BoxConstraints(
-                      minWidth: 40,
-                      minHeight: 40,
-                    ),
-                    suffixIcon: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (hasQuery)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: Text(
-                              '$visibleCount',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.78),
-                                fontSize: 12,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                            ),
-                          ),
-                        if (hasQuery || widget.dismissible)
-                          IconButton(
-                            key: const ValueKey('library-search-clear'),
-                            tooltip: context.l10n.cancel,
-                            onPressed: _clearOrDismiss,
-                            icon: Icon(
-                              Icons.close,
-                              size: 16,
-                              color: Colors.white.withValues(alpha: 0.78),
-                            ),
-                          ),
-                      ],
-                    ),
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                    onPressed:
+                        widget.controller.view.busy ||
+                            widget.controller.view.importing
+                        ? null
+                        : () => _importImages(context, widget.controller),
+                    icon: const Icon(
+                      Icons.add_photo_alternate_outlined,
+                      size: 20,
                     ),
                   ),
-                  onChanged: _updateQuery,
                 ),
-              ),
-            ),
+              ],
+            ],
           ),
-          if (widget.showImport) ...[
-            const SizedBox(width: 10),
-            StillGlassSurface(
-              blurSigma: 28,
-              surfaceColor: const Color(0xFF1A1E24),
-              surfaceOpacity: 0.72,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.16),
-                width: hairline,
-              ),
-              child: IconButton(
-                key: const ValueKey('local-library-import'),
-                tooltip: context.l10n.importLocalImages,
-                style: IconButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(
-                    StillMetrics.controlHeight,
-                    StillMetrics.controlHeight,
+          ListenableBuilder(
+            listenable: _focus,
+            builder: (context, _) {
+              final showChips =
+                  _focus.hasFocus ||
+                  hasQuery ||
+                  query.hasAestheticFilters ||
+                  popularTags.isNotEmpty;
+              if (!showChips) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _SearchFilterChip(
+                        key: const ValueKey('quick-filter-landscape'),
+                        label: context.l10n.filterLandscapeOnly,
+                        selected: query.landscapeOnly,
+                        onTap: () => widget.controller.setQuery(
+                          query.copyWith(
+                            landscapeOnly: !query.landscapeOnly,
+                            portraitOnly: query.landscapeOnly
+                                ? query.portraitOnly
+                                : false,
+                          ),
+                          view: widget.view,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      _SearchFilterChip(
+                        key: const ValueKey('quick-filter-portrait'),
+                        label: context.l10n.filterPortraitOnly,
+                        selected: query.portraitOnly,
+                        onTap: () => widget.controller.setQuery(
+                          query.copyWith(
+                            portraitOnly: !query.portraitOnly,
+                            landscapeOnly: query.portraitOnly
+                                ? query.landscapeOnly
+                                : false,
+                          ),
+                          view: widget.view,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      _SearchFilterChip(
+                        key: const ValueKey('quick-filter-4k'),
+                        label: '4K+',
+                        selected:
+                            query.resolutionFilter ==
+                            WallpaperResolutionFilter.uhd4k,
+                        onTap: () => widget.controller.setQuery(
+                          query.copyWith(
+                            resolutionFilter:
+                                query.resolutionFilter ==
+                                    WallpaperResolutionFilter.uhd4k
+                                ? WallpaperResolutionFilter.any
+                                : WallpaperResolutionFilter.uhd4k,
+                          ),
+                          view: widget.view,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      _SearchFilterChip(
+                        key: const ValueKey('quick-filter-dark'),
+                        label: context.l10n.filterToneDark,
+                        selected: query.toneFilter == WallpaperToneFilter.dark,
+                        onTap: () => widget.controller.setQuery(
+                          query.copyWith(
+                            toneFilter:
+                                query.toneFilter == WallpaperToneFilter.dark
+                                ? WallpaperToneFilter.any
+                                : WallpaperToneFilter.dark,
+                          ),
+                          view: widget.view,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      _SearchFilterChip(
+                        key: const ValueKey('quick-filter-light'),
+                        label: context.l10n.filterToneLight,
+                        selected: query.toneFilter == WallpaperToneFilter.light,
+                        onTap: () => widget.controller.setQuery(
+                          query.copyWith(
+                            toneFilter:
+                                query.toneFilter == WallpaperToneFilter.light
+                                ? WallpaperToneFilter.any
+                                : WallpaperToneFilter.light,
+                          ),
+                          view: widget.view,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      for (final (filter, swatch, label) in [
+                        (
+                          WallpaperColorFilter.red,
+                          const Color(0xFFD64545),
+                          context.l10n.filterColorRed,
+                        ),
+                        (
+                          WallpaperColorFilter.orange,
+                          const Color(0xFFE07D38),
+                          context.l10n.filterColorOrange,
+                        ),
+                        (
+                          WallpaperColorFilter.yellow,
+                          const Color(0xFFE0B838),
+                          context.l10n.filterColorYellow,
+                        ),
+                        (
+                          WallpaperColorFilter.green,
+                          const Color(0xFF4BA35A),
+                          context.l10n.filterColorGreen,
+                        ),
+                        (
+                          WallpaperColorFilter.cyan,
+                          const Color(0xFF39A3AE),
+                          context.l10n.filterColorCyan,
+                        ),
+                        (
+                          WallpaperColorFilter.blue,
+                          const Color(0xFF3F7AD6),
+                          context.l10n.filterColorBlue,
+                        ),
+                        (
+                          WallpaperColorFilter.purple,
+                          const Color(0xFF8B5CC4),
+                          context.l10n.filterColorPurple,
+                        ),
+                        (
+                          WallpaperColorFilter.monochrome,
+                          const Color(0xFF9EA5AE),
+                          context.l10n.filterColorMonochrome,
+                        ),
+                      ]) ...[
+                        _ColorSwatchChip(
+                          key: ValueKey('quick-color-${filter.name}'),
+                          tooltip: '${context.l10n.filterColorLabel}: $label',
+                          color: swatch,
+                          selected: query.colorFilter == filter,
+                          onTap: () => widget.controller.setQuery(
+                            query.copyWith(
+                              colorFilter: query.colorFilter == filter
+                                  ? WallpaperColorFilter.any
+                                  : filter,
+                            ),
+                            view: widget.view,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      if (popularTags.isNotEmpty) const SizedBox(width: 6),
+                      for (final tag in popularTags.take(6)) ...[
+                        _SearchFilterChip(
+                          label: '#$tag',
+                          selected: query.search
+                              .trim()
+                              .toLowerCase()
+                              .split(RegExp(r'\s+'))
+                              .contains(tag.toLowerCase()),
+                          onTap: () {
+                            _search.value = TextEditingValue(
+                              text: tag,
+                              selection: TextSelection.collapsed(
+                                offset: tag.length,
+                              ),
+                            );
+                            _updateQuery(tag, immediate: true);
+                          },
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      if (query.hasAestheticFilters)
+                        _SearchFilterChip(
+                          key: const ValueKey('quick-filter-clear'),
+                          label: context.l10n.filterClearAll,
+                          selected: false,
+                          onTap: _clearFilters,
+                        ),
+                    ],
                   ),
-                  shape: const RoundedRectangleBorder(),
                 ),
-                onPressed:
-                    widget.controller.view.busy ||
-                        widget.controller.view.importing
-                    ? null
-                    : () => _importImages(context, widget.controller),
-                icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
-              ),
-            ),
-          ],
+              );
+            },
+          ),
+          ValueListenableBuilder<String?>(
+            valueListenable: widget.controller.onlineSearchMessageListenable,
+            builder: (context, message, _) {
+              if (message == null || message.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  message,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.78),
+                    fontSize: 12,
+                  ),
+                ),
+              );
+            },
+          ),
         ],
       ),
     );
   }
+}
+
+class _SearchFilterChip extends StatelessWidget {
+  const _SearchFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: Container(
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: selected ? 0.24 : 0.08),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: selected ? 0.68 : 0.16),
+          width: StillMetrics.hairline(context),
+        ),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: selected ? 1.0 : 0.84),
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+        ),
+      ),
+    ),
+  );
+}
+
+class _ColorSwatchChip extends StatelessWidget {
+  const _ColorSwatchChip({
+    super.key,
+    required this.tooltip,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String tooltip;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: tooltip,
+    child: InkWell(
+      onTap: onTap,
+      child: Container(
+        width: 24,
+        height: 24,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: selected
+                ? Colors.white
+                : Colors.white.withValues(alpha: 0.22),
+            width: selected ? 1.5 : StillMetrics.hairline(context),
+          ),
+        ),
+        child: ColoredBox(color: color),
+      ),
+    ),
+  );
 }
 
 /// Library-owned chrome toolbar shared cleanly across Home, Local Library,
@@ -315,11 +713,13 @@ class LibraryWorkspaceToolbar extends StatelessWidget {
         );
         void updateAesthetic({
           bool? landscapeOnly,
+          bool? portraitOnly,
           bool? fitScreenResolution,
           WallpaperToneFilter? toneFilter,
         }) => controller.setQuery(
           view.query.copyWith(
             landscapeOnly: landscapeOnly,
+            portraitOnly: portraitOnly,
             fitScreenResolution: fitScreenResolution,
             toneFilter: toneFilter,
           ),
@@ -402,8 +802,10 @@ class LibraryWorkspaceToolbar extends StatelessWidget {
                     key: const ValueKey('filter-landscape-only'),
                     value: view.query.landscapeOnly,
                     closeOnActivate: false,
-                    onChanged: (value) =>
-                        updateAesthetic(landscapeOnly: value == true),
+                    onChanged: (value) => updateAesthetic(
+                      landscapeOnly: value == true,
+                      portraitOnly: value == true ? false : null,
+                    ),
                     child: Text(context.l10n.filterLandscapeOnly),
                   ),
                   CheckboxMenuButton(
@@ -430,6 +832,24 @@ class LibraryWorkspaceToolbar extends StatelessWidget {
                         size: 18,
                       ),
                       onPressed: () => updateAesthetic(toneFilter: tone),
+                      child: Text(label),
+                    ),
+                  const Divider(height: 1),
+                  for (final (size, label) in [
+                    ('compact', context.l10n.tileSizeCompact),
+                    ('comfortable', context.l10n.tileSizeComfortable),
+                    ('large', context.l10n.tileSizeLarge),
+                  ])
+                    MenuItemButton(
+                      key: ValueKey('filter-tile-size-$size'),
+                      closeOnActivate: false,
+                      leadingIcon: Icon(
+                        view.tileSize == size
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        size: 18,
+                      ),
+                      onPressed: () => controller.setTileSize(size),
                       child: Text(label),
                     ),
                   const Divider(height: 1),

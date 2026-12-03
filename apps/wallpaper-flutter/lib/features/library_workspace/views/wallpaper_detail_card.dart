@@ -316,7 +316,11 @@ class _DockActiveContent extends StatelessWidget {
                   children: [
                     Expanded(
                       flex: wide ? 5 : 4,
-                      child: DockImageStage(controller: controller),
+                      child: DockImageStage(
+                        controller: controller,
+                        preview: preview,
+                        panelListenable: panelListenable,
+                      ),
                     ),
                     Expanded(
                       flex: wide ? 5 : 6,

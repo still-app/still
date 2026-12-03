@@ -62,7 +62,8 @@ final class PluginsWorkspaceController extends ChangeNotifier {
   bool _accepting = true,
       _disposed = false,
       _backgroundStarted = false,
-      _bootstrapping = false;
+      _bootstrapping = false,
+      _lastBootstrapUpdated = false;
   int _sourceRevision = -1, _loadedContextRevision = -1;
   int _reloadRevision = 0;
   String _query = '', _filter = 'installed', channelDraft = '';
@@ -71,6 +72,8 @@ final class PluginsWorkspaceController extends ChangeNotifier {
 
   bool get accepting => _accepting && !_disposed;
   bool get busy => !accepting || updates.busy || _installingId != null;
+  bool get bootstrapping => _bootstrapping;
+  bool get lastBootstrapUpdated => _lastBootstrapUpdated;
   String get query => _query;
   String get filter => _filter;
   String? get expandedId => _expandedId;
@@ -184,18 +187,32 @@ final class PluginsWorkspaceController extends ChangeNotifier {
   }
 
   Future<void> initialize({bool installBundled = true}) => _track(() async {
+    _lastBootstrapUpdated = false;
+    Map<String, Object?>? initialListing;
     if (installBundled && bridge is NativeCoreBridge) {
       _bootstrapping = true;
+      _changed();
       try {
-        await updates.load();
-        await updates.check(remote: false);
+        var updatedCount = 0;
+        await sources.exclusive(() async {
+          await updates.load();
+          updatedCount = await updates.check(remote: false);
+        }, context: 'bundled-bootstrap');
+        _lastBootstrapUpdated = updatedCount > 0;
+        initialListing = updatedCount == 0
+            ? updates.takeLastListedPlugins()
+            : null;
       } catch (error) {
         onError('bundled_install_failed', error);
       } finally {
         _bootstrapping = false;
+        _changed();
       }
     }
-    await reload();
+    await _requestReload(
+      committed: false,
+      initialListing: initialListing,
+    ).catchError((Object _) {});
   }());
 
   /// Public refresh is read-only and reports failures through inventoryError.
@@ -207,7 +224,10 @@ final class PluginsWorkspaceController extends ChangeNotifier {
   /// not an acknowledgement that the committed state is visible.
   Future<void> reloadAfterCommit() => _requestReload(committed: true);
 
-  Future<void> _requestReload({required bool committed}) {
+  Future<void> _requestReload({
+    required bool committed,
+    Map<String, Object?>? initialListing,
+  }) {
     if (_disposed || (!committed && !accepting)) return Future.value();
     _reloadRevision++;
     if (_reloading case final pending?) return pending;
@@ -216,9 +236,11 @@ final class PluginsWorkspaceController extends ChangeNotifier {
     final operation = () async {
       int revision;
       (Object, StackTrace)? failure;
+      var cachedListing = initialListing;
       do {
         revision = _reloadRevision;
-        failure = await _reloadCatalog();
+        failure = await _reloadCatalog(initialListing: cachedListing);
+        cachedListing = null;
       } while (revision != _reloadRevision);
       if (failure case (final error, final stack)) {
         Error.throwWithStackTrace(error, stack);
@@ -228,7 +250,9 @@ final class PluginsWorkspaceController extends ChangeNotifier {
     return _track(operation.whenComplete(() => _reloading = null));
   }
 
-  Future<(Object, StackTrace)?> _reloadCatalog() async {
+  Future<(Object, StackTrace)?> _reloadCatalog({
+    Map<String, Object?>? initialListing,
+  }) async {
     if (!bridge.available) {
       _inventory.clear('Rust core bridge is required to load plugins');
       _changed();
@@ -238,7 +262,8 @@ final class PluginsWorkspaceController extends ChangeNotifier {
       );
     }
     try {
-      final value = await bridge.request('list_source_plugins');
+      final value =
+          initialListing ?? await bridge.request('list_source_plugins');
       if (value is! Map ||
           value['plugins'] is! List ||
           value['issues'] is! List)
@@ -253,22 +278,27 @@ final class PluginsWorkspaceController extends ChangeNotifier {
             .map(ImageProcessorPlugin.fromJson)
             .toList(),
       );
-      for (final load in <(String, Future<void> Function())>[
-        ('policy_load_failed', policy.load),
-        ('translation_load_failed', translation.load),
+      Future<void> runOptional(
+        String code,
+        Future<void> Function() task,
+      ) async {
+        try {
+          await task();
+        } catch (error) {
+          onError(code, error);
+        }
+      }
+
+      await Future.wait([
+        runOptional('policy_load_failed', policy.load),
+        runOptional('translation_load_failed', translation.load),
         if (widgets != null &&
             (descriptors.any((item) => item['widget'] != null) ||
                 widgets!.plugins.isNotEmpty ||
                 widgets!.instances.isNotEmpty))
-          ('widgets_load_failed', widgets!.reload),
-      ]) {
-        try {
-          await load.$2();
-        } catch (error) {
-          onError(load.$1, error);
-        }
-      }
-      await sources.load();
+          runOptional('widgets_load_failed', widgets!.reload),
+        sources.load(),
+      ]);
       _sourceRevision = sources.configurationRevision;
       try {
         await ui.load();
@@ -315,12 +345,13 @@ final class PluginsWorkspaceController extends ChangeNotifier {
   Future<Object?> _installPackage(Map<String, Object?> arguments) {
     if (!accepting)
       return Future.error(StateError('Plugin updates are paused'));
+    if (_bootstrapping) {
+      return bridge.request('sources', arguments);
+    }
     return sources.exclusive(() async {
       if (!accepting) throw StateError('Plugin updates are paused');
       final result = await bridge.request('sources', arguments);
-      if (!_bootstrapping) {
-        await reloadAfterCommit();
-      }
+      await reloadAfterCommit();
       return result;
     }, context: arguments['id'] as String?);
   }

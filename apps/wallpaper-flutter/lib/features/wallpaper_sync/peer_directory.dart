@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 
+import '../../services/sync/models.dart';
 import 'cloud_transport.dart';
+import 'lan_identity.dart';
 import 'models.dart';
 import 'peer_store.dart';
 
@@ -80,12 +82,33 @@ class WallpaperSyncPeerDirectory {
         existing.paired &&
         !existing.online &&
         discovered.receiveEnabled;
+    final mergedHosts = <String>[];
+    void addHost(String value) {
+      final trimmed = value.trim();
+      if (trimmed.isEmpty ||
+          trimmed == '0.0.0.0' ||
+          mergedHosts.contains(trimmed) ||
+          mergedHosts.length >= 8) {
+        return;
+      }
+      mergedHosts.add(trimmed);
+    }
+
+    for (final h in discovered.candidateHosts) {
+      addHost(h);
+    }
+    if (existing != null) {
+      for (final h in existing.candidateHosts) {
+        addHost(h);
+      }
+    }
     final updated = existing == null
-        ? discovered
+        ? discovered.copyWith(hosts: List.unmodifiable(mergedHosts))
         : existing.copyWith(
             name: discovered.name,
             platform: discovered.platform,
             host: discovered.host,
+            hosts: List.unmodifiable(mergedHosts),
             httpPort: discovered.httpPort,
             receiveEnabled: discovered.receiveEnabled,
             online: true,
@@ -96,6 +119,104 @@ class WallpaperSyncPeerDirectory {
     if (becameOnlinePaired) {
       onPairedPeerOnline?.call(updated);
     }
+  }
+
+  /// Auto-trusts same-account cloud devices advertising valid mTLS P2P
+  /// metadata (`protocolVersion == 2`, matching cert fingerprint, LAN port,
+  /// and host candidates). Returns `true` when TLS trust anchors changed.
+  Future<bool> upsertCloudP2pPeers({
+    required String localDeviceId,
+    required Iterable<SyncDevice> devices,
+    required DateTime nowUtc,
+  }) async {
+    var peersChanged = false;
+    var trustChanged = false;
+    for (final device in devices) {
+      if (device.revoked || device.id == localDeviceId) continue;
+      final meta = device.p2pMetadata;
+      if (meta == null || meta['protocolVersion'] != 2) continue;
+      final rawPort = meta['lanPort'];
+      if (rawPort is! num) continue;
+      final port = rawPort.toInt();
+      if (port < 1 || port > 65535) continue;
+      final pem = optionalSyncString(meta['certificatePem']);
+      final pin = optionalSyncString(meta['certificateSha256'])?.toLowerCase();
+      if (pem == null || pin == null) continue;
+      try {
+        if (certificateFingerprint(pem) != pin) continue;
+      } on FormatException {
+        continue;
+      }
+      final rawHosts = meta['hosts'];
+      final hosts = <String>[];
+      if (rawHosts is List) {
+        for (final entry in rawHosts) {
+          if (entry is! String) continue;
+          final trimmed = entry.trim();
+          if (trimmed.isEmpty ||
+              trimmed == '0.0.0.0' ||
+              trimmed.startsWith('169.254.') ||
+              hosts.contains(trimmed)) {
+            continue;
+          }
+          hosts.add(trimmed);
+          if (hosts.length >= 8) break;
+        }
+      }
+      if (hosts.isEmpty) continue;
+      final receiveEnabled = meta['receiveEnabled'] != false;
+      final existing = _peersById[device.id];
+      final certChanged =
+          existing == null ||
+          !existing.paired ||
+          existing.certificateSha256 != pin ||
+          existing.certificatePem != pem;
+      final endpointChanged =
+          existing == null ||
+          existing.host != hosts.first ||
+          existing.httpPort != port ||
+          existing.name != device.name ||
+          !listEquals(existing.hosts, hosts) ||
+          existing.receiveEnabled != receiveEnabled;
+      if (!certChanged && !endpointChanged) continue;
+      final next =
+          (existing ??
+                  LanPeer(
+                    deviceId: device.id,
+                    name: device.name,
+                    platform: device.platform,
+                    host: hosts.first,
+                    hosts: List.unmodifiable(hosts),
+                    httpPort: port,
+                    paired: true,
+                    receiveEnabled: receiveEnabled,
+                    online: false,
+                    lastSeenUtc: nowUtc.toUtc(),
+                    certificatePem: pem,
+                    certificateSha256: pin,
+                    needsRepair: false,
+                  ))
+              .copyWith(
+                name: device.name,
+                platform: device.platform,
+                host: hosts.first,
+                hosts: List.unmodifiable(hosts),
+                httpPort: port,
+                paired: true,
+                receiveEnabled: receiveEnabled,
+                certificatePem: pem,
+                certificateSha256: pin,
+                needsRepair: false,
+              );
+      _peersById[device.id] = next;
+      peersChanged = true;
+      if (certChanged) trustChanged = true;
+    }
+    if (peersChanged) {
+      await store.savePeers(_peersById.values.toList(growable: false));
+      onChanged();
+    }
+    return trustChanged;
   }
 
   void markPeersOffline(Set<String> ids) {

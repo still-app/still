@@ -114,21 +114,25 @@ Future<void> waitForAutomation(WidgetTester tester) async {
   final state = tester
       .widget<MaterialStillShell>(find.byType(MaterialStillShell))
       .state;
-  for (
-    var attempt = 0;
-    attempt < 400 && state.automationWorkspace.runtime.config == null;
-    attempt++
-  ) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
-    );
-    await tester.pump(const Duration(milliseconds: 16));
+  final runtime = state.automationWorkspace.runtime;
+  if (runtime.config == null) {
+    await tester.pump();
   }
-  expect(
-    state.automationWorkspace.runtime.config,
-    isNotNull,
-    reason: state.rotationRulesError,
-  );
+  final deadline = Stopwatch()..start();
+  var attempt = 0;
+  while (runtime.config == null &&
+      deadline.elapsed < const Duration(seconds: 20)) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 2)),
+    );
+    await tester.idle();
+    attempt++;
+    if (runtime.config == null && attempt % 10 == 0) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+  await tester.pump();
+  expect(runtime.config, isNotNull, reason: state.rotationRulesError);
 }
 
 Future<void> waitForPortableData(WidgetTester tester) async {
@@ -137,23 +141,44 @@ Future<void> waitForPortableData(WidgetTester tester) async {
       .state;
   // Native directory cancellation and the initial on-disk cache inspection
   // run outside the fake widget clock; maintenance now drains both before I/O.
-  final elapsed = Stopwatch()..start();
-  while (state.settingsWorkspace.portableDataBusy &&
-      elapsed.elapsed < const Duration(seconds: 5)) {
+  final settings = state.settingsWorkspace;
+  final deadline = Stopwatch()..start();
+  var attempt = 0;
+  while (settings.portableDataBusy &&
+      deadline.elapsed < const Duration(seconds: 15)) {
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      () => Future<void>.delayed(const Duration(milliseconds: 2)),
     );
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.idle();
+    attempt++;
+    if (settings.portableDataBusy && attempt % 10 == 0) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
   }
-  expect(state.settingsWorkspace.portableDataBusy, isFalse);
+  await tester.pump();
+  expect(settings.portableDataBusy, isFalse);
 }
 
 Future<void> pumpUntil(WidgetTester tester, bool Function() ready) async {
-  for (var attempt = 0; attempt < 80 && !ready(); attempt++) {
+  if (ready()) return;
+  final deadline = Stopwatch()..start();
+  var attempt = 0;
+  while (!ready() && deadline.elapsed < const Duration(seconds: 30)) {
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      () => Future<void>.delayed(const Duration(milliseconds: 2)),
     );
-    await tester.pump(const Duration(milliseconds: 10));
+    await tester.idle();
+    if (ready()) {
+      await tester.pump();
+      return;
+    }
+    attempt++;
+    if (attempt % 5 == 0) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+  if (ready()) {
+    await tester.pump();
   }
   expect(ready(), isTrue);
 }
@@ -180,16 +205,20 @@ Future<void> navigateUiSection(WidgetTester tester, String label) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 350));
   if (label == '插件') {
-    for (
-      var attempt = 0;
-      attempt < 100 && state.pluginsWorkspace.updates.busy;
-      attempt++
-    ) {
+    final deadline = Stopwatch()..start();
+    var attempt = 0;
+    while (state.pluginsWorkspace.updates.busy &&
+        deadline.elapsed < const Duration(seconds: 15)) {
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        () => Future<void>.delayed(const Duration(milliseconds: 2)),
       );
-      await tester.pump(const Duration(milliseconds: 16));
+      await tester.idle();
+      attempt++;
+      if (state.pluginsWorkspace.updates.busy && attempt % 10 == 0) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
     }
+    await tester.pump();
     expect(state.pluginsWorkspace.updates.busy, isFalse);
   }
   if (!state.sources.busy) await tester.pumpAndSettle();

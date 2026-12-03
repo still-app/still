@@ -6,11 +6,21 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTICE_NAME = "THIRD_PARTY_NOTICES.txt"
+
+
+def _find_cargo() -> str:
+    cargo = shutil.which("cargo")
+    if cargo:
+        return cargo
+    candidate = Path.home() / ".cargo" / "bin" / ("cargo.exe" if os.name == "nt" else "cargo")
+    return str(candidate) if candidate.is_file() else "cargo"
 DESKTOP_TARGETS = (
     "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", "x86_64-pc-windows-gnu",
     "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
@@ -109,9 +119,10 @@ def main() -> None:
     parser.add_argument("--allow-downloads", action="store_true",
                         help="Allow Cargo to obtain missing locked source packages; never build")
     args = parser.parse_args()
+    cargo = _find_cargo()
     metadata = []
     for target in DESKTOP_TARGETS:
-        command = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target]
+        command = [cargo, "metadata", "--locked", "--format-version", "1", "--filter-platform", target]
         if not args.allow_downloads:
             command.append("--offline")
         metadata.append(json.loads(subprocess.check_output(command, cwd=ROOT)))

@@ -1,5 +1,8 @@
 // Opt-in real native/Wasm lifecycle verification. Channel bytes are supplied by
 // an explicitly controlled downloader; this does not establish HTTPS behavior.
+@Tags(['manual'])
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

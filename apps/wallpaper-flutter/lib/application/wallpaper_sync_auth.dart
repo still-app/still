@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:collection/collection.dart';
+
 import '../features/account_workspace/controller.dart';
 import '../features/library_workspace/controller.dart';
 import '../features/wallpaper_session/controller.dart';
@@ -130,6 +132,8 @@ Future<WallpaperAsset> importSyncedWallpaper({
       'image/jpeg' => '.jpg',
       'image/webp' => '.webp',
       'image/bmp' => '.bmp',
+      'image/gif' => '.gif',
+      'image/avif' => '.avif',
       _ => throw const FormatException('Unsupported local wallpaper format'),
     };
     await Directory(temporaryDirectory).create(recursive: true);
@@ -224,18 +228,25 @@ final class WallpaperSyncStateBridge {
     required this.account,
     required this.pluginUi,
     required this.wallpaperSync,
-  });
+    SyncService? syncService,
+  }) : _syncService = syncService;
 
   final AccountWorkspaceController account;
   final PluginUiService pluginUi;
   final WallpaperSyncController wallpaperSync;
+  final SyncService? _syncService;
   bool? _lastSignedIn;
   bool? _lastSyncEnabled;
+  Map<String, Object?>? _lastAppliedPluginConfig;
+  String? _lastPublishedP2pSignature;
 
   void reconcilePluginEnabled() {
     final enabled = pluginUi.entry(wallpaperSyncPluginId)?.enabled == true;
-    if (wallpaperSync.pluginEnabled != enabled) {
-      unawaited(wallpaperSync.setPluginEnabled(enabled));
+    if (wallpaperSync.pluginEnabled == enabled) return;
+    if (enabled) {
+      unawaited(initializeAndSyncAccount());
+    } else {
+      unawaited(wallpaperSync.setPluginEnabled(false));
     }
   }
 
@@ -243,33 +254,79 @@ final class WallpaperSyncStateBridge {
     if (id != wallpaperSyncPluginId) return;
     await pluginUi.load();
     final config = pluginUi.entry(id)?.config;
-    if (config != null) await wallpaperSync.applyPluginConfiguration(config);
+    if (config == null) return;
+    if (const DeepCollectionEquality().equals(
+      _lastAppliedPluginConfig,
+      config,
+    )) {
+      return;
+    }
+    _lastAppliedPluginConfig = Map<String, Object?>.of(config);
+    await wallpaperSync.applyPluginConfiguration(config);
+    unawaited(_syncCloudP2pPresence());
   }
 
   Future<void> initializeAndSyncAccount() async {
-    reconcilePluginEnabled();
-    if (!wallpaperSync.pluginEnabled) return;
-    await wallpaperSync.initialize();
+    final enabled = pluginUi.entry(wallpaperSyncPluginId)?.enabled == true;
+    if (!enabled) {
+      if (wallpaperSync.pluginEnabled) {
+        await wallpaperSync.setPluginEnabled(false);
+      }
+      return;
+    }
+    if (!wallpaperSync.pluginEnabled) {
+      await wallpaperSync.setPluginEnabled(true);
+    } else {
+      await wallpaperSync.initialize();
+    }
     _lastSignedIn = account.signedIn;
     _lastSyncEnabled = account.syncEnabled;
     await wallpaperSync.syncAccountState(
       signedIn: account.signedIn,
       accountSyncEnabled: account.syncEnabled,
     );
+    await wallpaperSync.ingestCloudDevices(account.syncDevices);
+    await _syncCloudP2pPresence();
   }
 
   void reconcileAccount() {
     final signedIn = account.signedIn;
     final syncEnabled = account.syncEnabled;
-    if (signedIn == _lastSignedIn && syncEnabled == _lastSyncEnabled) return;
+    unawaited(wallpaperSync.ingestCloudDevices(account.syncDevices));
+    if (signedIn == _lastSignedIn && syncEnabled == _lastSyncEnabled) {
+      if (signedIn) unawaited(_syncCloudP2pPresence());
+      return;
+    }
     _lastSignedIn = signedIn;
     _lastSyncEnabled = syncEnabled;
-    unawaited(
-      wallpaperSync.syncAccountState(
+    unawaited(() async {
+      await wallpaperSync.syncAccountState(
         signedIn: signedIn,
         accountSyncEnabled: syncEnabled,
-      ),
-    );
+      );
+      await wallpaperSync.ingestCloudDevices(account.syncDevices);
+      await _syncCloudP2pPresence();
+    }());
+  }
+
+  Future<void> _syncCloudP2pPresence() async {
+    if (!account.signedIn ||
+        !wallpaperSync.pluginEnabled ||
+        !wallpaperSync.lanEnabled) {
+      return;
+    }
+    final service = _syncService;
+    if (service is! PortableOidcSyncService) return;
+    final meta = wallpaperSync.buildLocalP2pMetadata();
+    if (meta == null) return;
+    final sig = jsonEncode(meta);
+    if (sig == _lastPublishedP2pSignature) return;
+    try {
+      await service.publishDeviceP2pMetadata(meta);
+      _lastPublishedP2pSignature = sig;
+    } on Object {
+      // Best-effort cloud P2P endpoint advertisement.
+    }
   }
 }
 

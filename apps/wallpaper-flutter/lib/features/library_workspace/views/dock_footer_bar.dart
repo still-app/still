@@ -7,8 +7,10 @@ import '../../../capabilities/image_preview.dart';
 import '../../../capabilities/wallpaper_actions.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/image_processor.dart';
+import '../../../models/wallpaper_asset.dart';
 import '../../../theme/still_design_system.dart';
 import '../controller.dart';
+import 'dock_action_error.dart';
 import 'dock_playback_strip.dart';
 import 'dock_reading_pane.dart';
 
@@ -92,10 +94,10 @@ class _DockSummary extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         DockPlaybackStrip(controller: controller),
-        ValueListenableBuilder<String?>(
-          valueListenable: controller.selectedIdListenable,
-          builder: (context, _, _) {
-            final asset = controller.view.selected;
+        ValueListenableBuilder<WallpaperAsset?>(
+          valueListenable: controller.selectedAssetListenable,
+          builder: (context, selected, _) {
+            final asset = selected ?? controller.view.selected;
             if (asset == null) return const SizedBox.shrink();
             return Wrap(
               spacing: 10,
@@ -137,8 +139,7 @@ class _DockActionBar extends StatelessWidget {
     unawaited(
       action().catchError((Object error) {
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        showWallpaperActionError(context, error);
       }),
     );
   }
@@ -157,6 +158,9 @@ class _DockActionBar extends StatelessWidget {
       final state = actions.view;
       final panel = panelListenable.value;
       final l10n = context.l10n;
+      final language = Localizations.localeOf(context).toLanguageTag();
+      final fitChoice = preview.view.choice;
+      final fitActive = panel == DockPanel.imageFit || preview.view.hasOverride;
       final target = state.target.id == null
           ? l10n.allDisplays
           : state.target.name;
@@ -167,14 +171,19 @@ class _DockActionBar extends StatelessWidget {
         runSpacing: 8,
         children: [
           if (preview.view.options.isNotEmpty)
-            _DockAction(
-              buttonKey: const ValueKey('image-fit-button'),
-              label: l10n.imageFit,
-              active: panel == DockPanel.imageFit,
-              onPressed: () => onTogglePanel(DockPanel.imageFit),
-              icon: panel == DockPanel.imageFit
-                  ? Icons.expand_more
-                  : Icons.fit_screen_outlined,
+            Tooltip(
+              message: fitChoice == null
+                  ? l10n.imageFit
+                  : '${l10n.imageFit}: ${fitChoice.label(language)}',
+              child: _DockAction(
+                buttonKey: const ValueKey('image-fit-button'),
+                label: l10n.imageFit,
+                active: fitActive,
+                onPressed: () => onTogglePanel(DockPanel.imageFit),
+                icon: panel == DockPanel.imageFit
+                    ? Icons.expand_more
+                    : Icons.fit_screen_outlined,
+              ),
             ),
           Tooltip(
             message: state.desktopUndo == null
@@ -210,12 +219,16 @@ class _DockActionBar extends StatelessWidget {
                     labelAlternatives: [l10n.setDesktop, l10n.applying],
                     icon: state.applyingDesktop
                         ? Icons.hourglass_top
-                        : actions.isDesktop(asset, state.target)
+                        : actions.isDesktop(asset, state.target) &&
+                              !preview.view.hasOverride
                         ? Icons.check
                         : Icons.wallpaper_outlined,
                     onPressed: state.canSetDesktop && !state.applyingDesktop
                         ? () {
-                            if (panel == DockPanel.displays) onClosePanel();
+                            if (panel == DockPanel.displays ||
+                                panel == DockPanel.imageFit) {
+                              onClosePanel();
+                            }
                             _run(
                               context,
                               () => actions.applyDesktop(

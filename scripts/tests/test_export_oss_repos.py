@@ -105,7 +105,7 @@ class DesktopAndOpsExporterTests(unittest.TestCase):
         self.root.mkdir()
         (self.root / "Cargo.toml").write_text(
             '[workspace]\nmembers = [\n  "crates/wallpaper-core",\n  "apps/still-cloud",\n]\n'
-            '[workspace.dependencies]\naxum = "0.8"\nserde = "1"\n',
+            '[workspace.dependencies]\naxum = "0.8"\nreqwest = "0.12"\ntokio = "1"\nserde = "1"\n',
             encoding="utf-8",
         )
         (self.root / "README.md").write_text("# Still\n", encoding="utf-8")
@@ -139,6 +139,19 @@ class DesktopAndOpsExporterTests(unittest.TestCase):
         cargo_text = (out / "Cargo.toml").read_text(encoding="utf-8")
         self.assertNotIn("apps/still-cloud", cargo_text)
         self.assertNotIn("axum =", cargo_text)
+        self.assertNotIn("reqwest =", cargo_text)
+        self.assertNotIn("tokio =", cargo_text)
+        self.assertIn('serde = "1"', cargo_text)
+
+    def test_desktop_export_aligns_lockfile_when_present(self):
+        (self.root / "Cargo.lock").write_text(
+            'version = 4\n[[package]]\nname = "wallpaper-core"\nversion = "0.1.0"\n',
+            encoding="utf-8",
+        )
+        out = Path(self.temporary.name) / "desktop-locked"
+        with patch.object(exporter, "align_desktop_lockfile") as align:
+            exporter.export_desktop(out, "still-app", dry_run=False)
+        align.assert_called_once_with(out, self.root / "Cargo.lock")
 
     def test_ops_export_includes_verification_and_excludes_secrets(self):
         out = Path(self.temporary.name) / "ops"

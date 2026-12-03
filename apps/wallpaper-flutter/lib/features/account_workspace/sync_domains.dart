@@ -173,6 +173,7 @@ final class WorkspaceSyncData implements AccountSyncData {
     for (final entry in wallpaper.history.entries) {
       final asset = library.asset(entry.wallpaperId);
       final safeUri = sanitizeSyncSourceUri(entry.sourceUri);
+      final displayName = entry.displayName?.trim();
       entities.add(
         SyncEntity(
           type: 'history',
@@ -183,6 +184,9 @@ final class WorkspaceSyncData implements AccountSyncData {
             'occurredAt': entry.occurredAt.toUtc().toIso8601String(),
             'success': entry.success,
             'title': entry.title,
+            if (displayName != null && displayName.isNotEmpty)
+              'displayName': displayName,
+            if (entry.displayTarget == 0) 'allDisplays': true,
             if (asset?.contentHash != null && asset!.contentHash!.isNotEmpty)
               'contentHash': asset.contentHash,
             if (safeUri != null) 'sourceUri': safeUri,
@@ -299,6 +303,7 @@ final class WorkspaceSyncData implements AccountSyncData {
           'rotationIntervalSeconds': automation.view.interval.inSeconds,
           'rotationFavoritesOnly': automation.view.favoritesOnly,
           'rotationShuffle': automation.view.shuffle,
+          'rotationFavoriteWeight': automation.view.favoriteWeight,
         },
       ),
     );
@@ -405,17 +410,30 @@ final class WorkspaceSyncData implements AccountSyncData {
     if (wallpaperId is! String || action == null || occurredAt == null) {
       throw const FormatException('Invalid history payload');
     }
+    final displayName = (payload['displayName'] as String?)?.trim();
+    final safeUri = sanitizeSyncSourceUri(payload['sourceUri'] as String?);
+    final title = payload['title'] as String?;
+    final matched = library.resolveAsset(
+      id: wallpaperId,
+      contentHash: payload['contentHash'] as String?,
+      sourceUri: safeUri,
+      title: title,
+    );
     wallpaper.history.merge(
       change.entityId,
       WallpaperHistoryEntry(
         id: change.entityId,
-        wallpaperId: wallpaperId,
+        wallpaperId: matched?.id ?? wallpaperId,
         action: action,
-        displayTarget: null,
+        displayTarget: payload['allDisplays'] == true ? 0 : null,
+        displayName: displayName != null && displayName.isNotEmpty
+            ? displayName
+            : null,
         occurredAt: occurredAt.toLocal(),
         success: payload['success'] != false,
-        title: payload['title'] as String?,
-        sourceUri: sanitizeSyncSourceUri(payload['sourceUri'] as String?),
+        title: title ?? matched?.title,
+        assetPath: matched?.assetPath,
+        sourceUri: safeUri ?? matched?.sourceUri,
       ),
     );
   }
@@ -636,6 +654,10 @@ final class WorkspaceSyncData implements AccountSyncData {
       shuffle: payload['rotationShuffle'] is bool
           ? payload['rotationShuffle']! as bool
           : null,
+      favoriteWeight: switch (payload['rotationFavoriteWeight']) {
+        final num value when value >= 1 && value <= 10 => value.round(),
+        _ => null,
+      },
     );
   }
 }

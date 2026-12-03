@@ -146,7 +146,7 @@ pub(crate) fn parse_trending_json(
     })
 }
 
-/// Upgrades ArtStation's `smaller_square_cover_url` to the full-resolution
+/// Upgrades ArtStation's thumbnail cover URL to the full-resolution
 /// `/large/` asset URL, stripping the optional 14-digit timestamp segment that
 /// only exists on thumbnail paths (`/20261124220406/smaller_square/` -> `/large/`).
 pub(crate) fn upgrade_artstation_cover_to_large(raw: &str) -> Option<Url> {
@@ -155,9 +155,16 @@ pub(crate) fn upgrade_artstation_cover_to_large(raw: &str) -> Option<Url> {
         return None;
     }
     let path = url.path();
-    let idx = path.find("/smaller_square/")?;
+    let (idx, segment_len) = [
+        "/smaller_square/",
+        "/small_square/",
+        "/micro_square/",
+        "/medium/",
+    ]
+    .iter()
+    .find_map(|segment| path.find(segment).map(|pos| (pos, segment.len())))?;
     let prefix = &path[..idx];
-    let suffix = &path[idx + "/smaller_square/".len()..];
+    let suffix = &path[idx + segment_len..];
     let clean_prefix = match prefix.rsplit_once('/') {
         Some((head, ts)) if ts.len() == 14 && ts.bytes().all(|b| b.is_ascii_digit()) => head,
         _ => prefix,

@@ -130,6 +130,7 @@ impl AutomationConfig {
                     SelectionMode::Sequential
                 },
                 avoid_recent_count: usize::from(legacy.shuffle),
+                favorite_weight: 1,
                 placement: Placement::Fill,
                 updated_at: Utc::now(),
                 deleted_at: None,
@@ -212,6 +213,12 @@ pub fn validate_rotation_rule(rule: &RotationRule) -> Result<(), AutomationConfi
     }
     if rule.sources.is_empty() {
         return fail("sources", "at least one candidate source is required");
+    }
+    if !(1..=10).contains(&rule.favorite_weight) {
+        return fail(
+            "favorite_weight",
+            "favorite weight must be between 1 and 10",
+        );
     }
     for (index, trigger) in rule.triggers.iter().enumerate() {
         match trigger {

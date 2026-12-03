@@ -4,27 +4,23 @@ import '../../../capabilities/wallpaper_actions.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/app_state_models.dart';
 import '../../../models/wallpaper_asset.dart';
-import '../../../services/wallpaper_operations_service.dart';
-import '../../../services/wallpaper_transaction_store.dart';
 import '../../../widgets/pages/page_components.dart';
 import '../../../widgets/pages/page_labels.dart';
 import '../../../widgets/still_glass_dialog.dart';
 import '../../../widgets/wallpaper_image.dart';
 import '../history.dart';
-import 'recovery_panel.dart';
 
-/// Reads the session's existing history projection. Clear and recovery commands
+/// Reads the session's existing history projection. Clear and retry commands
 /// are injected session entry points and therefore keep their execution queue.
 class WallpaperHistoryPage extends StatefulWidget {
   const WallpaperHistoryPage({
     super.key,
     required this.history,
-    required this.operations,
     required this.actions,
-    required this.resolve,
     required this.retry,
     required this.clear,
     required this.assetLookup,
+    this.resolveEntryAsset,
     this.showAsset,
     this.isFavorite,
     this.onToggleFavorite,
@@ -33,15 +29,11 @@ class WallpaperHistoryPage extends StatefulWidget {
   });
 
   final WallpaperHistory history;
-  final WallpaperOperationsService operations;
   final WallpaperActions actions;
-  final Future<void> Function(
-    String id,
-    WallpaperTransactionResolution resolution,
-  )
-  resolve;
   final Future<void> Function() retry, clear;
   final WallpaperAsset? Function(String id) assetLookup;
+  final WallpaperAsset? Function(WallpaperHistoryEntry entry)?
+  resolveEntryAsset;
   final void Function(String id)? showAsset;
   final bool Function(String id)? isFavorite;
   final void Function(String id)? onToggleFavorite;
@@ -123,16 +115,7 @@ class _WallpaperHistoryPageState extends State<WallpaperHistoryPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            WallpaperSessionRecoveryPanel(
-              operations: widget.operations,
-              actions: widget.actions,
-              resolve: widget.resolve,
-              retry: widget.retry,
-              assetLookup: widget.assetLookup,
-            ),
-            if (historyError != null &&
-                historyError !=
-                    widget.operations.transactions.error?.toString()) ...[
+            if (historyError != null) ...[
               SelectableText(
                 historyError,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -171,19 +154,22 @@ class _WallpaperHistoryPageState extends State<WallpaperHistoryPage> {
                 Builder(
                   builder: (context) {
                     final entry = entries[i];
-                    final asset = widget.assetLookup(entry.wallpaperId);
+                    final asset =
+                        widget.resolveEntryAsset?.call(entry) ??
+                        widget.assetLookup(entry.wallpaperId);
                     return TonalSection(
                       padding: EdgeInsets.zero,
                       child: _HistoryRow(
                         entry: entry,
                         asset: asset,
+                        displaysLoaded: widget.actions.view.targets.isNotEmpty,
                         busy: _busy || applying,
                         favorite:
                             asset != null &&
                             (widget.isFavorite?.call(asset.id) ?? false),
                         onTap: asset == null || widget.showAsset == null
                             ? null
-                            : () => widget.showAsset!(entry.wallpaperId),
+                            : () => widget.showAsset!(asset.id),
                         onReapply:
                             asset == null || !widget.actions.view.canSetDesktop
                             ? null
@@ -215,6 +201,7 @@ class _HistoryRow extends StatelessWidget {
   const _HistoryRow({
     required this.entry,
     required this.asset,
+    required this.displaysLoaded,
     required this.busy,
     required this.favorite,
     required this.onTap,
@@ -223,6 +210,7 @@ class _HistoryRow extends StatelessWidget {
   });
   final WallpaperHistoryEntry entry;
   final WallpaperAsset? asset;
+  final bool displaysLoaded;
   final bool busy;
   final bool favorite;
   final VoidCallback? onTap;
@@ -232,13 +220,24 @@ class _HistoryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final target = entry.action == HistoryAction.lockScreen
-        ? l10n.targetLockScreen
-        : entry.displayTarget == 0
-        ? l10n.allDisplays
-        : entry.displayTarget == null
-        ? l10n.historyDisconnectedDisplay
-        : l10n.targetDisplay(entry.displayTarget!);
+    final String? target;
+    if (entry.action == HistoryAction.lockScreen) {
+      target = l10n.targetLockScreen;
+    } else if (entry.displayTarget == 0) {
+      target = l10n.allDisplays;
+    } else if (entry.displayName != null &&
+        entry.displayName!.trim().isNotEmpty) {
+      target = entry.displayName!.trim();
+    } else if (entry.displayTarget != null) {
+      target = l10n.targetDisplay(entry.displayTarget!);
+    } else if (entry.displayId != null && displaysLoaded) {
+      target = l10n.historyDisconnectedDisplay;
+    } else {
+      target = null;
+    }
+    final subtitle = target == null
+        ? historyActionLabel(l10n, entry.action)
+        : '${historyActionLabel(l10n, entry.action)} · $target';
     final previewPath = asset?.assetPath ?? entry.assetPath;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -264,7 +263,9 @@ class _HistoryRow extends StatelessWidget {
                           ),
                         )
                       : WallpaperImage(
-                          path: previewPath,
+                          path: asset?.thumbnailPath ?? previewPath,
+                          fallbackPath: previewPath,
+                          cacheWidth: 320,
                           revision: asset?.id ?? entry.wallpaperId,
                           fit: BoxFit.cover,
                         ),
@@ -282,9 +283,7 @@ class _HistoryRow extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        '${historyActionLabel(l10n, entry.action)} · $target',
-                      ),
+                      Text(subtitle),
                       if (!entry.success)
                         Tooltip(
                           message: entry.error ?? l10n.historyFailed,

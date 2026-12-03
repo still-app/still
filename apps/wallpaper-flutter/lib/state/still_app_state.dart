@@ -10,6 +10,8 @@ import '../application/persistence.dart';
 import '../application/state_snapshots.dart';
 import '../application/tray_integration.dart';
 import '../application/wallpaper_sync_auth.dart';
+import '../capabilities/wallpaper_actions.dart'
+    show UnresolvedWallpaperTransactions;
 import '../features/account_workspace/controller.dart';
 import '../features/account_workspace/sync_domains.dart';
 import '../features/automation_workspace/controller.dart';
@@ -20,8 +22,10 @@ import '../features/sources_workspace/controller.dart';
 import '../features/wallpaper_session/controller.dart';
 import '../features/wallpaper_session/displays.dart';
 import '../features/wallpaper_sync/controller.dart';
+import '../features/wallpaper_sync/peer_feed_hydrator.dart';
 import '../features/widgets_workspace/controller.dart';
 import '../l10n/l10n.dart';
+import '../models/asset_identity.dart';
 import '../models/persisted_app_data.dart';
 import '../models/plugin_ui.dart';
 import '../models/source_plugin.dart';
@@ -87,6 +91,15 @@ class StillAppState extends ChangeNotifier {
     final tasteProfile = LocalTasteProfile(
       storagePath: '${_wallpaperService.paths.root}/taste_profile.json',
     );
+    _wallpaperService.ensureOriginal = (assetId) async {
+      if (!_coreBridge.available || !isCoreAssetId(assetId)) return null;
+      final result = await _coreBridge.ensureOriginalAsset(assetId);
+      if (result['upgraded'] == true && !_disposed) {
+        unawaited(library.refreshSources());
+      }
+      final path = result['localPath'];
+      return path is String && path.isNotEmpty ? path : null;
+    };
     library = LibraryWorkspaceController(
       core: _coreBridge,
       localStore: localStore,
@@ -95,11 +108,15 @@ class StillAppState extends ChangeNotifier {
       contentPolicy: ContentPolicyController(_coreBridge),
       initialAssets: initialWallpapers,
       onChanged: _libraryChanged,
-      shuffleSeed: _coreBridge is NativeCoreBridge
-          ? DateTime.now().microsecondsSinceEpoch
-          : null,
       primaryDisplaySize: _primaryDisplaySize,
       tasteProfile: tasteProfile,
+      isBootstrapping: () => bootstrapping,
+      tileSize: () => _galleryTileSize,
+      onTileSizeChanged: (value) {
+        _galleryTileSize = value;
+        settingsWorkspace.setGalleryTileSize(value);
+      },
+      onLocalPersistenceChanged: () => _persistence.scheduleLocalState(),
     );
     _logSink = logSink ?? PortableLogService(paths: _wallpaperService.paths);
     settingsWorkspace = SettingsWorkspaceController(
@@ -214,14 +231,29 @@ class StillAppState extends ChangeNotifier {
       () => resolveCurrentDesktopAsset(wallpaperSession, library),
     );
     _sessionReady = true;
-    final downloadPolicy = DownloadPolicy(
+    _downloadPolicy = DownloadPolicy(
       wifiOnly: () => settingsWorkspace.wifiOnly,
       quality: () => settingsWorkspace.downloadQuality,
     );
     sources = SourceManager(
       _coreBridge,
       onLibraryChanged: library.refreshSources,
-      downloadPolicy: downloadPolicy,
+      onPeerHydrate: (instances) {
+        if (!wallpaperSync.pluginEnabled ||
+            !wallpaperSync.lanEnabled ||
+            !wallpaperSync.lanServerRunning) {
+          return Future.value((imported: 0, reused: 0));
+        }
+        return PeerFeedHydrator(
+          paths: _wallpaperService.paths,
+          bridge: _coreBridge,
+          listLocalAssets: () => library.assets,
+          onlinePeers: () => wallpaperSync.onlinePairedLanPeers,
+          requestFeedManifest: wallpaperSync.requestPeerFeedManifest,
+          downloadPeerBlob: wallpaperSync.downloadPeerBlob,
+        ).hydrateForInstances(instances);
+      },
+      downloadPolicy: _downloadPolicy,
       maxConcurrentSources: _coreBridge is NativeCoreBridge ? 3 : 1,
     );
     library.attachSourceManager(sources);
@@ -249,7 +281,7 @@ class StillAppState extends ChangeNotifier {
       ui: pluginUi,
       widgets: widgetsWorkspace,
       download: (url, maxBytes) async {
-        await downloadPolicy.check();
+        await _downloadPolicy.check();
         return downloadChannelFile(url, maxBytes);
       },
       onCatalogChanged: () {
@@ -266,7 +298,9 @@ class StillAppState extends ChangeNotifier {
       reloadCatalog: pluginsWorkspace.reloadAfterCommit,
       inventoryError: () => pluginsWorkspace.inventoryError,
       onConfigurationChanged: _sourceConfigurationChanged,
+      isBootstrapping: () => bootstrapping,
     )..addListener(_notifyIfActive);
+    _pluginsReady = true;
     final resolvedSyncService =
         syncService ?? PortableOidcSyncService(paths: _wallpaperService.paths);
     accountWorkspace = AccountWorkspaceController(
@@ -305,12 +339,13 @@ class StillAppState extends ChangeNotifier {
       library: library,
       wallpaperSession: wallpaperSession,
       lastManualApplyUtc: () => _lastManualDesktopApplyUtc,
-      downloadPolicy: downloadPolicy,
+      downloadPolicy: _downloadPolicy,
     )..addListener(_notifyIfActive);
     _wallpaperSyncBridge = WallpaperSyncStateBridge(
       account: accountWorkspace,
       pluginUi: pluginUi,
       wallpaperSync: wallpaperSync,
+      syncService: resolvedSyncService,
     );
     _snapshots = ApplicationSnapshots(
       library: library,
@@ -329,6 +364,7 @@ class StillAppState extends ChangeNotifier {
     _dataSession = ApplicationDataSession(
       bridge: _coreBridge,
       handoff: (closed) async {
+        if (closed) _cancelDeferredBackground();
         final bridge = _coreBridge;
         if (bridge is NativeCoreBridge && bridge.profileLeaseReady) {
           await WindowControl.setDataMaintenance(closed);
@@ -360,6 +396,12 @@ class StillAppState extends ChangeNotifier {
   }
 
   bool _sessionReady = false;
+  bool _pluginsReady = false;
+  bool get bootstrapping =>
+      (_coreBridge is NativeCoreBridge &&
+          _initializationFuture != null &&
+          !_initializationComplete) ||
+      (_pluginsReady && pluginsWorkspace.bootstrapping);
 
   (int, int) _primaryDisplaySize() {
     if (!_sessionReady) return (0, 0);
@@ -370,6 +412,10 @@ class StillAppState extends ChangeNotifier {
   }
 
   void _refreshLibrarySourceCatalog() {
+    sources.setSearchablePlugins([
+      for (final plugin in _sourcePlugins)
+        if (plugin.supportsSearch) plugin.id,
+    ]);
     final knownSources = [
       for (final plugin in _sourcePlugins)
         WallpaperSource(plugin.id, plugin.name),
@@ -426,14 +472,25 @@ class StillAppState extends ChangeNotifier {
 
   void initializePlatform() => unawaited(initialize());
 
-  Future<void> initialize() => _initializationFuture ??= _initialize();
+  Future<void> initialize() {
+    if (_initializationFuture case final pending?) return pending;
+    final task = _initialize();
+    _initializationFuture = task;
+    if (_coreBridge is NativeCoreBridge) {
+      library.notifyBootstrapChanged();
+      sourcesWorkspace.notifyBootstrapChanged();
+    }
+    return task;
+  }
 
   Future<void> prepareToQuit() async {
+    _cancelDeferredBackground();
     await initialize();
     await _dataSession.shutdown();
   }
 
   late final LibraryWorkspaceController library;
+  String _galleryTileSize = 'comfortable';
   final WallpaperApplicationService _wallpaperService;
   late final AppStateRepository _stateRepository;
 
@@ -489,11 +546,38 @@ class StillAppState extends ChangeNotifier {
   late final ApplicationSnapshots _snapshots;
   late final ApplicationPersistence _persistence;
   Future<void>? _initializationFuture;
+  Timer? _deferredBackgroundTimer;
   bool _initializationComplete = false;
+
+  void _cancelDeferredBackground() {
+    _deferredBackgroundTimer?.cancel();
+    _deferredBackgroundTimer = null;
+  }
+
+  void _scheduleDeferredBackground() {
+    _cancelDeferredBackground();
+    _deferredBackgroundTimer = Timer(const Duration(milliseconds: 1500), () {
+      _deferredBackgroundTimer = null;
+      if (_disposed || _dataOperationsPaused) return;
+      library.startBackgroundLoading();
+      if (settingsWorkspace.autoCheckUpdates) {
+        unawaited(settingsWorkspace.checkForUpdates(silent: true));
+      }
+      accountWorkspace.startBackground();
+      if (accountWorkspace.syncEnabled) {
+        unawaited(accountWorkspace.synchronizeNow());
+      }
+      pluginsWorkspace.startBackground();
+    });
+  }
+
   String? _commandError;
   final ValueNotifier<int> _galleryRevision = ValueNotifier(0);
   final ValueNotifier<int> _detailRevision = ValueNotifier(0);
 
+  late final DownloadPolicy _downloadPolicy;
+  final Set<String> _upgradingOriginalIds = {};
+  final Set<String> _checkedOriginalIds = {};
   late final WallpaperSession wallpaperSession;
 
   late final AutomationWorkspaceController automationWorkspace;
@@ -577,13 +661,7 @@ class StillAppState extends ChangeNotifier {
 
   Future<int> _recoverWallpaperTransactions() => wallpaperSession.recover();
 
-  void _clearSelectionIfHidden() {
-    if (library.view.selected != null &&
-        !library.view.visible.any(
-          (asset) => asset.id == library.view.selected!.id,
-        ))
-      library.select(null);
-  }
+  void _clearSelectionIfHidden() => library.clearSelectionIfHidden();
 
   void _notifySyncIfInitialized() {
     if (!_disposed && _initializationComplete) {
@@ -613,15 +691,16 @@ class StillAppState extends ChangeNotifier {
       installBundled: _coreBridge is NativeCoreBridge,
     );
     if (_disposed) return;
+    var defaultSourcesBootstrapped = false;
     if (_coreBridge is NativeCoreBridge) {
       try {
-        final bootstrapped = await bootstrapDefaultSources(
+        defaultSourcesBootstrapped = await bootstrapDefaultSources(
           bridge: _coreBridge,
           plugins: pluginsWorkspace,
           sources: sources,
           localeTag: settingsWorkspace.locale.value?.toLanguageTag(),
         );
-        if (bootstrapped && !_disposed) {
+        if (defaultSourcesBootstrapped && !_disposed) {
           _refreshLibrarySourceCatalog();
         }
       } catch (error) {
@@ -629,8 +708,17 @@ class StillAppState extends ChangeNotifier {
       }
     }
     if (_disposed) return;
-    await library.refreshSources();
+    if (defaultSourcesBootstrapped ||
+        pluginsWorkspace.lastBootstrapUpdated ||
+        library.assets.isEmpty ||
+        _coreBridge is! NativeCoreBridge) {
+      await library.refreshSources();
+    }
     if (_disposed) return;
+    final native = _coreBridge is NativeCoreBridge;
+    if (!native) {
+      library.startBackgroundLoading();
+    }
     await Future.wait([_initializePlatform(), settingsWorkspace.initialize()]);
     if (_disposed) return;
     if (_coreBridge.available) await automationWorkspace.initialize();
@@ -640,14 +728,15 @@ class StillAppState extends ChangeNotifier {
     await _wallpaperSyncBridge.initializeAndSyncAccount();
     if (_disposed) return;
     _initializationComplete = true;
+    library.notifyBootstrapChanged();
+    sourcesWorkspace.notifyBootstrapChanged();
     _persistence.initialized();
     _scheduleStatePersist();
     _scheduleSettingsPersist();
-    if (_coreBridge is NativeCoreBridge && settingsWorkspace.autoCheckUpdates) {
-      unawaited(settingsWorkspace.checkForUpdates(silent: true));
+    if (!native) {
+      accountWorkspace.startBackground();
+      if (accountWorkspace.syncEnabled) await accountWorkspace.synchronizeNow();
     }
-    accountWorkspace.startBackground();
-    if (accountWorkspace.syncEnabled) await accountWorkspace.synchronizeNow();
     if (_disposed) return;
     try {
       await automationWorkspace.runtime.manual(
@@ -655,13 +744,18 @@ class StillAppState extends ChangeNotifier {
         (lease) => _recoverWallpaperTransactions(),
         pauseAutomation: false,
       );
+    } on UnresolvedWallpaperTransactions {
+      // Surfaced via WallpaperSessionRecoveryPanel and window_actions.
     } catch (error) {
       wallpaperSession.history.recordError(error);
     }
     await automationWorkspace.runtime.start();
     if (_disposed) return;
-    library.startBackgroundLoading();
-    pluginsWorkspace.startBackground();
+    if (native) {
+      if (!_dataOperationsPaused) _scheduleDeferredBackground();
+    } else {
+      pluginsWorkspace.startBackground();
+    }
     _tray = StillTrayIntegration(
       library: library,
       wallpaperSession: wallpaperSession,
@@ -728,6 +822,8 @@ class StillAppState extends ChangeNotifier {
   void _applyPersistedSettings(PersistedAppSettings saved) {
     wallpaperSession.restoreSettings(saved);
     settingsWorkspace.restorePreferences(saved);
+    _galleryTileSize = settingsWorkspace.galleryTileSize;
+    library.notifyTileSizeChanged();
     accountWorkspace.restorePreferences(
       AccountSyncPreferences.fromPersisted(
         enabled: saved.syncEnabled,
@@ -749,6 +845,8 @@ class StillAppState extends ChangeNotifier {
 
   void _settingsChanged() {
     if (!_disposed) {
+      _galleryTileSize = settingsWorkspace.galleryTileSize;
+      library.notifyTileSizeChanged();
       if (_initializationComplete) wallpaperSync.handleNetworkPolicyChanged();
       _refreshDetail();
       notifyListeners();
@@ -778,7 +876,36 @@ class StillAppState extends ChangeNotifier {
 
   void _refreshDetail() {
     _updateStoryTranslation();
+    _maybeUpgradeSelectedAsset(library.view.selected);
     _detailRevision.value++;
+  }
+
+  void _maybeUpgradeSelectedAsset(WallpaperAsset? asset) {
+    if (!_initializationComplete || _disposed || !_coreBridge.available) return;
+    if (asset == null || !isCoreAssetId(asset.id)) return;
+    final needsUpgrade =
+        asset.isPreview ||
+        (asset.sourcePluginId == WallpaperSource.unsplash.name &&
+            asset.width > 0 &&
+            asset.width <= 1080 &&
+            asset.height <= 1080);
+    if (!needsUpgrade) return;
+    if (_upgradingOriginalIds.contains(asset.id) ||
+        _checkedOriginalIds.contains(asset.id)) {
+      return;
+    }
+    _upgradingOriginalIds.add(asset.id);
+    unawaited(() async {
+      try {
+        await _downloadPolicy.check();
+        _checkedOriginalIds.add(asset.id);
+        await _wallpaperService.ensureOriginal?.call(asset.id);
+      } catch (_) {
+        // Offline, Wi-Fi-only paused, or unavailable original retains preview.
+      } finally {
+        _upgradingOriginalIds.remove(asset.id);
+      }
+    }());
   }
 
   void _updateStoryTranslation() {
@@ -802,6 +929,7 @@ class StillAppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _cancelDeferredBackground();
     _tray?.dispose();
     library.metadata.removeListener(_notifySyncIfInitialized);
     library.taste.removeListener(_notifySyncIfInitialized);

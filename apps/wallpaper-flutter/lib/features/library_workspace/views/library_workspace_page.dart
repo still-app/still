@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:material_ui/material_ui.dart';
@@ -70,9 +72,13 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
       widget.view.activeView,
     ),
   );
+  final Key _centerKey = const ValueKey('library-home-center');
   final Map<String, GlobalKey> _tileKeys = {};
   final ValueNotifier<bool> _dockControlsOpen = ValueNotifier(false);
-  bool _scheduled = false, _resizing = false;
+  bool _scheduled = false, _resizing = false, _userScrolledUp = false;
+  late double _lastScrollOffset = widget.controller.scrollOffsetFor(
+    widget.view.activeView,
+  );
   Size? _viewport;
   @override
   void initState() {
@@ -93,6 +99,10 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
     }
     if (oldWidget.view.activeView != widget.view.activeView) {
       _dockControlsOpen.value = false;
+    }
+    if (_tileKeys.length > widget.view.visible.length + 64) {
+      final keepIds = {for (final asset in widget.view.visible) asset.id};
+      _tileKeys.removeWhere((id, _) => !keepIds.contains(id));
     }
   }
 
@@ -165,23 +175,39 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
   }
 
   void _scrolled() {
+    final isHome = widget.view.activeView == LibraryView.home;
+    final offset = _scroll.offset;
+    if (isHome && (offset < _lastScrollOffset - 4 || offset < 0)) {
+      _userScrolledUp = true;
+    }
+    _lastScrollOffset = offset;
     widget.controller.setScrollOffset(
-      _scroll.offset.clamp(0, double.infinity),
+      isHome ? offset : offset.clamp(0, double.infinity),
       view: widget.view.activeView,
     );
     _scheduleLoad();
   }
 
   void _scheduleLoad() {
-    if (_scheduled || !mounted || widget.view.activeView != LibraryView.home)
+    if (_scheduled || !mounted || widget.view.activeView != LibraryView.home) {
       return;
+    }
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
-      if (!mounted) return;
+      if (!mounted || widget.view.activeView != LibraryView.home) return;
       final nearEnd =
           _scroll.hasClients &&
-          _scroll.position.extentAfter < _scroll.position.viewportDimension * 4;
+          _scroll.position.extentAfter <
+              _scroll.position.viewportDimension * 2.0;
+      final nearStart =
+          _userScrolledUp &&
+          _scroll.hasClients &&
+          _scroll.position.extentBefore <
+              _scroll.position.viewportDimension * 1.5;
+      if (nearStart) {
+        unawaited(widget.controller.loadEarlier());
+      }
       unawaited(widget.controller.ensureMore(nearEnd: nearEnd));
     });
   }
@@ -219,11 +245,20 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
                       builder: (context, ambient, _) {
                         if (ambient == null) return const SizedBox.shrink();
                         return RepaintBoundary(
-                          child: WallpaperImage(
-                            path: ambient.path,
-                            cacheWidth: 256,
-                            revision: ambient.id,
-                            fit: BoxFit.cover,
+                          child: ClipRect(
+                            child: ImageFiltered(
+                              imageFilter: ImageFilter.blur(
+                                sigmaX: 18,
+                                sigmaY: 18,
+                                tileMode: TileMode.clamp,
+                              ),
+                              child: WallpaperImage(
+                                path: ambient.path,
+                                cacheWidth: 160,
+                                revision: ambient.id,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
                           ),
                         );
                       },
@@ -231,6 +266,7 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
                     const RepaintBoundary(
                       child: StillGlassSurface(
                         key: ValueKey('gallery-glass-background'),
+                        blurSigma: 0,
                         surfaceColor: Color(0xFF20252A),
                         surfaceOpacity: .62,
                         child: SizedBox.expand(),
@@ -240,61 +276,122 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
                 ),
               ),
               Positioned.fill(
-                child: CustomScrollView(
-                  controller: _scroll,
-                  scrollCacheExtent: const ScrollCacheExtent.viewport(0.75),
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: ValueListenableBuilder<bool>(
-                        valueListenable: widget.controller.searchOpenListenable,
-                        builder: (context, searchOpen, _) {
-                          final activeView = widget.view.activeView;
-                          final isSaved = activeView == LibraryView.saved;
-                          final hasQuery = widget.controller.view.query.search
-                              .trim()
-                              .isNotEmpty;
-                          if (!isSaved && !searchOpen && !hasQuery) {
-                            return const SizedBox.shrink();
-                          }
-                          return LibrarySearchStrip(
-                            controller: widget.controller,
-                            view: activeView,
-                            showImport: isSaved,
-                            dismissible: !isSaved,
-                            autofocus: !isSaved && searchOpen,
-                          );
-                        },
-                      ),
-                    ),
-                    _WallpaperMasonry(
-                      controller: widget.controller,
-                      tileKeyFor: _keyForTile,
-                    ),
-                    if (widget.view.activeView == LibraryView.home)
-                      SliverToBoxAdapter(
-                        child: _LibraryUpdateStatus(
+                child: Column(
+                  children: [
+                    ListenableBuilder(
+                      listenable: Listenable.merge([
+                        widget.controller.searchOpenListenable,
+                        widget.controller,
+                      ]),
+                      builder: (context, _) {
+                        final activeView = widget.view.activeView;
+                        final isSaved = activeView == LibraryView.saved;
+                        final query = widget.controller.view.query;
+                        final hasQuery =
+                            query.search.trim().isNotEmpty ||
+                            query.hasAestheticFilters;
+                        if (!isSaved &&
+                            !widget.controller.searchOpenListenable.value &&
+                            !hasQuery) {
+                          return const SizedBox.shrink();
+                        }
+                        return LibrarySearchStrip(
                           controller: widget.controller,
-                        ),
-                      ),
-                    SliverToBoxAdapter(
-                      child: ListenableBuilder(
-                        listenable: Listenable.merge([
-                          widget.controller.dockGeometryListenable,
-                          _dockControlsOpen,
-                        ]),
-                        builder: (context, _) {
-                          final geo =
-                              widget.controller.dockGeometryListenable.value;
-                          final layout = ImageIslandLayout.fromMetrics(
-                            viewport,
-                            hasSelection: geo.hasSelection,
-                            wideProse: geo.wideProse,
-                            controlsOpen:
-                                geo.hasSelection && _dockControlsOpen.value,
-                            textScale: textScale,
-                          );
-                          return SizedBox(height: layout.height + 40);
+                          view: activeView,
+                          showImport: isSaved,
+                          dismissible: !isSaved,
+                          autofocus:
+                              !isSaved &&
+                              widget.controller.searchOpenListenable.value,
+                        );
+                      },
+                    ),
+                    Expanded(
+                      child: Listener(
+                        onPointerSignal: (event) {
+                          if (widget.view.activeView == LibraryView.home &&
+                              event is PointerScrollEvent &&
+                              event.scrollDelta.dy < 0 &&
+                              _scroll.hasClients &&
+                              _scroll.position.extentBefore <
+                                  _scroll.position.viewportDimension) {
+                            _userScrolledUp = true;
+                            unawaited(widget.controller.loadEarlier());
+                          }
                         },
+                        child: NotificationListener<OverscrollNotification>(
+                          onNotification: (notification) {
+                            if (widget.view.activeView == LibraryView.home &&
+                                notification.overscroll < 0) {
+                              _userScrolledUp = true;
+                              unawaited(widget.controller.loadEarlier());
+                            }
+                            return false;
+                          },
+                          child: CustomScrollView(
+                            controller: _scroll,
+                            center: widget.view.activeView == LibraryView.home
+                                ? _centerKey
+                                : null,
+                            scrollCacheExtent: const ScrollCacheExtent.viewport(
+                              0.35,
+                            ),
+                            slivers: [
+                              if (widget.view.activeView == LibraryView.home &&
+                                  widget
+                                      .controller
+                                      .view
+                                      .earlierVisible
+                                      .isNotEmpty)
+                                _WallpaperMasonry(
+                                  controller: widget.controller,
+                                  tileKeyFor: _keyForTile,
+                                  wallpapers:
+                                      widget.controller.view.earlierVisible,
+                                  allowEmptyPlaceholder: false,
+                                ),
+                              _WallpaperMasonry(
+                                key: widget.view.activeView == LibraryView.home
+                                    ? _centerKey
+                                    : null,
+                                controller: widget.controller,
+                                tileKeyFor: _keyForTile,
+                                wallpapers: widget.controller.view.visible,
+                              ),
+                              if (widget.view.activeView == LibraryView.home)
+                                SliverToBoxAdapter(
+                                  child: _LibraryUpdateStatus(
+                                    controller: widget.controller,
+                                  ),
+                                ),
+                              SliverToBoxAdapter(
+                                child: ListenableBuilder(
+                                  listenable: Listenable.merge([
+                                    widget.controller.dockGeometryListenable,
+                                    _dockControlsOpen,
+                                  ]),
+                                  builder: (context, _) {
+                                    final geo = widget
+                                        .controller
+                                        .dockGeometryListenable
+                                        .value;
+                                    final layout =
+                                        ImageIslandLayout.fromMetrics(
+                                          viewport,
+                                          hasSelection: geo.hasSelection,
+                                          wideProse: geo.wideProse,
+                                          controlsOpen:
+                                              geo.hasSelection &&
+                                              _dockControlsOpen.value,
+                                          textScale: textScale,
+                                        );
+                                    return SizedBox(height: layout.height + 40);
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -331,7 +428,9 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
                       decoration: const BoxDecoration(),
                       duration: Duration(
                         milliseconds:
-                            _resizing || MediaQuery.disableAnimationsOf(context)
+                            _resizing ||
+                                widget.controller.bootstrapping ||
+                                MediaQuery.disableAnimationsOf(context)
                             ? 0
                             : 360,
                       ),
@@ -361,64 +460,151 @@ class _LibraryUpdateStatus extends StatelessWidget {
   final LibraryWorkspaceController controller;
   @override
   Widget build(BuildContext context) {
-    final state = controller.view.feed;
-    final failures = [
-      for (final source in state.instances)
-        for (final failure in source.failures.values)
-          '${source.name}: $failure',
-    ];
-    return DefaultTextStyle.merge(
-      style: const TextStyle(color: Colors.white),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            if (state.waitingForWifi) Text(context.l10n.downloadWaitingForWifi),
-            if (state.ended &&
-                state.canRefresh &&
-                failures.isEmpty &&
-                state.error == null)
-              Text(context.l10n.libraryStreamEnd),
-            if (failures.isNotEmpty)
-              ExpansionTile(
-                textColor: Colors.white,
-                collapsedTextColor: Colors.white,
-                iconColor: Colors.white,
-                collapsedIconColor: Colors.white,
-                title: Text(
-                  context.l10n.libraryUpdateFailures(failures.length),
-                ),
-                children: [SelectableText(failures.join('\n'))],
-              ),
-            if (state.error case final error?) SelectableText(error),
-            if (failures.isNotEmpty || state.error != null)
-              TextButton.icon(
-                key: const ValueKey('retry-library-stream'),
-                onPressed: state.busy ? null : controller.retrySources,
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  disabledForegroundColor: Colors.white.withValues(alpha: 0.42),
-                ),
-                icon: const Icon(Icons.refresh),
-                label: Text(context.l10n.refresh),
-              ),
-          ],
-        ),
-      ),
+    return ValueListenableBuilder<LibraryFeedState?>(
+      valueListenable: controller.feedStateListenable,
+      builder: (context, feedState, _) {
+        final state = feedState ?? controller.view.feed;
+        final failures = [
+          for (final source in state.instances)
+            for (final failure in source.failures.values)
+              '${source.name}: $failure',
+        ];
+        final showLoading = state.busy || state.loading;
+        final showEnd =
+            state.ended &&
+            state.canRefresh &&
+            failures.isEmpty &&
+            state.error == null;
+        if (!showLoading &&
+            !state.waitingForWifi &&
+            !showEnd &&
+            failures.isEmpty &&
+            state.error == null) {
+          return const SizedBox.shrink();
+        }
+        return DefaultTextStyle.merge(
+          style: const TextStyle(color: Colors.white),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                if (showLoading)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white.withValues(alpha: 0.72),
+                        ),
+                      ),
+                      if (state.updateLabel case final label?
+                          when label.isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                if (state.waitingForWifi)
+                  Text(context.l10n.downloadWaitingForWifi),
+                if (showEnd) Text(context.l10n.libraryStreamEnd),
+                if (failures.isNotEmpty)
+                  ExpansionTile(
+                    textColor: Colors.white,
+                    collapsedTextColor: Colors.white,
+                    iconColor: Colors.white,
+                    collapsedIconColor: Colors.white,
+                    title: Text(
+                      context.l10n.libraryUpdateFailures(failures.length),
+                    ),
+                    children: [SelectableText(failures.join('\n'))],
+                  ),
+                if (state.error case final error?) SelectableText(error),
+                if (failures.isNotEmpty || state.error != null)
+                  TextButton.icon(
+                    key: const ValueKey('retry-library-stream'),
+                    onPressed: state.busy ? null : controller.retrySources,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      disabledForegroundColor: Colors.white.withValues(
+                        alpha: 0.42,
+                      ),
+                    ),
+                    icon: const Icon(Icons.refresh),
+                    label: Text(context.l10n.refresh),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
 class _WallpaperMasonry extends StatelessWidget {
-  const _WallpaperMasonry({required this.controller, required this.tileKeyFor});
+  const _WallpaperMasonry({
+    super.key,
+    required this.controller,
+    required this.tileKeyFor,
+    required this.wallpapers,
+    this.allowEmptyPlaceholder = true,
+  });
 
   final LibraryWorkspaceController controller;
   final GlobalKey Function(String id) tileKeyFor;
+  final List<WallpaperAsset> wallpapers;
+  final bool allowEmptyPlaceholder;
+
+  static int _columnsForExtent(double width, String tileSize) {
+    return switch (tileSize) {
+      'large' =>
+        width >= 2400
+            ? 4
+            : width >= 1600
+            ? 3
+            : width >= 900
+            ? 2
+            : 1,
+      'compact' =>
+        width >= 2560
+            ? 6
+            : width >= 1920
+            ? 5
+            : width >= 1280
+            ? 4
+            : width >= 760
+            ? 3
+            : 2,
+      _ =>
+        width >= 2400
+            ? 5
+            : width >= 1600
+            ? 4
+            : width >= 900
+            ? 3
+            : 2,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
-    final wallpapers = controller.view.visible;
     if (wallpapers.isEmpty) {
+      if (!allowEmptyPlaceholder) {
+        return const SliverToBoxAdapter(child: SizedBox.shrink());
+      }
       final isHome = controller.view.activeView == LibraryView.home;
       final search = controller.view.query.search.trim();
       return SliverFillRemaining(
@@ -427,7 +613,11 @@ class _WallpaperMasonry extends StatelessWidget {
           child: ListenableBuilder(
             listenable: controller.masonryListenable,
             builder: (context, _) {
-              if (isHome && controller.view.feed.busy && search.isEmpty) {
+              if (isHome &&
+                  search.isEmpty &&
+                  (controller.view.feed.busy ||
+                      controller.view.feed.loading ||
+                      controller.bootstrapping)) {
                 return SizedBox.square(
                   dimension: 24,
                   child: CircularProgressIndicator(
@@ -475,17 +665,13 @@ class _WallpaperMasonry extends StatelessWidget {
     }
     final totalCount = wallpapers.length;
     final playing = controller.view.playing;
+    final tileSize = controller.view.tileSize;
     return SliverLayoutBuilder(
       builder: (context, constraints) {
-        final columnCount = constraints.crossAxisExtent >= 2560
-            ? 6
-            : constraints.crossAxisExtent >= 1920
-            ? 5
-            : constraints.crossAxisExtent >= 1280
-            ? 4
-            : constraints.crossAxisExtent >= 760
-            ? 3
-            : 2;
+        final columnCount = _columnsForExtent(
+          constraints.crossAxisExtent,
+          tileSize,
+        );
         final indices = {
           for (var index = 0; index < wallpapers.length; index++)
             'wallpaper-${wallpapers[index].id}': index,
@@ -510,6 +696,7 @@ class _WallpaperMasonry extends StatelessWidget {
               );
             },
             childCount: wallpapers.length,
+            addAutomaticKeepAlives: false,
             findChildIndexCallback: (key) =>
                 key is ValueKey<String> ? indices[key.value] : null,
           ),
@@ -600,101 +787,116 @@ class _MasonryTileSurfaceState extends State<_MasonryTileSurface> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final asset = widget.asset;
-    return MouseRegion(
-      onEnter: (_) {
-        if (!_hovered) setState(() => _hovered = true);
-      },
-      onExit: (_) {
-        if (_hovered) setState(() => _hovered = false);
-      },
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // Decode for the physical cover area. Fixed-size thumbnails can become
-          // undersized on dense displays or when a portrait is cropped to a tile.
-          final sourceWidth = asset.width > 0 ? asset.width : 1;
-          final sourceHeight = asset.height > 0 ? asset.height : 1;
-          final scaleX = constraints.maxWidth / sourceWidth;
-          final scaleY =
-              constraints.maxWidth / asset.tileAspectRatio / sourceHeight;
-          final coverScale =
-              (scaleX > scaleY ? scaleX : scaleY) *
-              MediaQuery.devicePixelRatioOf(context);
-          // Buckets avoid repeated decodes during the dock's layout animation.
-          final decodeWidth =
-              (((sourceWidth * coverScale).ceil() + 127) ~/ 128 * 128).clamp(
-                1,
-                sourceWidth,
-              );
-          final compact =
-              constraints.maxHeight < 120 || constraints.maxWidth < 180;
-          final edge = compact ? 4.0 : 8.0;
-          final buttonSize = compact ? 32.0 : 40.0;
-          final iconSize = compact ? 17.0 : 20.0;
-          final buttonStyle = IconButton.styleFrom(
-            fixedSize: Size.square(buttonSize),
-            minimumSize: Size.square(buttonSize),
-            maximumSize: Size.square(buttonSize),
-            padding: EdgeInsets.zero,
-            foregroundColor: Colors.white,
-            backgroundColor: Colors.black.withValues(alpha: 0.42),
-          );
-          return AspectRatio(
-            key: widget.tileKey,
-            aspectRatio: asset.tileAspectRatio,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                RepaintBoundary(
-                  key: ValueKey('wallpaper-image-layer-${asset.id}'),
-                  child: WallpaperImage(
-                    key: ValueKey('wallpaper-image-${asset.id}'),
-                    path: asset.thumbnailPath != null && decodeWidth <= 720
-                        ? asset.thumbnailPath!
-                        : asset.assetPath,
-                    cacheWidth: decodeWidth,
-                    revision: asset.id,
-                    fit: BoxFit.cover,
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) {
+          if (!_hovered) setState(() => _hovered = true);
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Decode for the physical cover area. Fixed-size thumbnails can become
+            // undersized on dense displays or when a portrait is cropped to a tile.
+            final sourceWidth = asset.width > 0 ? asset.width : 1;
+            final sourceHeight = asset.height > 0 ? asset.height : 1;
+            final scaleX = constraints.maxWidth / sourceWidth;
+            final scaleY =
+                constraints.maxWidth / asset.tileAspectRatio / sourceHeight;
+            final coverScale =
+                (scaleX > scaleY ? scaleX : scaleY) *
+                MediaQuery.devicePixelRatioOf(context);
+            final maxEdge = sourceWidth > sourceHeight
+                ? sourceWidth
+                : sourceHeight;
+            final thumbScale = maxEdge > 1280 ? 1280 / maxEdge : 1.0;
+            final estimatedThumbWidth = (sourceWidth * thumbScale).round();
+            // Buckets avoid repeated decodes during the dock's layout animation.
+            final maxDecodeWidth = sourceWidth.clamp(256, 1920);
+            final decodeWidth =
+                (((sourceWidth * coverScale).ceil() + 127) ~/ 128 * 128).clamp(
+                  256,
+                  maxDecodeWidth,
+                );
+            final compact =
+                constraints.maxHeight < 120 || constraints.maxWidth < 180;
+            final edge = compact ? 4.0 : 8.0;
+            final buttonSize = compact ? 32.0 : 40.0;
+            final iconSize = compact ? 17.0 : 20.0;
+            final buttonStyle = IconButton.styleFrom(
+              fixedSize: Size.square(buttonSize),
+              minimumSize: Size.square(buttonSize),
+              maximumSize: Size.square(buttonSize),
+              padding: EdgeInsets.zero,
+              foregroundColor: Colors.white,
+              backgroundColor: Colors.black.withValues(alpha: 0.42),
+            );
+            final useThumbnail =
+                asset.thumbnailPath != null &&
+                decodeWidth <= (estimatedThumbWidth * 1.5).round();
+            const basePlaceholder = Color(0xFF262C33);
+            final placeholderColor = asset.palette.isEmpty
+                ? basePlaceholder
+                : Color.lerp(basePlaceholder, asset.palette.first, 0.22)!;
+            return AspectRatio(
+              key: widget.tileKey,
+              aspectRatio: asset.tileAspectRatio,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  KeyedSubtree(
+                    key: ValueKey('wallpaper-image-layer-${asset.id}'),
+                    child: WallpaperImage(
+                      key: ValueKey('wallpaper-image-${asset.id}'),
+                      path: useThumbnail
+                          ? asset.thumbnailPath!
+                          : asset.assetPath,
+                      fallbackPath: useThumbnail ? asset.assetPath : null,
+                      cacheWidth: decodeWidth,
+                      revision: asset.id,
+                      placeholderColor: placeholderColor,
+                      fit: BoxFit.cover,
+                    ),
                   ),
-                ),
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(onTap: widget.onTap),
-                ),
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: widget.selectionListenable,
-                      builder: (context, selected, _) => AnimatedOpacity(
-                        duration: StillMotion.duration(
-                          context,
-                          const Duration(milliseconds: 180),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(onTap: widget.onTap),
+                  ),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: widget.selectionListenable,
+                        builder: (context, selected, _) => AnimatedOpacity(
+                          duration: StillMotion.duration(
+                            context,
+                            const Duration(milliseconds: 180),
+                          ),
+                          curve: StillMotion.curve,
+                          opacity: selected ? 1.0 : 0.0,
+                          child: selected
+                              ? TileGuideFrame(
+                                  key: ValueKey('guide-frame-${asset.id}'),
+                                  positionIndex: widget.positionIndex,
+                                  totalCount: widget.totalCount,
+                                  playing: widget.playing,
+                                  compact: compact,
+                                )
+                              : const SizedBox.shrink(),
                         ),
-                        curve: StillMotion.curve,
-                        opacity: selected ? 1.0 : 0.0,
-                        child: selected
-                            ? TileGuideFrame(
-                                key: ValueKey('guide-frame-${asset.id}'),
-                                positionIndex: widget.positionIndex,
-                                totalCount: widget.totalCount,
-                                playing: widget.playing,
-                                compact: compact,
-                              )
-                            : const SizedBox.shrink(),
                       ),
                     ),
                   ),
-                ),
-                Positioned(
-                  left: edge,
-                  right: edge,
-                  bottom: edge,
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: widget.selectionListenable,
-                    builder: (context, selected, _) => Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        RepaintBoundary(
-                          child: AnimatedSwitcher(
+                  Positioned(
+                    left: edge,
+                    right: edge,
+                    bottom: edge,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: widget.selectionListenable,
+                      builder: (context, selected, _) => Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          AnimatedSwitcher(
                             duration: StillMotion.duration(
                               context,
                               const Duration(milliseconds: 190),
@@ -731,9 +933,7 @@ class _MasonryTileSurfaceState extends State<_MasonryTileSurface> {
                                     dimension: buttonSize,
                                   ),
                           ),
-                        ),
-                        RepaintBoundary(
-                          child: IgnorePointer(
+                          IgnorePointer(
                             ignoring: !(_hovered || selected || asset.favorite),
                             child: AnimatedOpacity(
                               duration: StillMotion.duration(
@@ -766,15 +966,15 @@ class _MasonryTileSurfaceState extends State<_MasonryTileSurface> {
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }

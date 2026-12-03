@@ -102,7 +102,14 @@ class PluginUpdates extends ChangeNotifier {
   bool _lastCheckFailed = false;
   bool _disposed = false;
   Completer<void>? _operation;
+  Map<String, Object?>? _lastListedPlugins;
   Future<void>? get pending => _operation?.future;
+
+  Map<String, Object?>? takeLastListedPlugins() {
+    final snapshot = _lastListedPlugins;
+    _lastListedPlugins = null;
+    return snapshot;
+  }
 
   Future<void> load() async {
     final stored = await bridge.request('get_setting', {
@@ -154,6 +161,7 @@ class PluginUpdates extends ChangeNotifier {
   }
 
   Future<void> onPluginUninstalled(String pluginId) async {
+    _lastListedPlugins = null;
     final removedOrigin = _origins.remove(pluginId) != null;
     final dismissed = _dismissedBundled.add(pluginId);
     if (removedOrigin || dismissed) {
@@ -373,6 +381,7 @@ class PluginUpdates extends ChangeNotifier {
     _notify();
     Directory? staging;
     try {
+      _lastListedPlugins = null;
       final url = entry.channel == null
           ? null
           : normalizeChannel(entry.channel!);
@@ -434,7 +443,9 @@ class PluginUpdates extends ChangeNotifier {
     var updated = 0;
     _notify();
     try {
+      _lastListedPlugins = null;
       final listed = await bridge.request('list_source_plugins') as Map;
+      _lastListedPlugins = listed.cast<String, Object?>();
       final installed = <String, Map>{
         for (final plugin in listed['plugins'] as List)
           (plugin as Map)['manifest']['id'] as String:
@@ -586,6 +597,7 @@ class PluginUpdates extends ChangeNotifier {
         await _save();
       }
     } finally {
+      if (updated > 0) _lastListedPlugins = null;
       issues = List.unmodifiable(failures);
       busy = false;
       _operation?.complete();

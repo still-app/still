@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:still_desktop/app.dart';
-import 'package:still_desktop/features/wallpaper_session/views/recovery_panel.dart';
 import 'package:still_desktop/l10n/l10n.dart';
 import 'package:still_desktop/models/persisted_app_data.dart';
 import 'package:still_desktop/models/wallpaper_asset.dart';
@@ -73,7 +72,10 @@ class _RecordingAdapter implements WallpaperPlatform {
 
 class _Repository implements AppStateRepository {
   PersistedAppState state = const PersistedAppState();
-  PersistedAppSettings settings = const PersistedAppSettings(locale: 'en');
+  PersistedAppSettings settings = const PersistedAppSettings(
+    locale: 'en',
+    autoCheckUpdates: false,
+  );
   @override
   Future<PersistedAppState> loadState() async => state;
   @override
@@ -174,7 +176,10 @@ class _Fixture {
   final WallpaperTransactionRecord prepared;
   final repository = _Repository();
 
-  static Future<_Fixture> create(File library) async {
+  static Future<_Fixture> create(
+    File library, {
+    required bool desktopMatches,
+  }) async {
     final scratch = await Directory.systemTemp.createTemp('still-recovery-ui-');
     final paths = PortablePaths.discover(root: '${scratch.path}/profile');
     final core = NativeCoreBridge.discover(
@@ -193,6 +198,10 @@ class _Fixture {
     await core.request('set_setting', {
       'key': 'plugins.updates',
       'value': jsonEncode({'channels': <String>[], 'automatic': false}),
+    });
+    await core.request('set_setting', {
+      'key': 'sources.default_bootstrap_v1',
+      'value': 'test-disabled',
     });
     final prepared = await WallpaperTransactionStore(bridge: core).prepare({
       'operation_id': WallpaperTransactionStore.newOperationId(),
@@ -220,7 +229,9 @@ class _Fixture {
     return _Fixture(
       scratch,
       core,
-      _RecordingAdapter(image.path),
+      _RecordingAdapter(
+        desktopMatches ? image.path : '${scratch.path}/other.png',
+      ),
       asset,
       prepared,
     );
@@ -232,11 +243,25 @@ Future<void> _waitFor(
   bool Function() ready, {
   String? reason,
 }) async {
-  for (var attempt = 0; attempt < 3000 && !ready(); attempt++) {
+  if (ready()) return;
+  final deadline = Stopwatch()..start();
+  var attempt = 0;
+  while (!ready() && deadline.elapsed < const Duration(seconds: 60)) {
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
     );
-    await tester.pump(const Duration(milliseconds: 10));
+    await tester.idle();
+    if (ready()) {
+      await tester.pump();
+      return;
+    }
+    attempt++;
+    if (attempt % 10 == 0) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+  if (ready()) {
+    await tester.pump();
   }
   expect(ready(), true, reason: reason);
 }
@@ -266,17 +291,15 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
-  for (final confirmApplied in [true, false]) {
+  for (final desktopMatches in [true, false]) {
     testWidgets(
-      'real unfinished intent is reviewed and ${confirmApplied ? 'confirmed' : 'discarded'} through the History UI without setting wallpaper',
+      'unfinished intent automatically ${desktopMatches ? 'commits' : 'abandons'} on startup without manual recovery UI or native replay',
       (tester) async {
-        // Both placements exercise the contributed window action; compact
-        // chrome must retain the same right-anchored native window controls.
-        final width = confirmApplied ? 1440.0 : 520.0;
+        final width = desktopMatches ? 1440.0 : 520.0;
         await tester.binding.setSurfaceSize(Size(width, 1000));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final fixture = (await tester.runAsync(
-          () => _Fixture.create(library),
+          () => _Fixture.create(library, desktopMatches: desktopMatches),
         ))!;
         StillAppState? state;
         addTearDown(() async {
@@ -331,71 +354,25 @@ void main() {
             .state;
         await _waitFor(tester, () => initialized);
         expect(
-          state.wallpaperSession.operations.transactions.pending.single.state,
-          WallpaperTransactionState.inDoubt,
+          state.wallpaperSession.operations.transactions.hasPending,
+          isFalse,
         );
         expect(fixture.adapter.queries, greaterThan(0));
         expect(fixture.adapter.desktopSets, 0);
         expect(fixture.adapter.lockSets, 0);
-        final review = find.byKey(const ValueKey('review-wallpaper-operation'));
-        expect(review, findsOneWidget);
-        final shell = tester.widget<MaterialStillShell>(
-          find.byType(MaterialStillShell),
-        );
-        expect(
-          shell.contributions
-              .region('window_actions')
-              .map((entry) => entry.route.key),
-          contains('plugin:org.still.core.wallpaper:recovery-action'),
-        );
-        final chrome = tester.getRect(
-          find.byKey(const ValueKey('window-chrome')),
-        );
-        final reviewBounds = tester.getRect(review);
-        expect(reviewBounds.top, greaterThanOrEqualTo(chrome.top));
-        expect(reviewBounds.bottom, lessThanOrEqualTo(chrome.bottom));
-        expect(
-          tester.getRect(find.byTooltip('Close')).right,
-          closeTo(chrome.right, 0.01),
-        );
-        await tester.tap(review);
-        await tester.pump(const Duration(milliseconds: 400));
-        expect(find.byKey(const ValueKey('page-history')), findsOneWidget);
-        expect(
-          state.activePluginPage?.key,
-          'plugin:org.still.core.wallpaper:history',
-        );
-        final panel = find.byType(WallpaperSessionRecoveryPanel);
-        expect(panel, findsOneWidget);
-        final recovery = tester.widget<WallpaperSessionRecoveryPanel>(panel);
-        expect(recovery.operations, same(state.wallpaperSession.operations));
-        expect(recovery.actions, same(state.wallpaperSession));
-        expect(recovery.resolve, state.wallpaperSession.resolve);
-        expect(recovery.retry, state.wallpaperSession.retryAccounting);
-        expect(recovery.assetLookup!(fixture.asset.id)?.id, fixture.asset.id);
-        final l10n = AppLocalizations.of(
-          tester.element(find.byType(MaterialStillShell)),
-        );
-        final label = confirmApplied
-            ? l10n.wallpaperRecoveryApplied
-            : l10n.wallpaperRecoveryAbandon;
-        expect(find.text(label), findsOneWidget);
-        await tester.ensureVisible(find.text(label));
-        await tester.tap(find.text(label));
-        await _waitFor(
-          tester,
-          () => !state!.wallpaperSession.operations.transactions.hasPending,
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(find.text(label), findsNothing);
         expect(
           find.byKey(const ValueKey('review-wallpaper-operation')),
           findsNothing,
         );
-        expect(
-          find.byKey(ValueKey('recovery-${fixture.prepared.operationId}')),
-          findsNothing,
+        state.selectSection(AppSection.history);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const ValueKey('page-history')), findsOneWidget);
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(MaterialStillShell)),
         );
+        expect(find.text(l10n.wallpaperRecoveryTitle), findsNothing);
+        expect(find.text(l10n.wallpaperRecoveryApplied), findsNothing);
+        expect(find.text(l10n.wallpaperRecoveryAbandon), findsNothing);
         final record = (await tester.runAsync(
           () =>
               WallpaperTransactionStore(bridge: fixture.core)
@@ -407,14 +384,14 @@ void main() {
         final history = snapshot['history']! as List;
         expect(
           record.state,
-          confirmApplied
+          desktopMatches
               ? WallpaperTransactionState.committed
               : WallpaperTransactionState.abandoned,
         );
         expect(fixture.adapter.desktopSets, 0);
         expect(fixture.adapter.lockSets, 0);
-        expect(history, hasLength(confirmApplied ? 1 : 0));
-        if (confirmApplied) {
+        expect(history, hasLength(desktopMatches ? 1 : 0));
+        if (desktopMatches) {
           final event = history.single as Map;
           expect(event['id'], fixture.prepared.historyEventIds.single);
           expect(event['asset_id'], fixture.asset.id);
@@ -422,10 +399,7 @@ void main() {
           expect(
             state.wallpaperSession.history.entries.map((entry) => entry.id),
             contains(event['id']),
-            reason: 'The History UI must project the committed recovery event, not remain empty while SQLite contains it',
           );
-          // The real FFI replies above may complete the projection after the
-          // earlier frame. Render its notification before inspecting widgets.
           await tester.pump();
           expect(find.text(l10n.historyEmptyTitle), findsNothing);
         } else {

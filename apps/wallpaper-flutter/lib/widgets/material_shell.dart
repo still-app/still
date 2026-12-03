@@ -16,7 +16,7 @@ import 'still_brand.dart';
 import 'still_status_bar.dart';
 import 'wallpaper_image.dart';
 
-const _windowChromeHeight = 52.0;
+const _windowChromeHeight = StillMetrics.chromeHeight;
 double _windowChromeExtent(BuildContext context) =>
     (MediaQuery.textScalerOf(context).scale(14) * 1.4 + 16).clamp(
       _windowChromeHeight,
@@ -74,8 +74,8 @@ class MaterialStillShell extends StatelessWidget {
                                       opacity:
                                           Theme.of(context).brightness ==
                                               Brightness.dark
-                                          ? 0.4
-                                          : 0.28,
+                                          ? 0.34
+                                          : 0.18,
                                       child: WallpaperImage(
                                         path: ambient.path,
                                         revision: ambient.id,
@@ -103,9 +103,11 @@ class MaterialStillShell extends StatelessWidget {
                       ),
                     ),
                     Expanded(
-                      child: StillSectionBody(
-                        state: state,
-                        contributions: contributions,
+                      child: ClipRect(
+                        child: StillSectionBody(
+                          state: state,
+                          contributions: contributions,
+                        ),
                       ),
                     ),
                   ],
@@ -201,41 +203,107 @@ class _GlassWindowChrome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final hairline = StillMetrics.hairline(context);
     final isMacOS = defaultTargetPlatform == TargetPlatform.macOS;
     final controls = _WindowControls(isMacOS: isMacOS);
+    final hoverFill = colorScheme.onSurface.withValues(
+      alpha: isDark ? 0.09 : 0.06,
+    );
+    final pressedFill = colorScheme.onSurface.withValues(
+      alpha: isDark ? 0.14 : 0.10,
+    );
 
     return RepaintBoundary(
       child: StillGlassSurface(
         key: const ValueKey('window-chrome'),
+        blurSigma: 24,
+        surfaceColor: isDark
+            ? StillPalette.dockCharcoal
+            : const Color(0xFFF6F8FA),
+        surfaceOpacity: isDark ? 0.78 : 0.84,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: isDark
+              ? [
+                  Colors.white.withValues(alpha: 0.08),
+                  Colors.white.withValues(alpha: 0.02),
+                  Colors.transparent,
+                ]
+              : [
+                  Colors.white.withValues(alpha: 0.58),
+                  Colors.white.withValues(alpha: 0.16),
+                  Colors.transparent,
+                ],
+        ),
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.045),
+                  blurRadius: 8,
+                  offset: const Offset(0, 1),
+                ),
+              ],
         border: Border(
           bottom: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.34),
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.10)
+                : colorScheme.outlineVariant.withValues(alpha: 0.55),
+            width: hairline,
           ),
-          top: BorderSide(color: colorScheme.onSurface.withValues(alpha: 0.10)),
+          top: BorderSide(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.12)
+                : Colors.white.withValues(alpha: 0.85),
+            width: hairline,
+          ),
         ),
         child: Theme(
-          data: Theme.of(context).copyWith(
+          data: theme.copyWith(
             textButtonTheme: TextButtonThemeData(
-              style: TextButton.styleFrom(
-                foregroundColor: colorScheme.onSurface,
-                minimumSize: const Size(40, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                textStyle: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  fontFamilyFallback: StillTypography.sansFallback,
+              style: ButtonStyle(
+                foregroundColor: WidgetStatePropertyAll(colorScheme.onSurface),
+                overlayColor: WidgetStateProperty.resolveWith((states) {
+                  if (states.contains(WidgetState.pressed)) return pressedFill;
+                  if (states.contains(WidgetState.hovered)) return hoverFill;
+                  return null;
+                }),
+                minimumSize: const WidgetStatePropertyAll(Size(36, 36)),
+                maximumSize: const WidgetStatePropertyAll(
+                  Size(double.infinity, 36),
                 ),
-                iconSize: 20,
-                shape: const RoundedRectangleBorder(),
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 10),
+                ),
+                textStyle: const WidgetStatePropertyAll(
+                  TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.05,
+                    fontFamilyFallback: StillTypography.sansFallback,
+                  ),
+                ),
+                iconSize: const WidgetStatePropertyAll(18),
+                shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
               ),
             ),
             iconButtonTheme: IconButtonThemeData(
-              style: IconButton.styleFrom(
-                foregroundColor: colorScheme.onSurface,
-                minimumSize: const Size(40, 40),
-                iconSize: 20,
-                shape: const RoundedRectangleBorder(),
+              style: ButtonStyle(
+                foregroundColor: WidgetStatePropertyAll(colorScheme.onSurface),
+                overlayColor: WidgetStateProperty.resolveWith((states) {
+                  if (states.contains(WidgetState.pressed)) return pressedFill;
+                  if (states.contains(WidgetState.hovered)) return hoverFill;
+                  return null;
+                }),
+                minimumSize: const WidgetStatePropertyAll(Size(36, 36)),
+                maximumSize: const WidgetStatePropertyAll(Size(36, 36)),
+                padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                iconSize: const WidgetStatePropertyAll(18),
+                shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
               ),
             ),
           ),
@@ -264,12 +332,23 @@ class _GlassWindowChrome extends StatelessWidget {
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerRight,
-                          child: toolbar!(context),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: toolbar!(context),
+                          ),
                         ),
                       )
                     else
                       const Spacer(),
-                    if (!isMacOS) controls,
+                    if (!isMacOS) ...[
+                      Container(
+                        width: hairline,
+                        height: 18,
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        color: colorScheme.onSurface.withValues(alpha: 0.14),
+                      ),
+                      controls,
+                    ],
                   ],
                 ),
               ],
@@ -304,6 +383,7 @@ class _WindowControls extends StatelessWidget {
         tooltip: l10n.closeWindow,
         onPressed: WindowControl.close,
         icon: Icons.close,
+        destructiveHover: true,
       ),
     ];
     final orderedButtons = isMacOS
@@ -318,23 +398,61 @@ class _ChromeButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     required this.icon,
+    this.destructiveHover = false,
   });
 
   final String tooltip;
   final VoidCallback onPressed;
   final IconData icon;
+  final bool destructiveHover;
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
-      icon: Icon(icon, size: 18),
-      style: IconButton.styleFrom(
-        minimumSize: const Size(_windowChromeHeight, _windowChromeHeight),
-        maximumSize: const Size(_windowChromeHeight, _windowChromeHeight),
-        padding: EdgeInsets.zero,
+      icon: Icon(icon, size: 17),
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(
+          Size(_windowChromeHeight, _windowChromeHeight),
+        ),
+        maximumSize: const WidgetStatePropertyAll(
+          Size(_windowChromeHeight, _windowChromeHeight),
+        ),
+        padding: const WidgetStatePropertyAll(EdgeInsets.zero),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: const WidgetStatePropertyAll(RoundedRectangleBorder()),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (destructiveHover &&
+              (states.contains(WidgetState.hovered) ||
+                  states.contains(WidgetState.pressed))) {
+            return Colors.white;
+          }
+          return colorScheme.onSurface;
+        }),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (destructiveHover) {
+            if (states.contains(WidgetState.pressed)) {
+              return const Color(0xFFB32417);
+            }
+            if (states.contains(WidgetState.hovered)) {
+              return const Color(0xFFC42B1C);
+            }
+          }
+          if (states.contains(WidgetState.pressed)) {
+            return colorScheme.onSurface.withValues(
+              alpha: isDark ? 0.14 : 0.10,
+            );
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return colorScheme.onSurface.withValues(
+              alpha: isDark ? 0.09 : 0.06,
+            );
+          }
+          return Colors.transparent;
+        }),
       ),
     );
   }
@@ -352,7 +470,7 @@ class _MaterialDrawer extends StatelessWidget {
       padding: EdgeInsets.only(top: _windowChromeExtent(context)),
       child: StillGlassSurface(
         key: const ValueKey('glass-navigation'),
-        blurSigma: 52,
+        blurSigma: 28,
         surfaceColor: colorScheme.brightness == Brightness.dark
             ? StillPalette.dockCharcoal
             : colorScheme.surface,

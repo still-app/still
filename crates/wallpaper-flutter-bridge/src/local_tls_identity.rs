@@ -139,7 +139,7 @@ fn read_identity(directory: &Path) -> Result<Value, Box<dyn std::error::Error>> 
     Ok(json!({
         "certificate_pem": certificate_pem,
         "certificate_sha256": format!("{:x}", Sha256::digest(&pem.contents)),
-        "private_key_path": fs::canonicalize(key_path)?,
+        "private_key_path": wallpaper_core::clean_windows_path(fs::canonicalize(key_path)?),
     }))
 }
 

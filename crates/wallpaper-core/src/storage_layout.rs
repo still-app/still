@@ -477,8 +477,8 @@ pub fn resolve_storage(
             env::current_exe().map_err(|error| StorageLayoutError::Resolve(error.to_string()))?
         }
     };
-    let portable =
-        super::portable::default_root(&executable, system == "macos").map_err(root_selection_error)?;
+    let portable = super::portable::default_root(&executable, system == "macos")
+        .map_err(root_selection_error)?;
     if super::portable::contains_persistent_data(&portable)
         .map_err(|error| StorageLayoutError::Resolve(error.to_string()))?
         && !same_directory_or_path(&portable, &data)
@@ -540,8 +540,8 @@ fn installed_categories(
 ) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf), StorageLayoutError> {
     match system {
         "linux" => {
-            let home = env_var(environment, "HOME", false)
-                .filter(|value| Path::new(value).is_absolute());
+            let home =
+                env_var(environment, "HOME", false).filter(|value| Path::new(value).is_absolute());
             let base = |key: &str, fallback: &str| -> Result<PathBuf, StorageLayoutError> {
                 if let Some(value) =
                     env_var(environment, key, false).filter(|value| Path::new(value).is_absolute())
@@ -926,10 +926,7 @@ mod tests {
         })
         .unwrap()
         .layout;
-        assert_eq!(
-            fallback.data,
-            profile.join("AppData/Local/Still/data")
-        );
+        assert_eq!(fallback.data, profile.join("AppData/Local/Still/data"));
     }
 
     #[test]
@@ -965,7 +962,10 @@ mod tests {
             executable: Some(exe.clone()),
             operating_system: Some("windows".into()),
             environment: Some(BTreeMap::from([
-                ("LOCALAPPDATA".into(), local_app_data.to_string_lossy().into()),
+                (
+                    "LOCALAPPDATA".into(),
+                    local_app_data.to_string_lossy().into(),
+                ),
                 (
                     "STILL_DATA_DIR".into(),
                     explicit_dir.to_string_lossy().into(),

@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 
 from check_drivers import verify as verify_drivers
+from plugin_common import verify_bundled_plugins, verify_no_duplicate_plugins
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TIMESTAMP_URL = "http://timestamp.digicert.com"
@@ -37,7 +38,7 @@ def sync_plugins_to_bundle(packages: Path, bundle: Path) -> int:
 def collect_signable_files(staging: Path) -> list[Path]:
     """Return Still-authored Windows binaries that should receive Authenticode signatures."""
     targets: list[Path] = []
-    for name in ("still_desktop.exe", "wallpaper_flutter_bridge.dll"):
+    for name in ("still_desktop.exe", "still_daemon.exe", "wallpaper_flutter_bridge.dll"):
         candidate = staging / name
         if candidate.is_file():
             targets.append(candidate)
@@ -136,10 +137,13 @@ def collect_release_entries(bundle: Path, *, include_plugins: bool) -> list[tupl
         if not (bundle / name).is_file():
             raise SystemExit(f"Missing Release file: {bundle / name}; run flutter build windows --release first")
     verify_drivers(bundle / "data/flutter_assets/assets/bundled-drivers", "windows")
+    bundled_plugins = bundle / "data/flutter_assets/assets/bundled-plugins"
+    verify_bundled_plugins(bundled_plugins, expected_dir=ROOT / "apps/wallpaper-flutter/assets/bundled-plugins")
     entries = [
         (path, path.relative_to(bundle).as_posix())
         for path in [
             bundle / "still_desktop.exe",
+            *([bundle / "still_daemon.exe"] if (bundle / "still_daemon.exe").is_file() else []),
             *sorted(bundle.glob("*.dll")),
             *sorted((bundle / "data").rglob("*")),
         ]
@@ -151,6 +155,7 @@ def collect_release_entries(bundle: Path, *, include_plugins: bool) -> list[tupl
         packages = ROOT / "dist/plugins"
         if not (packages / "catalog.json").is_file():
             raise SystemExit("Plugin catalog missing; run python scripts/package_plugins.py first")
+        verify_no_duplicate_plugins(bundled_plugins, packages)
         entries.append((packages / "catalog.json", "plugin-packages/catalog.json"))
         manifests = sorted(packages.glob("*/plugin.toml"))
         if not manifests:

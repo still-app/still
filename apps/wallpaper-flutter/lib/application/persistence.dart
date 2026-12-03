@@ -44,6 +44,17 @@ final class ApplicationPersistence extends ChangeNotifier {
     onLocalChange();
   }
 
+  /// Debounces local-only UI state (scroll position, browse seed, seen history)
+  /// without marking replicated account domains dirty.
+  void scheduleLocalState() {
+    if (!_accepting || _disposed || !_stateReady) return;
+    _stateTimer?.cancel();
+    _stateTimer = Timer(
+      const Duration(milliseconds: 500),
+      () => unawaited(_save(false)),
+    );
+  }
+
   void scheduleSettings() {
     if (!_accepting || _disposed || !_settingsReady) return;
     _settingsTimer?.cancel();

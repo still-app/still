@@ -193,6 +193,11 @@ pub(super) enum BridgeRequest {
         #[serde(default = "default_backfill_palette_limit")]
         limit: usize,
     },
+    BackfillThumbnails {
+        root: PathBuf,
+        #[serde(default = "default_backfill_palette_limit")]
+        limit: usize,
+    },
     UpsertRule {
         root: PathBuf,
         rule: RotationRule,

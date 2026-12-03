@@ -13,7 +13,7 @@ use wallpaper_storage::{Database, StorageError};
 const SELECTION_KEY: &str = "download.selection";
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Selection {
+pub(super) struct Selection {
     version: u8,
     // Query parameters can identify a rendition or contain credentials. Compare
     // the complete request without persisting it as plaintext metadata.
@@ -26,7 +26,7 @@ struct Selection {
 }
 
 impl Selection {
-    fn new(variant: &WallpaperVariant, quality: DownloadQuality) -> Self {
+    pub(super) fn new(variant: &WallpaperVariant, quality: DownloadQuality) -> Self {
         Self {
             version: 1,
             url_sha256: format!("{:x}", Sha256::digest(variant.url.as_str().as_bytes())),
@@ -39,6 +39,28 @@ impl Selection {
     }
 
     fn matches(&self, asset: &Asset, variant: &WallpaperVariant) -> bool {
+        if is_legacy_low_res_unsplash(asset)
+            && variant
+                .width
+                .or(variant.height)
+                .is_some_and(|edge| edge > 1080)
+        {
+            return false;
+        }
+        if self.quality == DownloadQuality::Preview
+            && asset
+                .metadata
+                .get("download.quality")
+                .and_then(|v| serde_json::from_value::<DownloadQuality>(v.clone()).ok())
+                == Some(DownloadQuality::Original)
+            && asset
+                .metadata
+                .get("download.is_preview")
+                .and_then(|v| v.as_bool())
+                != Some(true)
+        {
+            return true;
+        }
         if let Some(saved) = asset.metadata.get(SELECTION_KEY) {
             return serde_json::from_value::<Self>(saved.clone()).is_ok_and(|saved| saved == *self);
         }
@@ -66,7 +88,7 @@ impl Selection {
             })
     }
 
-    fn record(&self, asset: &mut Asset) {
+    pub(super) fn record(&self, asset: &mut Asset) {
         asset.metadata.insert(SELECTION_KEY.into(), json!(self));
     }
 }
@@ -76,6 +98,21 @@ fn normalize_checksum(value: &str) -> String {
         .strip_prefix("sha256:")
         .unwrap_or(value)
         .to_ascii_lowercase()
+}
+
+pub(super) fn is_legacy_low_res_unsplash(asset: &Asset) -> bool {
+    asset.source_plugin_id.as_deref() == Some("org.wallpaper.source.unsplash")
+        && asset.width.max(asset.height) <= 1080
+        && asset
+            .metadata
+            .get("download.url")
+            .and_then(|v| v.as_str())
+            .is_some_and(|u| u.starts_with("https://images.unsplash.com/photo-"))
+        && asset
+            .metadata
+            .get("download.unsplash_upgraded")
+            .and_then(|v| v.as_bool())
+            != Some(true)
 }
 
 pub(super) struct DownloadCache<'a> {
@@ -136,36 +173,58 @@ impl DownloadCache<'_> {
         Ok(Err(PendingImport { item, selection }))
     }
 
+    #[cfg(test)]
     pub fn commit(
         &self,
         pending: PendingImport<'_>,
-        mut asset: Asset,
+        asset: Asset,
     ) -> Result<ImportOutcome, ImportError> {
-        // Preserve the existing per-instance content identity and byte-hash
-        // deduplication. Changed bytes get a new row; old files, favorites and
-        // history remain valid even after the source item points to the new row.
-        let identity = format!(
-            "source-instance:{}:{}",
-            self.instance_id,
-            asset.content_hash.as_deref().unwrap_or(&pending.item.id)
-        );
-        asset.id = Uuid::new_v5(&Uuid::NAMESPACE_URL, identity.as_bytes());
-        asset
-            .metadata
-            .insert("source_instance_id".into(), json!(self.instance_id));
-        asset
-            .metadata
-            .insert("source_content_id".into(), json!(self.content_id));
-        pending.selection.record(&mut asset);
+        let mut outcomes = self.commit_batch(vec![(pending, asset)])?;
+        Ok(outcomes.pop().expect("single batch item produces outcome"))
+    }
+
+    pub fn commit_batch(
+        &self,
+        items: Vec<(PendingImport<'_>, Asset)>,
+    ) -> Result<Vec<ImportOutcome>, ImportError> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut prepared = Vec::with_capacity(items.len());
+        for (pending, mut asset) in items {
+            // Preserve the existing per-instance content identity and byte-hash
+            // deduplication. Changed bytes get a new row; old files, favorites and
+            // history remain valid even after the source item points to the new row.
+            let identity = format!(
+                "source-instance:{}:{}",
+                self.instance_id,
+                asset.content_hash.as_deref().unwrap_or(&pending.item.id)
+            );
+            asset.id = Uuid::new_v5(&Uuid::NAMESPACE_URL, identity.as_bytes());
+            asset
+                .metadata
+                .insert("source_instance_id".into(), json!(self.instance_id));
+            asset
+                .metadata
+                .insert("source_content_id".into(), json!(self.content_id));
+            pending.selection.record(&mut asset);
+            prepared.push((pending.item.id.as_str(), asset));
+        }
         self.database.with_transaction(|database| {
-            database.upsert_asset(&asset)?;
-            database.link_source_asset(self.instance_id, &pending.item.id, asset.id)
+            for (item_id, asset) in &prepared {
+                database.upsert_asset(asset)?;
+                database.link_source_asset(self.instance_id, item_id, asset.id)?;
+            }
+            Ok(())
         })?;
-        Ok(ImportOutcome {
-            asset,
-            #[cfg(test)]
-            reused: false,
-        })
+        Ok(prepared
+            .into_iter()
+            .map(|(_, asset)| ImportOutcome {
+                asset,
+                #[cfg(test)]
+                reused: false,
+            })
+            .collect())
     }
 
     #[cfg(test)]
@@ -472,5 +531,49 @@ mod tests {
                 .unwrap();
             assert!(!outcome.reused, "{field}");
         }
+    }
+
+    #[test]
+    fn commit_batch_persists_multiple_assets_in_single_transaction() {
+        let f = Fixture::new();
+        let cache = f.cache(DownloadQuality::Original);
+        let first = WallpaperItem {
+            id: "batch-1".into(),
+            title: None,
+            description: None,
+            source_page_url: url::Url::parse("https://photos.example/1").unwrap(),
+            published_at: None,
+            variants: vec![WallpaperVariant {
+                url: url::Url::parse("https://photos.example/1.jpg").unwrap(),
+                mime_type: Some("image/jpeg".into()),
+                width: Some(1920),
+                height: Some(1080),
+                file_size: None,
+                checksum: None,
+            }],
+            tags: Vec::new(),
+            content_rating: wallpaper_plugin_sdk::ContentRating::Safe,
+            author: None,
+            license: None,
+            attribution: None,
+            location: None,
+            metadata: Default::default(),
+        };
+        let mut second = first.clone();
+        second.id = "batch-2".into();
+        second.variants[0].url = url::Url::parse("https://photos.example/2.jpg").unwrap();
+
+        let Err(p1) = cache.lookup(&first).unwrap() else {
+            panic!("expected pending");
+        };
+        let Err(p2) = cache.lookup(&second).unwrap() else {
+            panic!("expected pending");
+        };
+        let outcomes = cache
+            .commit_batch(vec![(p1, f.asset("h1")), (p2, f.asset("h2"))])
+            .unwrap();
+        assert_eq!(outcomes.len(), 2);
+        assert!(cache.lookup(&first).unwrap().is_ok());
+        assert!(cache.lookup(&second).unwrap().is_ok());
     }
 }

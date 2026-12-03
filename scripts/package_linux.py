@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 from check_drivers import verify as verify_drivers
+from plugin_common import verify_bundled_plugins, verify_no_duplicate_plugins
 
 ROOT = Path(__file__).resolve().parents[1]
 LINUX_PACKAGING = ROOT / "packaging/linux"
@@ -31,6 +33,10 @@ def validate_bundle(bundle: Path) -> None:
         if not (bundle / rel).is_file():
             raise SystemExit(f"Missing Linux Release file: {bundle / rel}; run flutter build linux --release first")
     verify_drivers(bundle / "data/flutter_assets/assets/bundled-drivers", "linux")
+    verify_bundled_plugins(
+        bundle / "data/flutter_assets/assets/bundled-plugins",
+        expected_dir=ROOT / "apps/wallpaper-flutter/assets/bundled-plugins",
+    )
 
 
 def collect_bundle_entries(bundle: Path, *, include_plugins: bool) -> list[tuple[Path, str]]:
@@ -51,6 +57,7 @@ def collect_bundle_entries(bundle: Path, *, include_plugins: bool) -> list[tuple
         packages = ROOT / "dist/plugins"
         if not (packages / "catalog.json").is_file():
             raise SystemExit("Plugin catalog missing; run python scripts/package_plugins.py first")
+        verify_no_duplicate_plugins(bundle / "data/flutter_assets/assets/bundled-plugins", packages)
         entries.append((packages / "catalog.json", "plugin-packages/catalog.json"))
         manifests = sorted(packages.glob("*/plugin.toml"))
         if not manifests:
@@ -242,17 +249,44 @@ def main() -> None:
     bundle = args.bundle.resolve()
     validate_bundle(bundle)
 
+    tasks: list[tuple[callable, str]] = []
     if args.tarball:
-        build_tarball(bundle, args.tarball, include_plugins=args.plugins)
+        tasks.append((
+            lambda: build_tarball(bundle, args.tarball, include_plugins=args.plugins),
+            f"Created {args.tarball}",
+        ))
+    if args.deb:
+        tasks.append((
+            lambda: build_deb(bundle, args.deb, version=args.version, arch=args.arch, include_plugins=args.plugins),
+            f"Created {args.deb}",
+        ))
+    if args.stage_appdir:
+        tasks.append((
+            lambda: stage_appdir(bundle, args.stage_appdir, include_plugins=args.plugins),
+            f"Staged AppDir at {args.stage_appdir}",
+        ))
+    if args.appimage:
+        tasks.append((
+            lambda: build_appimage(bundle, args.appimage, include_plugins=args.plugins),
+            f"Created {args.appimage}",
+        ))
+
+    if len(tasks) > 1:
+        with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
+            futures = [pool.submit(fn) for fn, _ in tasks]
+            for future in futures:
+                future.result()
+    else:
+        for fn, _ in tasks:
+            fn()
+
+    if args.tarball:
         print(f"Created {args.tarball} ({args.tarball.stat().st_size:,} bytes)")
     if args.deb:
-        build_deb(bundle, args.deb, version=args.version, arch=args.arch, include_plugins=args.plugins)
         print(f"Created {args.deb} ({args.deb.stat().st_size:,} bytes)")
     if args.stage_appdir:
-        stage_appdir(bundle, args.stage_appdir, include_plugins=args.plugins)
         print(f"Staged AppDir at {args.stage_appdir}")
     if args.appimage:
-        build_appimage(bundle, args.appimage, include_plugins=args.plugins)
         print(f"Created {args.appimage} ({args.appimage.stat().st_size:,} bytes)")
 
 

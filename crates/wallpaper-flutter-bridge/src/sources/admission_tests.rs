@@ -219,3 +219,56 @@ fn legacy_packages_without_an_activation_row_stay_enabled_across_update() {
     database.upsert_plugin_installation(&removed).unwrap();
     assert!(!plugin_enabled(&database, ID).unwrap());
 }
+
+#[test]
+fn search_query_requires_search_capability_and_uses_isolated_preview_key() {
+    let directory = tempdir().unwrap();
+    let root = directory.path().join("data");
+    let source = package(directory.path(), ID, "1.0.0", false, 1, false);
+    install(&root, &source);
+    let (id, content) = instance(&root, ID);
+    let content = content.unwrap();
+    command(
+        &root,
+        json!({"command":"set_plugin_enabled","plugin_id":ID,"enabled":true}),
+    )
+    .unwrap();
+    let err = command(
+        &root,
+        json!({"command":"preview","instance_id":id,"content_id":content,"query":"alpine"}),
+    )
+    .unwrap_err();
+    assert_eq!(err, "This source does not support search");
+
+    // A saved search token does not authorize an unqueried import (and vice versa).
+    let layout = paths(&root);
+    let database = Database::open(&layout.database).unwrap();
+    database
+        .set_setting(
+            &format!("source.search.{id}.{content}"),
+            &json!({
+                "token": "search-token",
+                "plugin_id": ID,
+                "plugin_version": "1.0.0",
+                "request": {
+                    "context": {"requested_at": chrono::Utc::now(), "random_seed": 0},
+                    "config": {},
+                    "query": "alpine",
+                    "cursor": null,
+                    "limit": 1
+                },
+                "page": {"items": [], "next_cursor": null}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    let unqueried_import = command(
+        &root,
+        json!({"command":"import","instance_id":id,"content_id":content,"preview_token":"search-token"}),
+    )
+    .unwrap_err();
+    assert!(
+        unqueried_import.contains("Preview this content"),
+        "{unqueried_import}"
+    );
+}

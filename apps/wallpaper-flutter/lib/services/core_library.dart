@@ -63,6 +63,25 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
   final bytes = (metadata?['download.bytes'] as num?)?.toInt();
   final width = (json['width']! as num).toInt();
   final height = (json['height']! as num).toInt();
+  final rawThumbnailPath = metadata?['thumbnail_path'] as String?;
+  final thumbnailPath =
+      rawThumbnailPath != null && rawThumbnailPath.trim().isNotEmpty
+      ? rawThumbnailPath
+      : null;
+  final rawTags = json['tags'];
+  final tags = rawTags is List
+      ? List<String>.unmodifiable(
+          rawTags
+              .whereType<String>()
+              .map((t) => t.trim())
+              .where((t) => t.isNotEmpty),
+        )
+      : const <String>[];
+  final location = _parseLocation(metadata?['location']);
+  final rawCreatedAt = json['created_at'] as String?;
+  final createdAt = rawCreatedAt == null
+      ? null
+      : DateTime.tryParse(rawCreatedAt);
   return WallpaperAsset(
     id: json['id']! as String,
     title: json['title'] as String? ?? File(path).uri.pathSegments.last,
@@ -86,11 +105,27 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
     license: attribution?['license'] as String? ?? '',
     description: json['description'] as String?,
     attributionText: attribution?['text'] as String?,
+    tags: tags,
+    location: location,
+    createdAt: createdAt,
     palette: _parsePalette(metadata?['palette']),
+    thumbnailPath: thumbnailPath,
     tileAspectRatio: height == 0
         ? 1.4
         : (width / height).clamp(.72, 1.9).toDouble(),
+    isPreview: metadata?['download.is_preview'] == true,
   );
+}
+
+String? _parseLocation(Object? raw) {
+  if (raw is! Map) return null;
+  final parts = <String>[
+    for (final key in const ['name', 'city', 'region', 'country'])
+      if (raw[key] case final String value when value.trim().isNotEmpty)
+        value.trim(),
+  ];
+  if (parts.isEmpty) return null;
+  return parts.toSet().join(', ');
 }
 
 List<Color> _parsePalette(Object? raw) {

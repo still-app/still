@@ -343,7 +343,9 @@ class PluginUiService extends ChangeNotifier {
       try {
         await _cancelJobs(id);
         if (enabled && _generation(id) != generation) return;
-        if (enabled) await _saveNow(id, generation, config, secrets);
+        if (enabled && dirty(id)) {
+          await _saveNow(id, generation, config, secrets);
+        }
         final current = entry(id);
         if (current == null || !current.interactive)
           throw StateError(

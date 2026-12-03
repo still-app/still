@@ -99,6 +99,7 @@ class RotationRuleRecord {
     required RotationCandidateKind candidateKind,
     required this.selectionMode,
     required this.avoidRecentCount,
+    this.favoriteWeight = 1,
     required this.placement,
     required this.updatedAt,
     String? sourceInstanceId,
@@ -152,6 +153,9 @@ class RotationRuleRecord {
       avoidRecentCount: json['avoid_recent_count'] is int
           ? json['avoid_recent_count']! as int
           : 0,
+      favoriteWeight: json['favorite_weight'] is num
+          ? (json['favorite_weight']! as num).round().clamp(1, 10)
+          : 1,
       placement:
           const {
             'fill',
@@ -178,6 +182,7 @@ class RotationRuleRecord {
   final RotationCandidateKind _candidateKind;
   final RotationSelectionMode selectionMode;
   final int avoidRecentCount;
+  final int favoriteWeight;
   final String placement;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -204,6 +209,7 @@ class RotationRuleRecord {
     RotationCandidateKind? candidateKind,
     RotationSelectionMode? selectionMode,
     int? avoidRecentCount,
+    int? favoriteWeight,
     String? placement,
     DateTime? updatedAt,
     List<RotationRuleTrigger>? triggers,
@@ -220,6 +226,9 @@ class RotationRuleRecord {
     if (selectionMode != null) document['selection_mode'] = selectionMode.name;
     if (avoidRecentCount != null)
       document['avoid_recent_count'] = avoidRecentCount;
+    if (favoriteWeight != null) {
+      document['favorite_weight'] = favoriteWeight.clamp(1, 10);
+    }
     if (placement != null) document['placement'] = placement;
     if (nativePlacement) document.remove('adaptation');
     if (adaptation != null) document['adaptation'] = adaptation;
@@ -262,6 +271,7 @@ class RotationRuleRecord {
     'sources': sources.map((value) => value.toJson()).toList(),
     'selection_mode': selectionMode.name,
     'avoid_recent_count': avoidRecentCount,
+    if (favoriteWeight > 1) 'favorite_weight': favoriteWeight.clamp(1, 10),
     'placement': placement,
     'updated_at': updatedAt.toUtc().toIso8601String(),
     'deleted_at': deletedAt?.toUtc().toIso8601String(),

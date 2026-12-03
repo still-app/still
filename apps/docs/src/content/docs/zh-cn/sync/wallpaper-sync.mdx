@@ -19,11 +19,11 @@ description: 通过可选插件 org.wallpaper.utility.wallpaper-sync 在多台�
 
 - 复用现有 Still Cloud 会话与已注册的 `deviceId`（`X-Still-Device-Id`），不另存令牌。
 - 支持的服务端端点：
-  - `HEAD /v1/wallpaper-sync/blobs/{sha256}` — 按内容哈希去重探测
-  - `PUT /v1/wallpaper-sync/blobs/{sha256}` — 上传原图（单图上限 `25 MiB`，支持 `image/jpeg`、`image/png`、`image/webp`；托管配额默认 `50 MB` / `72` 小时过期，自托管默认 `4096 MiB`）
-  - `GET /v1/wallpaper-sync/blobs/{sha256}` — 认证下载
-  - `POST / GET /v1/wallpaper-sync/events`、`POST /v1/wallpaper-sync/events/{eventId}/ack` — 定向事件与回执
-  - `GET / PUT / DELETE /v1/wallpaper-sync/groups[/{groupId}]` — 设备分组管理
+  - `HEAD /v1/wallpaper-sync/blobs/{sha256}`：按内容哈希去重探测
+  - `PUT /v1/wallpaper-sync/blobs/{sha256}`：上传原图（单图上限 `25 MiB`，支持 `image/jpeg`、`image/png`、`image/webp`；托管配额默认 `50 MB` / `72` 小时过期，自托管默认 `4096 MiB`）
+  - `GET /v1/wallpaper-sync/blobs/{sha256}`：认证下载
+  - `POST / GET /v1/wallpaper-sync/events`、`POST /v1/wallpaper-sync/events/{eventId}/ack`：定向事件与回执
+  - `GET / PUT / DELETE /v1/wallpaper-sync/groups[/{groupId}]`：设备分组管理
 
 ## 接收端行为
 

@@ -66,6 +66,7 @@ class WallpaperSyncInboundCoordinator {
   final String? tempDirectory;
   final DateTime Function() _clock;
   final Map<String, Set<SyncCancelToken>> _peerTokens = {};
+  bool _pollingCloud = false;
 
   void cancelPeer(String peerId) {
     for (final token in _peerTokens[peerId]?.toList() ?? <SyncCancelToken>[]) {
@@ -95,110 +96,194 @@ class WallpaperSyncInboundCoordinator {
     }
   }, serial: true);
 
-  Future<CloudPollOutcome> pollCloud({int waitSeconds = 0}) => tasks.run((
-    token,
-  ) async {
+  Future<CloudPollOutcome> pollCloud({int waitSeconds = 0}) {
     final stopwatch = Stopwatch()..start();
     final transport = cloud;
-    if (transport == null || !transport.available || !canReceive()) {
-      return CloudPollOutcome(
-        receivedEvents: false,
-        pausedForWifi: false,
-        elapsed: stopwatch.elapsed,
+    if (transport == null ||
+        !transport.available ||
+        !canReceive() ||
+        _pollingCloud) {
+      return Future.value(
+        CloudPollOutcome(
+          receivedEvents: false,
+          pausedForWifi: false,
+          elapsed: stopwatch.elapsed,
+        ),
       );
     }
+    _pollingCloud = true;
     final scope = transport.accountScope;
-    void checkpoint() {
-      token.throwIfCancelled();
-      if (!canReceive() ||
-          !transport.available ||
-          transport.accountScope != scope) {
-        throw const SyncCancelledException('sync_admission_changed');
-      }
-    }
-
-    registerToken('cloud-poll', token);
-    var receivedAny = false;
-    var pausedForWifi = false;
-    try {
-      checkpoint();
-      if (state().cloudInboxScope != scope) {
-        // A different account/server starts from its own cursor. Old account
-        // events remain on that server and can be fetched when switching back.
-        await persistInbox(scope: scope, cursor: 0, entries: const []);
-        checkpoint();
-      }
-      final attempted = <String>{};
-      await _coalescePendingLiveDesktop(transport, scope, checkpoint);
-      if (await _processPending(transport, token, checkpoint, attempted)) {
-        pausedForWifi = true;
-      }
-      checkpoint();
-
-      for (var page = 0; page < maxPollPagesPerCycle; page++) {
-        final snapshot = state();
-        final capacity = maxCloudInboxEntries - snapshot.cloudInbox.length;
-        if (capacity <= 0) break;
-        final pageWait = page == 0 && snapshot.cloudInbox.isEmpty
-            ? waitSeconds
-            : 0;
-        final result = await transport.pollEvents(
-          cursor: snapshot.cloudEventCursor,
-          limit: capacity,
-          waitSeconds: pageWait,
-          cancelToken: token,
-        );
-        checkpoint();
-        if (result.events.isNotEmpty || result.rejectedReceipts.isNotEmpty) {
-          receivedAny = true;
-        }
-        final pending = [...state().cloudInbox];
-        final ids = pending.map((entry) => entry.eventId).toSet();
-        for (final event in result.events) {
-          if (ids.add(event.eventId)) {
-            pending.add(CloudInboxEntry(event: event));
+    return tasks
+        .run((pollToken) async {
+          void checkOuter() {
+            pollToken.throwIfCancelled();
+            if (!canReceive() ||
+                !transport.available ||
+                transport.accountScope != scope) {
+              throw const SyncCancelledException('sync_admission_changed');
+            }
           }
-        }
-        for (final receipt in result.rejectedReceipts) {
-          if (ids.add(receipt.eventId)) {
-            pending.add(CloudInboxEntry(receipt: receipt));
-          }
-        }
-        if (pending.length > maxCloudInboxEntries) {
-          throw const FormatException('Cloud inbox exceeds capacity');
-        }
-        final nextCursor = result.cursor > snapshot.cloudEventCursor
-            ? result.cursor
-            : snapshot.cloudEventCursor;
-        final changed =
-            nextCursor != snapshot.cloudEventCursor ||
-            pending.length != snapshot.cloudInbox.length ||
-            snapshot.cloudInboxScope != scope;
-        if (changed) {
-          // The durable handoff owns every event before advancing the scan cursor.
-          await persistInbox(
-            scope: scope,
-            cursor: nextCursor,
-            entries: List.unmodifiable(pending),
-          );
-          checkpoint();
-        }
-        if (!result.hasMore) break;
-      }
 
-      await _coalescePendingLiveDesktop(transport, scope, checkpoint);
-      if (await _processPending(transport, token, checkpoint, attempted)) {
-        pausedForWifi = true;
-      }
-      return CloudPollOutcome(
-        receivedEvents: receivedAny,
-        pausedForWifi: pausedForWifi,
-        elapsed: stopwatch.elapsed,
-      );
-    } finally {
-      unregisterToken('cloud-poll');
-    }
-  }, serial: true);
+          registerToken('cloud-poll', pollToken);
+          var receivedAny = false;
+          var pausedForWifi = false;
+          try {
+            final attempted = <String>{};
+            // Step 1 (serial): process existing durable inbox & inspect capacity.
+            final prep = await tasks.run((serialToken) async {
+              void checkpoint() {
+                pollToken.throwIfCancelled();
+                serialToken.throwIfCancelled();
+                if (!canReceive() ||
+                    !transport.available ||
+                    transport.accountScope != scope) {
+                  throw const SyncCancelledException('sync_admission_changed');
+                }
+              }
+
+              checkpoint();
+              if (state().cloudInboxScope != scope) {
+                await persistInbox(scope: scope, cursor: 0, entries: const []);
+                checkpoint();
+              }
+              await _coalescePendingLiveDesktop(transport, scope, checkpoint);
+              if (await _processPending(
+                transport,
+                serialToken,
+                checkpoint,
+                attempted,
+              )) {
+                pausedForWifi = true;
+              }
+              checkpoint();
+              final snapshot = state();
+              final capacity =
+                  maxCloudInboxEntries - snapshot.cloudInbox.length;
+              return (
+                cursor: snapshot.cloudEventCursor,
+                capacity: capacity,
+                pageWait: snapshot.cloudInbox.isEmpty ? waitSeconds : 0,
+              );
+            }, serial: true);
+
+            // Step 2 (non-serial): execute long-poll HTTP wait outside the serial
+            // lock so incoming LAN sync requests are never stalled for 20s.
+            CloudEventPollResult? initialPage;
+            if (prep.capacity > 0) {
+              checkOuter();
+              initialPage = await transport.pollEvents(
+                cursor: prep.cursor,
+                limit: prep.capacity,
+                waitSeconds: prep.pageWait,
+                cancelToken: pollToken,
+              );
+              checkOuter();
+            }
+
+            // Step 3 (serial): atomically persist fetched events and process inbox.
+            await tasks.run((serialToken) async {
+              void checkpoint() {
+                pollToken.throwIfCancelled();
+                serialToken.throwIfCancelled();
+                if (!canReceive() ||
+                    !transport.available ||
+                    transport.accountScope != scope) {
+                  throw const SyncCancelledException('sync_admission_changed');
+                }
+              }
+
+              checkpoint();
+              if (state().cloudInboxScope != scope) {
+                await persistInbox(scope: scope, cursor: 0, entries: const []);
+                checkpoint();
+              }
+
+              Future<bool> absorbPage(CloudEventPollResult result) async {
+                if (result.events.isNotEmpty ||
+                    result.rejectedReceipts.isNotEmpty) {
+                  receivedAny = true;
+                }
+                final snapshot = state();
+                final pending = [...snapshot.cloudInbox];
+                final ids = pending.map((entry) => entry.eventId).toSet();
+                for (final event in result.events) {
+                  if (ids.add(event.eventId)) {
+                    pending.add(CloudInboxEntry(event: event));
+                  }
+                }
+                for (final receipt in result.rejectedReceipts) {
+                  if (ids.add(receipt.eventId)) {
+                    pending.add(CloudInboxEntry(receipt: receipt));
+                  }
+                }
+                if (pending.length > maxCloudInboxEntries) {
+                  throw const FormatException('Cloud inbox exceeds capacity');
+                }
+                final nextCursor = result.cursor > snapshot.cloudEventCursor
+                    ? result.cursor
+                    : snapshot.cloudEventCursor;
+                final changed =
+                    nextCursor != snapshot.cloudEventCursor ||
+                    pending.length != snapshot.cloudInbox.length ||
+                    snapshot.cloudInboxScope != scope;
+                if (changed) {
+                  await persistInbox(
+                    scope: scope,
+                    cursor: nextCursor,
+                    entries: List.unmodifiable(pending),
+                  );
+                  checkpoint();
+                }
+                return result.hasMore;
+              }
+
+              var hasMore = false;
+              if (initialPage != null) {
+                hasMore = await absorbPage(initialPage);
+              }
+              for (
+                var page = 1;
+                hasMore && page < maxPollPagesPerCycle;
+                page++
+              ) {
+                final snapshot = state();
+                final capacity =
+                    maxCloudInboxEntries - snapshot.cloudInbox.length;
+                if (capacity <= 0) break;
+                final result = await transport.pollEvents(
+                  cursor: snapshot.cloudEventCursor,
+                  limit: capacity,
+                  waitSeconds: 0,
+                  cancelToken: serialToken,
+                );
+                checkpoint();
+                hasMore = await absorbPage(result);
+              }
+
+              await _coalescePendingLiveDesktop(transport, scope, checkpoint);
+              if (await _processPending(
+                transport,
+                serialToken,
+                checkpoint,
+                attempted,
+              )) {
+                pausedForWifi = true;
+              }
+            }, serial: true);
+
+            return CloudPollOutcome(
+              receivedEvents: receivedAny,
+              pausedForWifi: pausedForWifi,
+              elapsed: stopwatch.elapsed,
+            );
+          } finally {
+            unregisterToken('cloud-poll');
+          }
+        }, serial: false)
+        .whenComplete(() {
+          _pollingCloud = false;
+        });
+  }
 
   /// Coalesces multiple pending liveDesktop events in the durable inbox so only
   /// the single newest liveDesktop event downloads blobs and touches the OS

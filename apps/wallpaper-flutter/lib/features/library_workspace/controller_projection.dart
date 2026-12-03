@@ -14,7 +14,12 @@ extension _LibraryWorkspaceProjection on LibraryWorkspaceController {
       asset.sourceUri.toLowerCase().startsWith('file:');
 
   List<WallpaperAsset> get _visible {
-    if (_activeView == LibraryView.home) return _feed.visible;
+    if (_activeView == LibraryView.home) {
+      if (_queries[LibraryView.home]!.search.trim().isNotEmpty) {
+        return _feed.allMatched;
+      }
+      return _feed.visible;
+    }
     final query = _queries[_activeView]!;
     final (minW, minH) = _displayBounds;
     return interleaveAssetsBySource(
@@ -70,7 +75,10 @@ extension _LibraryWorkspaceProjection on LibraryWorkspaceController {
   void _metadataChanged() => _project({LibraryChangeDomain.catalog});
 
   void _feedChanged() {
-    if (!_projecting) _emit({LibraryChangeDomain.diagnostics});
+    if (!_projecting) {
+      _emit({LibraryChangeDomain.diagnostics});
+      _onLocalPersistenceChanged?.call();
+    }
   }
 
   void _diagnosticsChanged() => _emit({LibraryChangeDomain.diagnostics});
@@ -88,12 +96,21 @@ extension _LibraryWorkspaceProjection on LibraryWorkspaceController {
   }) {
     if (_disposed) return;
     final nextVisible = _visible;
+    final nextEarlierVisible =
+        _activeView == LibraryView.home &&
+            _queries[LibraryView.home]!.search.trim().isEmpty
+        ? _feed.earlierVisible
+        : const <WallpaperAsset>[];
+    final nextTotalMatches = _activeView == LibraryView.home
+        ? _feed.totalMatched + nextEarlierVisible.length
+        : nextVisible.length;
     final nextFeed = _feed.state;
     _view = LibraryViewState(
       activeView: _activeView,
       queries: _queries,
       assets: catalog.assets,
       visible: nextVisible,
+      earlierVisible: nextEarlierVisible,
       selected: catalog.byId[_selectedId],
       sourceCatalog: _sourceChoices,
       busy: _busy,
@@ -112,14 +129,19 @@ extension _LibraryWorkspaceProjection on LibraryWorkspaceController {
       bannedCount: _banned.length,
       playing: _automation?.enabled ?? false,
       scrollRequestVersion: _scrollRequestVersion,
+      tileSize: tileSize,
+      totalMatchCount: nextTotalMatches,
     );
     _tracker.update(
       domains: domains,
       activeView: _activeView,
       visible: nextVisible,
+      earlierVisible: nextEarlierVisible,
       selectedId: _selectedId,
       playing: _automation?.enabled ?? false,
       feed: nextFeed,
+      tileSize: tileSize,
+      bootstrapping: bootstrapping,
     );
     _slices.update(_view, activeDesktop: _currentDesktopAsset?.call());
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member

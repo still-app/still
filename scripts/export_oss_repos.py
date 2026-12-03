@@ -111,8 +111,10 @@ CLOUD_ONLY_WORKSPACE_DEPS = (
     "axum",
     "hmac",
     "jsonwebtoken",
+    "reqwest",
     "sqlx-core",
     "sqlx-postgres",
+    "tokio",
     "tower-http",
     "tracing",
     "tracing-subscriber",
@@ -260,17 +262,19 @@ def export_desktop(out_dir: Path, org: str, *, dry_run: bool) -> int:
             else:
                 copy_file(src, dst, dry_run=dry_run)
             count += 1
+    if not dry_run and (out_dir / "Cargo.lock").is_file():
+        align_desktop_lockfile(out_dir, ROOT / "Cargo.lock")
     return count
 
 
-def align_cloud_lockfile(out_dir: Path, source_lock: Path) -> None:
+def _align_lockfile(out_dir: Path, source_lock: Path, *, error_context: str) -> None:
     """Prune the selected snapshot's lock graph without selecting new package versions."""
     cargo = shutil.which("cargo")
     if cargo is None:
         candidate = Path.home() / ".cargo/bin" / ("cargo.exe" if os.name == "nt" else "cargo")
         cargo = str(candidate) if candidate.is_file() else None
     if cargo is None:
-        raise RuntimeError("Cargo is required to export a verified standalone Cloud lockfile")
+        raise RuntimeError(f"Cargo is required to export a verified {error_context} lockfile")
     environment = dict(os.environ)
     environment["PATH"] = str(Path(cargo).parent) + os.pathsep + environment.get("PATH", "")
     original = tomllib.loads(source_lock.read_text(encoding="utf-8"))
@@ -281,14 +285,27 @@ def align_cloud_lockfile(out_dir: Path, source_lock: Path) -> None:
     result = subprocess.run([cargo, "metadata", "--offline", "--format-version", "1"],
                             cwd=out_dir, env=environment, capture_output=True, text=True)
     if result.returncode:
-        raise RuntimeError("Standalone lockfile resolution failed (offline); populate the selected Cargo cache first: "
-                           + result.stderr[-1500:])
+        raise RuntimeError(
+            f"{error_context.capitalize()} lockfile resolution failed (offline); populate the selected Cargo cache first: "
+            + result.stderr[-1500:]
+        )
     resolved = tomllib.loads((out_dir / "Cargo.lock").read_text(encoding="utf-8"))
     selected = {(p["name"], p["version"], p.get("source")) for p in resolved["package"]}
     if not selected <= locked:
-        raise RuntimeError("Standalone resolution selected packages outside the source snapshot lockfile")
+        raise RuntimeError(f"{error_context.capitalize()} resolution selected packages outside the source snapshot lockfile")
     subprocess.run([cargo, "metadata", "--offline", "--locked", "--format-version", "1"],
                    cwd=out_dir, env=environment, check=True, stdout=subprocess.DEVNULL)
+
+
+def align_cloud_lockfile(out_dir: Path, source_lock: Path) -> None:
+    _align_lockfile(out_dir, source_lock, error_context="standalone Cloud")
+
+
+def align_desktop_lockfile(out_dir: Path, source_lock: Path) -> None:
+    _align_lockfile(out_dir, source_lock, error_context="desktop workspace")
+    notices_script = out_dir / "scripts/package_notices.py"
+    if notices_script.is_file():
+        subprocess.run([sys.executable, str(notices_script)], cwd=out_dir, check=True)
 
 
 def export_cloud(out_dir: Path, org: str, *, dry_run: bool) -> int:
@@ -424,7 +441,7 @@ still.example.com {
 
 **Self-hostable sync server for Still Desktop.**
 
-English · [简体中文](README.zh-CN.md) · [License (AGPL-3.0-only)](LICENSE)
+English · [简体中文](README.zh-CN.md) · [Changelog](CHANGELOG.md) · [License (AGPL-3.0-only)](LICENSE)
 
 <p align="center">
   <picture>
@@ -463,7 +480,7 @@ curl --fail http://127.0.0.1:8080/v1/server-info
 By default, the container binds only to `127.0.0.1:8080`.
 
 - **Private LAN / Tailscale**: Set `STILL_BIND_HOST` to your private interface (or `0.0.0.0`) and allow private-network HTTP in Still Desktop.
-- **Public Internet**: Terminate TLS with a reverse proxy. A minimal [Caddyfile](Caddyfile) is included — replace `still.example.com` with your domain and run `caddy run --config Caddyfile`.
+- **Public Internet**: Terminate TLS with a reverse proxy. A minimal [Caddyfile](Caddyfile) is included; replace `still.example.com` with your domain and run `caddy run --config Caddyfile`.
 
 ## Configuration
 
@@ -493,7 +510,7 @@ Edit `.env` and apply changes with `docker compose up -d`:
 Data persists in the `still_postgres` and `still_blobs` Docker named volumes.
 
 - Before upgrading, stop API writes and back up both volumes (`docker compose exec -T db pg_dump -U still -Fc still > still-backup.dump`, plus `still_blobs/.jwt-secret`).
-- Never run `docker compose down -v` during upgrades — that deletes persistent volumes.
+- Never run `docker compose down -v` during upgrades; that deletes persistent volumes.
 - Update source files and run `docker compose up -d --build`. Database migrations run automatically on startup.
 
 ## Building from Source
@@ -508,11 +525,145 @@ cargo test --locked
 cargo run --locked --release
 ```
 """,
+        "CHANGELOG.md": """# Changelog
+
+All notable changes to Still Cloud will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-01
+
+### Added
+
+- Standalone Rust and PostgreSQL (`postgres:16-alpine`) sync server packaged for Docker Compose with read-only root filesystem and included `Caddyfile`.
+- Built-in `self_hosted` email/password registration and login (`/v1/auth/*`), PBKDF2-HMAC-SHA256 hashing, HS256 JWT + rotating 256-bit refresh tokens, optional invite codes, and per-IP rate limiting.
+- External OIDC JWKS authentication and billing webhook support in `hosted` mode.
+- Append-only incremental metadata sync (`POST /v1/sync/push`, `GET /v1/sync/pull`), device registration and revocation (`/v1/devices/*`), and bounded ephemeral wallpaper relay (`/v1/wallpaper-sync/*`).
+- Atomic streaming JSON account export (`GET /v1/account/export`) and cascading account deletion (`DELETE /v1/account`).
+
+[Unreleased]: https://github.com/still-app/still-cloud/compare/v0.1.0...main
+[0.1.0]: https://github.com/still-app/still-cloud/releases/tag/v0.1.0
+""",
+        ".github/workflows/ci.yml": """name: CI
+
+on:
+  push:
+    paths-ignore:
+      - '*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/dependabot.yml'
+  pull_request:
+    paths-ignore:
+      - '*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/PULL_REQUEST_TEMPLATE.md'
+      - '.github/dependabot.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+""",
+        ".github/dependabot.yml": """version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+""",
+        ".github/PULL_REQUEST_TEMPLATE.md": """## Summary
+
+<!-- Describe what this PR changes and why. -->
+
+## Verification
+
+- [ ] `cargo fmt --all -- --check` passed
+- [ ] `cargo clippy --locked --all-targets -- -D warnings` passed
+- [ ] `cargo test --locked` passed (note any PostgreSQL integration tests run)
+
+## Checklist
+
+- [ ] Changes preserve `self_hosted` mode with zero external billing or IdP dependencies.
+- [ ] Database schema changes include reversible or forward-safe SQL migrations under `migrations/`.
+- [ ] No secrets, tokens, or private deployment values are included.
+- [ ] Commits are signed off (`git commit -s`) under `AGPL-3.0-only`.
+""",
+        ".github/ISSUE_TEMPLATE/bug_report.yml": """name: Bug Report
+description: Report a bug in Still Cloud Docker deployment, authentication, migrations, or sync API
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Concise description of the issue and expected behavior.
+    validations:
+      required: true
+  - type: input
+    id: deployment
+    attributes:
+      label: Deployment Method & Version
+      placeholder: "e.g. Docker Compose v0.1.0 on Ubuntu 24.04 + Caddy"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Config Excerpt (redact passwords and secrets)
+      render: shell
+""",
+        ".github/ISSUE_TEMPLATE/config.yml": """blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private)
+    url: https://github.com/still-app/still-cloud/security/advisories/new
+    about: Report security vulnerabilities privately instead of opening a public issue.
+  - name: Self-Hosting Guide
+    url: https://still.numolen.com/docs/sync/self-hosting/
+    about: Docker Compose setup, environment variables, HTTPS reverse proxy, and backups.
+  - name: Still Desktop Issues
+    url: https://github.com/still-app/still/issues
+    about: Bugs or feature requests for the Still Desktop app.
+""",
         "README.zh-CN.md": """# Still Cloud
 
 **面向 Still 桌面端的独立自托管同步服务端。**
 
-[English](README.md) · 简体中文 · [开源许可（AGPL-3.0-only）](LICENSE)
+[English](README.md) · 简体中文 · [Changelog](CHANGELOG.md) · [开源许可（AGPL-3.0-only）](LICENSE)
 
 <p align="center">
   <picture>
@@ -558,7 +709,9 @@ curl --fail http://127.0.0.1:8080/v1/server-info
     for source, relative in files:
         copy_file(source, out_dir / relative, dry_run=False)
     for name, text in recipe.items():
-        (out_dir / name).write_text(text, encoding="utf-8", newline="\n")
+        dst = out_dir / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(rewrite_org_refs(text, org), encoding="utf-8", newline="\n")
     align_cloud_lockfile(out_dir, ROOT / "Cargo.lock")
     return len(files) + len(recipe) + 1
 
@@ -633,13 +786,55 @@ def export_org_profile(out_dir: Path, org: str, *, dry_run: bool) -> int:
     if not dry_run:
         dst = out_dir / "profile/README.md"
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(rewrite_org_refs(src.read_text(encoding="utf-8"), org), encoding="utf-8")
+        dst.write_text(rewrite_org_refs(src.read_text(encoding="utf-8"), org), encoding="utf-8", newline="\n")
     assets_dir = ROOT / ".github/org-profile/assets"
     if assets_dir.is_dir():
         for asset in sorted(assets_dir.iterdir()):
             if asset.is_file() and asset.suffix.lower() in {".png", ".svg", ".webp"}:
                 copy_file(asset, out_dir / "profile/assets" / asset.name, dry_run=dry_run)
                 count += 1
+
+    # Org-wide community health defaults inherited by repositories without overrides.
+    for filename in ("CODE_OF_CONDUCT.md", "SECURITY.md"):
+        health_src = ROOT / filename
+        if health_src.is_file():
+            if not dry_run:
+                out_dir.mkdir(parents=True, exist_ok=True)
+                (out_dir / filename).write_text(
+                    rewrite_org_refs(health_src.read_text(encoding="utf-8"), org),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+            count += 1
+
+    contrib_src = ROOT / "CONTRIBUTING.md"
+    if contrib_src.is_file():
+        if not dry_run:
+            still_blob = f"https://github.com/{org}/still/blob/main"
+            contrib_text = rewrite_org_refs(contrib_src.read_text(encoding="utf-8"), org)
+            for rel_link, abs_link in (
+                ("(README.md#build-from-source)", f"({still_blob}/README.md#build-from-source)"),
+                ("(docs/PLUGIN_DEVELOPMENT.md)", f"({still_blob}/docs/PLUGIN_DEVELOPMENT.md)"),
+                ("(docs/PLATFORM_DRIVERS.md)", f"({still_blob}/docs/PLATFORM_DRIVERS.md)"),
+                ("(TRADEMARKS.md)", f"({still_blob}/TRADEMARKS.md)"),
+            ):
+                contrib_text = contrib_text.replace(rel_link, abs_link)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "CONTRIBUTING.md").write_text(contrib_text, encoding="utf-8", newline="\n")
+        count += 1
+
+    support_text = (
+        f"# Support\n\n"
+        f"- **Documentation**: [still.numolen.com/docs](https://still.numolen.com/docs/)\n"
+        f"- **Questions & Ideas**: [GitHub Discussions](https://github.com/{org}/still/discussions)\n"
+        f"- **Desktop Bug Reports**: [{org}/still Issues](https://github.com/{org}/still/issues)\n"
+        f"- **Self-Hosted Cloud Issues**: [{org}/still-cloud Issues](https://github.com/{org}/still-cloud/issues)\n"
+        f"- **Security Vulnerabilities**: Report privately via GitHub Advisories or `still_support@numolen.com` (see [SECURITY.md](SECURITY.md))\n"
+    )
+    if not dry_run:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "SUPPORT.md").write_text(support_text, encoding="utf-8", newline="\n")
+    count += 1
     return count
 
 

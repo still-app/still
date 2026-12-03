@@ -53,6 +53,11 @@ final class ApplicationPresentation {
     wallpaper = WallpaperSessionPlugin(
       session: state.wallpaperSession,
       assetLookup: state.library.asset,
+      resolveEntryAsset: (entry) => state.library.resolveAsset(
+        id: entry.wallpaperId,
+        sourceUri: entry.sourceUri,
+        title: entry.title,
+      ),
       fallbackAsset: () =>
           state.library.view.selected ?? state.library.assets.firstOrNull,
       showAsset: (id) {
@@ -60,7 +65,6 @@ final class ApplicationPresentation {
         state.library.select(id, reveal: true);
       },
       chooseWallpaper: (_) => state.selectSection(AppSection.library),
-      reviewOperations: () => state.selectPluginPage(wallpaper.historyRoute),
       isFavorite: (id) => state.library.savedState.favoriteIds.contains(id),
       onToggleFavorite: state.library.toggleFavorite,
       favoritesListenable: state.library,

@@ -11,8 +11,10 @@ class ImagePreviewView {
     this.choice,
     this.hasOverride = false,
     this.target,
+    this.displayAspectRatio,
     this.configurationRevision = 0,
     this.canSelect = true,
+    this.canSaveDefault = false,
     this.busy = false,
     this.taskLabel,
     this.progress,
@@ -20,8 +22,9 @@ class ImagePreviewView {
   }) : options = List.unmodifiable(options);
   final List<ImageProcessingChoice> options;
   final ImageProcessingChoice? choice;
-  final bool hasOverride, canSelect, busy, canCancel;
+  final bool hasOverride, canSelect, canSaveDefault, busy, canCancel;
   final WallpaperTarget? target;
+  final double? displayAspectRatio;
 
   /// Changes only when render inputs change, never for task progress updates.
   final int configurationRevision;
@@ -34,6 +37,7 @@ abstract class ImagePreviewCapability implements Listenable {
   ImagePreviewView get view;
   void selectChoice(ImageProcessingChoice choice);
   void resetChoice();
+  Future<void> saveAsDefault(ImageProcessingChoice choice);
   Future<String?> render(
     WallpaperAsset asset, {
     required WallpaperTarget target,

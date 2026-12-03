@@ -20,6 +20,7 @@ fn scheduler_rule(trigger: RuleTrigger) -> RotationRule {
         sources: vec![CandidateSource::LocalLibrary],
         selection_mode: Default::default(),
         avoid_recent_count: 0,
+        favorite_weight: 1,
         placement: Placement::Fill,
         updated_at: Utc::now(),
         deleted_at: None,

@@ -26,8 +26,8 @@ void main(List<String> arguments) {
     () {
       WidgetsFlutterBinding.ensureInitialized();
       PaintingBinding.instance.imageCache
-        ..maximumSize = 400
-        ..maximumSizeBytes = 256 << 20;
+        ..maximumSize = 120
+        ..maximumSizeBytes = 64 << 20;
       FlutterError.onError = (details) {
         FlutterError.presentError(details);
         _writeUnhandled(

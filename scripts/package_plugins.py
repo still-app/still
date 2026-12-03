@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -156,12 +157,66 @@ def _optimize_wasm(source: Path, destination: Path) -> bytes:
     return optimized
 
 
+def _plugin_feature_signature(
+    cargo: dict,
+) -> tuple[tuple[str, bool, tuple[str, ...]], ...]:
+    """Group only plugins with identical dependency and feature sets so Cargo
+    batching never unifies extra direct or transitive features."""
+    entries: list[tuple[str, bool, tuple[str, ...]]] = []
+    dependencies = cargo.get("dependencies", {})
+    if isinstance(dependencies, dict):
+        for dep_name, spec in dependencies.items():
+            if isinstance(spec, dict):
+                default_features = bool(spec.get("default-features", True))
+                raw_features = spec.get("features", ())
+                features = (
+                    tuple(sorted(str(f) for f in raw_features))
+                    if isinstance(raw_features, (list, tuple))
+                    else ()
+                )
+            else:
+                default_features = True
+                features = ()
+            entries.append((str(dep_name), default_features, features))
+    return tuple(sorted(entries))
+
+
+def partition_plugin_batches(directories: list[Path]) -> list[list[str]]:
+    """Group plugins with matching feature sets into separate Cargo batches."""
+    groups: dict[tuple[tuple[str, bool, tuple[str, ...]], ...], list[str]] = {}
+    for directory in directories:
+        cargo = load(directory / "Cargo.toml")
+        signature = _plugin_feature_signature(cargo)
+        groups.setdefault(signature, []).append(cargo["package"]["name"])
+    return list(groups.values())
+
+
+def build_plugins(crates: list[str], cargo_env: dict[str, str], *, fast: bool = False) -> None:
+    """Compile all selected Wasm plugins in a single Cargo invocation."""
+    if not crates:
+        return
+    profile = "wasm-release-fast" if fast else "wasm-release"
+    command = [
+        "cargo",
+        "build",
+        "--locked",
+        "--profile",
+        profile,
+        "--target",
+        TARGET,
+    ]
+    for crate_name in crates:
+        command.extend(["-p", crate_name])
+    subprocess.run(command, cwd=ROOT, check=True, env=cargo_env)
+
+
 def package_plugin(
     directory: Path,
     output_root: Path,
     cargo_env: dict[str, str],
     *,
     build: bool,
+    fast: bool = False,
 ) -> Path:
     cargo = load(directory / "Cargo.toml")
     manifest = load(directory / "plugin.toml")
@@ -175,13 +230,14 @@ def package_plugin(
     backup = output_root / f".{plugin_id}.previous"
     if backup.exists() or backup.is_symlink():
         raise SystemExit(f"recover the interrupted package before retrying: {backup}")
+    profile = "wasm-release-fast" if fast else "wasm-release"
     if build:
         subprocess.run(
             [
                 "cargo",
                 "build",
                 "--profile",
-                "wasm-release",
+                profile,
                 "--target",
                 TARGET,
                 "-p",
@@ -192,7 +248,7 @@ def package_plugin(
             env=cargo_env,
         )
     wasm_name = f"{crate_name.replace('-', '_')}.wasm"
-    artifact = ROOT / "target" / TARGET / "wasm-release" / wasm_name
+    artifact = ROOT / "target" / TARGET / profile / wasm_name
     if not build and not artifact.is_file():
         artifact = ROOT / "target" / TARGET / "release" / wasm_name
     if not artifact.is_file():
@@ -225,7 +281,12 @@ def package_plugin(
     with tempfile.TemporaryDirectory(prefix=".package-", dir=output_root) as temporary:
         staging = Path(temporary) / "package"
         staging.mkdir()
-        wasm_bytes = _optimize_wasm(artifact, staging / "plugin.wasm")
+        target_wasm = staging / "plugin.wasm"
+        if fast:
+            shutil.copyfile(artifact, target_wasm)
+            wasm_bytes = target_wasm.read_bytes()
+        else:
+            wasm_bytes = _optimize_wasm(artifact, target_wasm)
         module_checksum = hashlib.sha256(wasm_bytes).hexdigest()
         # Insert checksums after optimization so module_sha256 matches the final binary.
         lines.insert(module_index + 1, f'module_sha256 = "{module_checksum}"')
@@ -278,6 +339,11 @@ def main() -> None:
         action="store_true",
         help="reuse existing target/wasm32-unknown-unknown/release artifacts",
     )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="use incremental wasm-release-fast profile without wasm-opt for rapid iteration",
+    )
     args = parser.parse_args()
     names = args.plugins or [
         path.name
@@ -294,15 +360,23 @@ def main() -> None:
         cargo_env[key] = f"{existing} {flag}".strip()
     bundled_root = ROOT / "apps/wallpaper-flutter/assets/bundled-plugins"
     bundled_root.mkdir(parents=True, exist_ok=True)
+    directories = [plugin_directory(name) for name in names]
+    if not args.skip_build:
+        for batch in partition_plugin_batches(directories):
+            build_plugins(batch, cargo_env, fast=args.fast)
+
+    def _package_one(directory: Path) -> Path:
+        return package_plugin(directory, output, cargo_env, build=False, fast=args.fast)
+
+    max_workers = max(1, min(len(directories), os.cpu_count() or 4))
+    if max_workers > 1:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            destinations = list(pool.map(_package_one, directories))
+    else:
+        destinations = [_package_one(directory) for directory in directories]
+
     bundled_ids: set[str] = set()
-    for name in names:
-        directory = plugin_directory(name)
-        destination = package_plugin(
-            directory,
-            output,
-            cargo_env,
-            build=not args.skip_build,
-        )
+    for name, directory, destination in zip(names, directories, destinations):
         plugin_manifest = load(directory / "plugin.toml")
         if name not in DEV_ONLY_PLUGINS:
             plugin_id = plugin_manifest["id"]

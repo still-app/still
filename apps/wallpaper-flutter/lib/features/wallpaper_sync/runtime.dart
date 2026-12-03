@@ -108,6 +108,8 @@ class WallpaperSyncRuntime {
       onEventReceived: _handleLanEvent,
       resolveBlobFile: resolveOutgoingBlob,
       onAckReceived: (receipt) async => applyReceiptAck(receipt),
+      onFeedManifestRequested: _handleFeedManifestRequest,
+      tempDirectory: paths.temporary,
       clock: clock,
     );
     dispatcher = WallpaperSyncDispatcher(
@@ -179,10 +181,21 @@ class WallpaperSyncRuntime {
   final Map<String, String> blobPathsBySha256 = {};
 
   int _lastConfiguredLanPort = 0;
+  List<String> _cachedLanHosts = const [];
+  List<String> get advertisedLanHosts => List.unmodifiable(_cachedLanHosts);
   bool _cloudLoopActive = false;
   int _cloudLoopEpoch = 0;
   Timer? _cloudDelayTimer;
   Completer<void>? _cloudDelayWake;
+
+  Future<List<String>> refreshLanHosts() async {
+    _cachedLanHosts = await listUsableLanHosts();
+    return _cachedLanHosts;
+  }
+
+  void syncConfiguredLanPort(int port) {
+    _lastConfiguredLanPort = port;
+  }
 
   DateTime get serverNowUtc => cloudTransport?.serverNowUtc ?? _clock().toUtc();
   Duration get serverClockOffset =>
@@ -298,6 +311,7 @@ class WallpaperSyncRuntime {
     tasks.open();
     inboundTasks.open();
     if (lanEnabled) {
+      await refreshLanHosts();
       final desiredPort = _lanBindPortProvider();
       if (lanTransport.running && desiredPort != _lastConfiguredLanPort) {
         await discovery.stop();
@@ -313,6 +327,7 @@ class WallpaperSyncRuntime {
             platform: Platform.operatingSystem,
             httpPort: lanTransport.boundPort ?? 0,
             receiveEnabled: isReceiveEnabled(),
+            hosts: _cachedLanHosts,
           ),
           onPeerSeen: _directory.mergeDiscoveredPeer,
           onPeersStale: _directory.markPeersOffline,
@@ -448,6 +463,18 @@ class WallpaperSyncRuntime {
       event: event,
       sourceLabel: sender.name,
       downloadBlob: (item, sink, onProgress, ct) async {
+        final pushed = lanTransport.lookupPushedBlob(item.sha256);
+        if (pushed != null && await pushed.exists()) {
+          final total = await pushed.length();
+          var copied = 0;
+          await for (final chunk in pushed.openRead()) {
+            ct.throwIfCancelled();
+            sink.add(chunk);
+            copied += chunk.length;
+            onProgress(copied, total);
+          }
+          return;
+        }
         await lanTransport.downloadBlob(
           peer: sender,
           sha256: item.sha256,
@@ -457,6 +484,51 @@ class WallpaperSyncRuntime {
         );
       },
     );
+  }
+
+  Future<List<Map<String, Object?>>> _handleFeedManifestRequest({
+    required List<String> sourcePluginIds,
+    required List<String> excludeHashes,
+    required int limit,
+  }) async {
+    final excluded = excludeHashes.map((e) => e.toLowerCase()).toSet();
+    final filterPlugins = sourcePluginIds.toSet();
+    final out = <Map<String, Object?>>[];
+    for (final asset in listAssets()) {
+      final pluginId = asset.sourcePluginId;
+      if (pluginId == null || pluginId.isEmpty) continue;
+      if (filterPlugins.isNotEmpty && !filterPlugins.contains(pluginId)) {
+        continue;
+      }
+      final hash = asset.contentHash?.toLowerCase();
+      if (hash == null || !isValidSha256Hex(hash) || excluded.contains(hash)) {
+        continue;
+      }
+      final file = File(asset.assetPath);
+      if (!await file.exists()) continue;
+      final size = await file.length();
+      if (size <= 0 || size > maxSyncedWallpaperBytes) continue;
+      rememberBlobPath(hash, asset.assetPath);
+      out.add({
+        'sha256': hash,
+        'bytes': size,
+        'source_plugin_id': pluginId,
+        'source_instance_id': asset.sourceInstanceId ?? '',
+        'source_item_id': asset.id,
+        'source_page_url': asset.sourceUri,
+        'title': asset.title,
+        if (asset.description != null) 'description': asset.description,
+        'author': asset.author,
+        'license': asset.license,
+        if (asset.attributionText != null)
+          'attribution_text': asset.attributionText,
+        'tags': asset.tags,
+        'width': asset.width,
+        'height': asset.height,
+      });
+      if (out.length >= limit) break;
+    }
+    return List.unmodifiable(out);
   }
 
   static String defaultDeviceName() {

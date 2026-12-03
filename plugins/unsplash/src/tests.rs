@@ -282,3 +282,47 @@ fn user_facing_metadata_does_not_expose_internal_endpoints() {
         link.url.as_str() == "https://still.numolen.com/docs/guides/source-credentials/#unsplash"
     }));
 }
+
+#[test]
+fn emits_2560_and_1920_variants_for_high_res_unsplash_photos() {
+    let body = serde_json::json!([{
+        "id": "hi-res-1",
+        "description": "High res landscape",
+        "width": 6000,
+        "height": 4000,
+        "urls": {
+            "raw": "https://images.unsplash.com/photo-12345?ixid=abc",
+            "full": "https://images.unsplash.com/photo-12345?ixid=abc&q=85",
+            "regular": "https://images.unsplash.com/photo-12345?ixid=abc&q=80&w=1080"
+        },
+        "links": {
+            "html": "https://unsplash.com/photos/hi-res-1",
+            "download_location": "https://api.unsplash.com/photos/hi-res-1/download"
+        },
+        "user": {
+            "name": "Ada",
+            "links": { "html": "https://unsplash.com/@ada" }
+        }
+    }]);
+    let page = UnsplashPlugin
+        .parse_list_response(
+            &request(),
+            HostHttpResponse {
+                status: 200,
+                content_type: Some("application/json".into()),
+                body: serde_json::to_vec(&body).unwrap(),
+            },
+        )
+        .unwrap();
+    let variants = &page.items[0].variants;
+    assert_eq!(variants.len(), 5);
+    assert_eq!(variants[2].width, Some(2560));
+    assert_eq!(variants[2].height, Some(1707));
+    assert!(variants[2].url.as_str().contains("w=2560"));
+    assert!(variants[2].url.as_str().contains("fit=max"));
+    assert_eq!(variants[3].width, Some(1920));
+    assert_eq!(variants[3].height, Some(1280));
+    assert!(variants[3].url.as_str().contains("w=1920"));
+    assert_eq!(variants[4].width, Some(1080));
+    assert_eq!(variants[4].height, Some(720));
+}

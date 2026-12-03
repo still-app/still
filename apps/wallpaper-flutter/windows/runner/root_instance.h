@@ -29,6 +29,14 @@ class RootInstance {
     window_ = nullptr;
   }
 
+  static std::wstring PhysicalRootSuffix(const std::wstring& path) {
+    return PhysicalSuffix(path, true);
+  }
+  static std::wstring DaemonIdentity(const std::wstring& path) {
+    const auto suffix = PhysicalRootSuffix(path);
+    return suffix.empty() ? std::wstring{} : L"Still.Daemon." + suffix;
+  }
+
   static bool SameDirectory(const std::wstring& left, const std::wstring& right) {
     const auto identity = PhysicalIdentity(left, true);
     return !identity.empty() && identity == PhysicalIdentity(right, true);
@@ -133,6 +141,10 @@ class RootInstance {
 
  private:
   static std::wstring PhysicalIdentity(const std::wstring& path, bool directory_required) {
+    const auto suffix = PhysicalSuffix(path, directory_required);
+    return suffix.empty() ? std::wstring{} : L"Still.Root." + suffix;
+  }
+  static std::wstring PhysicalSuffix(const std::wstring& path, bool directory_required) {
     HANDLE directory = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
         OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -145,13 +157,13 @@ class RootInstance {
         directory, FileIdInfo, &full_id, sizeof(full_id));
     if (directory != INVALID_HANDLE_VALUE) CloseHandle(directory);
     if (!valid) return {};
-    std::wstring identity = L"Still.Root." + std::to_wstring(info.dwVolumeSerialNumber) + L"." +
+    std::wstring suffix = std::to_wstring(info.dwVolumeSerialNumber) + L"." +
         std::to_wstring(info.nFileIndexHigh) + L"." + std::to_wstring(info.nFileIndexLow);
     if (full_identity) {
-      identity = L"Still.Root.v2." + std::to_wstring(full_id.VolumeSerialNumber);
-      for (const auto byte : full_id.FileId.Identifier) identity += L"." + std::to_wstring(byte);
+      suffix = L"v2." + std::to_wstring(full_id.VolumeSerialNumber);
+      for (const auto byte : full_id.FileId.Identifier) suffix += L"." + std::to_wstring(byte);
     }
-    return identity;
+    return suffix;
   }
   struct Search { const wchar_t* identity; HWND window; };
   HANDLE mutex_ = nullptr;

@@ -15,6 +15,7 @@ class PersistedHistoryItem {
     this.sourceUri,
     this.operationId,
     this.displayId,
+    this.displayName,
   });
 
   factory PersistedHistoryItem.fromJson(Map<String, Object?> json) {
@@ -49,6 +50,7 @@ class PersistedHistoryItem {
       sourceUri: _optionalString(json['sourceUri']),
       operationId: _optionalString(json['operationId']),
       displayId: _optionalString(json['displayId']),
+      displayName: _optionalString(json['displayName']),
     );
   }
 
@@ -64,6 +66,7 @@ class PersistedHistoryItem {
   final String? sourceUri;
   final String? operationId;
   final String? displayId;
+  final String? displayName;
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -78,6 +81,7 @@ class PersistedHistoryItem {
     'sourceUri': sourceUri,
     if (operationId != null) 'operationId': operationId,
     if (displayId != null) 'displayId': displayId,
+    if (displayName != null) 'displayName': displayName,
   };
 }
 
@@ -95,6 +99,9 @@ class PersistedAppState {
     this.libraryLandscapeOnly = false,
     this.libraryFitScreenResolution = false,
     this.libraryToneFilter = 'any',
+    this.libraryFeedSeed,
+    this.librarySeenIds = const [],
+    this.libraryHomeScrollOffset = 0,
     this.displayTarget = 1,
     this.displayTargetId,
     this.rotationEnabled = false,
@@ -156,6 +163,14 @@ class PersistedAppState {
         'light' => 'light',
         _ => 'any',
       },
+      libraryFeedSeed: json['libraryFeedSeed'] is int
+          ? json['libraryFeedSeed']! as int
+          : null,
+      librarySeenIds: _normalizeSeenIds(json['librarySeenIds']),
+      libraryHomeScrollOffset: _finiteDouble(
+        json['libraryHomeScrollOffset'],
+        fallback: 0,
+      ),
       displayTarget: _positiveOrZeroInt(json['displayTarget'], fallback: 1),
       displayTargetId: _optionalString(json['displayTargetId']),
       rotationEnabled: json['rotationEnabled'] == true,
@@ -176,6 +191,9 @@ class PersistedAppState {
   final bool libraryLandscapeOnly;
   final bool libraryFitScreenResolution;
   final String libraryToneFilter;
+  final int? libraryFeedSeed;
+  final List<String> librarySeenIds;
+  final double libraryHomeScrollOffset;
   final int displayTarget;
   final String? displayTargetId;
   final bool rotationEnabled;
@@ -198,6 +216,10 @@ class PersistedAppState {
     if (libraryLandscapeOnly) 'libraryLandscapeOnly': true,
     if (libraryFitScreenResolution) 'libraryFitScreenResolution': true,
     if (libraryToneFilter != 'any') 'libraryToneFilter': libraryToneFilter,
+    if (libraryFeedSeed != null) 'libraryFeedSeed': libraryFeedSeed,
+    if (librarySeenIds.isNotEmpty) 'librarySeenIds': librarySeenIds,
+    if (libraryHomeScrollOffset != 0)
+      'libraryHomeScrollOffset': libraryHomeScrollOffset,
     'displayTarget': displayTarget,
     'displayTargetId': displayTargetId,
     if (automationManaged)
@@ -214,6 +236,7 @@ class PersistedAppSettings {
     this.wifiOnly = false,
     this.cacheLimitGb = 12,
     this.downloadQuality = 'original',
+    this.galleryTileSize = 'comfortable',
     this.rotationIntervalSeconds = 30,
     this.automationManaged = false,
     this.rotationFavoritesOnly = false,
@@ -242,6 +265,7 @@ class PersistedAppSettings {
         maximum: 512,
       ),
       downloadQuality: _normalizeDownloadQuality(json['downloadQuality']),
+      galleryTileSize: _normalizeGalleryTileSize(json['galleryTileSize']),
       rotationIntervalSeconds: _boundedInt(
         json['rotationIntervalSeconds'],
         fallback: 30,
@@ -295,6 +319,7 @@ class PersistedAppSettings {
   final bool wifiOnly;
   final double cacheLimitGb;
   final String downloadQuality;
+  final String galleryTileSize;
   final int rotationIntervalSeconds;
   final bool automationManaged;
   final bool rotationFavoritesOnly;
@@ -312,6 +337,7 @@ class PersistedAppSettings {
     'wifiOnly': wifiOnly,
     'cacheLimitGb': cacheLimitGb,
     'downloadQuality': downloadQuality,
+    if (galleryTileSize != 'comfortable') 'galleryTileSize': galleryTileSize,
     if (automationManaged)
       'automationManaged': true
     else ...{
@@ -367,4 +393,31 @@ String _normalizeDownloadQuality(Object? value) {
     'spaceSaver' || '节省空间' => 'spaceSaver',
     _ => 'original',
   };
+}
+
+String _normalizeGalleryTileSize(Object? value) {
+  return switch (_optionalString(value)) {
+    'compact' => 'compact',
+    'large' => 'large',
+    _ => 'comfortable',
+  };
+}
+
+List<String> _normalizeSeenIds(Object? value) {
+  if (value is! List) return const [];
+  final seen = <String>{};
+  for (final item in value) {
+    if (item is String && item.isNotEmpty) {
+      seen.add(item);
+    }
+  }
+  final list = seen.toList(growable: false);
+  if (list.length <= 500) return List.unmodifiable(list);
+  return List.unmodifiable(list.sublist(list.length - 500));
+}
+
+double _finiteDouble(Object? value, {required double fallback}) {
+  if (value is! num) return fallback;
+  final next = value.toDouble();
+  return next.isFinite ? next : fallback;
 }

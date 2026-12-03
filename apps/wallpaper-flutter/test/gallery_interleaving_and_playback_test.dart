@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:still_desktop/features/library_workspace/feed_coordinator.dart';
+import 'package:still_desktop/features/library_workspace/view_state.dart';
 import 'package:still_desktop/models/persisted_app_data.dart';
 import 'package:still_desktop/models/rotation_rule.dart';
 import 'package:still_desktop/models/wallpaper_asset.dart';
@@ -204,5 +206,50 @@ void main() {
     await controller.rotateNow();
     expect(applied, ['a_first', 'z_second', 'm_third', 'a_first']);
     controller.dispose();
+  });
+
+  test('LibraryFeedCoordinator retains visible items without blanking during late-source re-interleave', () async {
+    final policy = ContentPolicyController(_AvailableBridge(const {}));
+    var changeCount = 0;
+    final coordinator = LibraryFeedCoordinator(
+      policy: policy,
+      onChanged: () => changeCount++,
+      shuffleSeed: 42,
+    );
+
+    const query = LibraryQuery();
+    const sources = [
+      WallpaperSource('bing', 'Bing'),
+      WallpaperSource('nasa-apod', 'NASA APOD'),
+      WallpaperSource('unsplash', 'Unsplash'),
+    ];
+
+    coordinator.reconcile(
+      [for (var i = 0; i < 6; i++) _asset('b$i', 'bing')],
+      query,
+      sources,
+    );
+    await coordinator.loadSavedPage();
+    expect(coordinator.visible, hasLength(6));
+
+    // Late sources arrive: coordinator resets internal feed for re-interleaving
+    // cleanly while keeping the previously rendered items visible until appended.
+    coordinator.reconcile(
+      [
+        for (var i = 0; i < 6; i++) _asset('b$i', 'bing'),
+        for (var i = 0; i < 6; i++) _asset('n$i', 'nasa-apod'),
+        for (var i = 0; i < 6; i++) _asset('u$i', 'unsplash'),
+      ],
+      query,
+      sources,
+    );
+    expect(coordinator.visible, hasLength(6));
+    expect(coordinator.visible, isNotEmpty);
+
+    await coordinator.revealStreamedBatch();
+    expect(coordinator.visible, hasLength(18));
+    expect(changeCount, greaterThan(0));
+    coordinator.dispose();
+    policy.dispose();
   });
 }

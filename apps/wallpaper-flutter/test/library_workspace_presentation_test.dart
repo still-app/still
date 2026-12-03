@@ -205,4 +205,35 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'fit mode panel renders live stage frame, keeps preview mounted on switch, and saves display default',
+    (tester) async {
+      final preview = LibraryTestPreview()..enabled = true;
+      final app = await mount(tester, preview: preview);
+      app.fixture.controller.select(workspaceAssetId);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('image-fit-button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(ValueKey(('dock-fit-stage-frame', fitChoice.id))),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(ValueKey('image-fit-${fitChoice.key}')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('save-image-fit-default')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('save-image-fit-default')));
+      await tester.pumpAndSettle();
+
+      expect(preview.savedDefault?.key, fitChoice.key);
+      expect(preview.view.hasOverride, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

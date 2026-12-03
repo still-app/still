@@ -1,9 +1,18 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:still_desktop/features/wallpaper_session/history.dart';
 import 'package:still_desktop/models/app_state_models.dart';
 import 'package:still_desktop/models/persisted_app_data.dart';
+import 'package:still_desktop/models/wallpaper_asset.dart';
+import 'package:still_desktop/platform/portable_paths.dart';
 import 'package:still_desktop/platform/wallpaper_platform.dart';
 import 'package:still_desktop/services/wallpaper_history_projection.dart';
+import 'package:still_desktop/services/wallpaper_operations_service.dart';
 import 'package:still_desktop/services/wallpaper_transaction_store.dart';
+
+import 'support/ui_test_core.dart';
+import 'support/ui_test_platform.dart';
 
 WallpaperTransactionHistoryEntry event({
   bool success = true,
@@ -122,5 +131,137 @@ void main() {
       ..remove('operationId')
       ..remove('displayId');
     expect(PersistedHistoryItem.fromJson(legacy).operationId, null);
+  });
+
+  test('resolves Windows Default_Monitor fallback ID and displayAliases', () {
+    const displays = [
+      DisplayDescriptor(
+        id: r'\\?\DISPLAY#AUS2719#5&1faef57&0&UID4356#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}',
+        name: 'VG27AQL5A',
+        width: 2560,
+        height: 1440,
+        scale: 1,
+        isPrimary: true,
+      ),
+    ];
+    final fallbackEvent = WallpaperTransactionHistoryEntry.fromJson({
+      'id': 'fallback-event',
+      'operation_id': 'op-fallback',
+      'kind': 'desktop',
+      'asset_id': 'asset',
+      'display_id': r'\\?\DISPLAY#Default_Monitor#1&c528b8a&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}',
+      'rule_id': 'rule-1',
+      'applied_at': '2030-01-01T00:00:00Z',
+      'succeeded': true,
+      'error_code': null,
+    });
+    final projected = projectWallpaperHistory(
+      journal: [fallbackEvent],
+      cached: const [],
+      assets: const [],
+      displays: displays,
+    ).single;
+    expect(projected.displayTarget, 1);
+    expect(projected.displayName, 'VG27AQL5A');
+
+    final aliased = resolveHistoryDisplay(
+      'old-monitor-id',
+      displays,
+      aliases: {
+        'old-monitor-id': r'\\?\DISPLAY#AUS2719#5&1faef57&0&UID4356#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}',
+      },
+    );
+    expect(aliased, (target: 1, name: 'VG27AQL5A'));
+  });
+
+  test('reprojectDisplays resolves cached entries once displays arrive', () {
+    final root = Directory.systemTemp.createTempSync(
+      'still-history-reproject-',
+    );
+    addTearDown(() => root.deleteSync(recursive: true));
+    var currentDisplays = <DisplayDescriptor>[];
+    final operations = WallpaperOperationsService(
+      application: FakeWallpaperApplicationService(
+        paths: PortablePaths.discover(root: root.path),
+        platform: RecordingNativePlatform(),
+      ),
+      core: MemoryCoreBridge(),
+      onChanged: () {},
+    );
+    final history = WallpaperHistory(
+      operations: operations,
+      assets: () => const [],
+      displays: () => currentDisplays,
+      newId: () => 'id-1',
+      persist: () {},
+    );
+    addTearDown(history.dispose);
+    history.restore([
+      PersistedHistoryItem(
+        id: 'e1',
+        operationId: 'op-1',
+        displayId: r'\\?\DISPLAY#Default_Monitor#1&c528b8a&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}',
+        wallpaperId: 'asset',
+        action: 'rotation',
+        occurredAt: DateTime.utc(2030),
+      ),
+    ]);
+    expect(history.entries.single.displayTarget, isNull);
+    currentDisplays = const [
+      DisplayDescriptor(
+        id: r'\\?\DISPLAY#AUS2719#5&1faef57&0&UID4356#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}',
+        name: 'VG27AQL5A',
+        width: 2560,
+        height: 1440,
+        scale: 1,
+        isPrimary: true,
+      ),
+    ];
+    history.reprojectDisplays();
+    expect(history.entries.single.displayTarget, 1);
+    expect(history.entries.single.displayName, 'VG27AQL5A');
+  });
+
+  test('resolveHistoryAsset matches cross-device entries by contentHash, sourceUri, and title', () {
+    const localAsset = WallpaperAsset(
+      id: 'local-uuid',
+      title: 'Noctilucent Clouds over Sweden',
+      assetPath: '/cache/clouds.jpg',
+      sourceUri: 'https://unsplash.com/photos/clouds-123/?utm_source=Still&utm_medium=referral',
+      source: WallpaperSource.unsplash,
+      sourceDetail: 'Unsplash',
+      width: 2560,
+      height: 1440,
+      fileSize: '1.2 MB',
+      author: 'Ada',
+      license: 'Unsplash License',
+      palette: [],
+      contentHash: 'ABC123',
+    );
+    expect(
+      resolveHistoryAsset(
+        assets: [localAsset],
+        id: 'remote-uuid',
+        contentHash: 'abc123',
+      )?.id,
+      'local-uuid',
+    );
+    expect(
+      resolveHistoryAsset(
+        assets: [localAsset],
+        id: 'remote-uuid',
+        sourceUri: 'https://unsplash.com/photos/clouds-123?utm_source=Other&utm_medium=web',
+      )?.id,
+      'local-uuid',
+    );
+    expect(
+      resolveHistoryAsset(
+        assets: [localAsset],
+        id: 'remote-uuid',
+        sourceUri: 'https://unsplash.com/photos/different',
+        title: '  noctilucent clouds over sweden ',
+      )?.id,
+      'local-uuid',
+    );
   });
 }

@@ -1,7 +1,7 @@
 id = "org.wallpaper.source.unsplash"
 name = "Unsplash"
 description = "Curated high-resolution photography from Unsplash (Wallpapers topic, search, collections, and photographers) ready out of the box or with your own Access Key."
-version = "0.3.0"
+version = "0.3.2"
 api_version = "1.4.0"
 config_schema_version = 1
 status = "stable"
@@ -10,7 +10,7 @@ api_docs = "https://still.numolen.com/docs/guides/source-credentials/#unsplash"
 terms = "https://unsplash.com/api-terms"
 update_channel = "catalog"
 module = "plugin.wasm"
-module_sha256 = "d44b22b21219d0e69b8a857efa8946de029aeb3f993834f55a10c2661e1f9b1d"
+module_sha256 = "df48135f4fba42d69e7780fa809b8e463ab260c46a30092344f96a7236ec131a"
 logo = "logo.png"
 logo_sha256 = "afc5203cb2608e983a5d34a136a35c2de2461f38e4fe6f94edbaeb17e78eec67"
 

@@ -14,6 +14,7 @@ import '../../services/library_metadata_service.dart';
 import '../../services/local_library_repository.dart';
 import '../../services/local_taste_profile.dart';
 import '../../services/source_manager.dart';
+import '../../services/wallpaper_history_projection.dart';
 import 'catalog.dart';
 import 'core_sync.dart';
 import 'dock_slices.dart';
@@ -44,6 +45,10 @@ class LibraryWorkspaceController extends ChangeNotifier {
     int? shuffleSeed,
     (int, int) Function()? primaryDisplaySize,
     LocalTasteProfile? tasteProfile,
+    bool Function()? isBootstrapping,
+    String Function()? tileSize,
+    void Function(String)? onTileSizeChanged,
+    VoidCallback? onLocalPersistenceChanged,
   }) : _favorites = {
          for (final asset in initialAssets)
            if (asset.favorite) asset.id,
@@ -52,6 +57,10 @@ class LibraryWorkspaceController extends ChangeNotifier {
        _coreFavorites = CoreFavorites(core),
        _coreHidden = CoreHiddenAssets(core),
        _primaryDisplaySize = primaryDisplaySize,
+       _isBootstrapping = isBootstrapping,
+       _tileSize = tileSize,
+       _onTileSizeChanged = onTileSizeChanged,
+       _onLocalPersistenceChanged = onLocalPersistenceChanged,
        taste = tasteProfile ?? LocalTasteProfile(storagePath: '') {
     _catalog = LibraryCatalog(metadata: metadata, initialAssets: initialAssets);
     _catalog.setSourceLabels(_sources);
@@ -94,6 +103,23 @@ class LibraryWorkspaceController extends ChangeNotifier {
   final Set<String> _favorites;
   final Set<String> _banned = {};
   final (int, int) Function()? _primaryDisplaySize;
+  final bool Function()? _isBootstrapping;
+  final String Function()? _tileSize;
+  final void Function(String)? _onTileSizeChanged;
+  final VoidCallback? _onLocalPersistenceChanged;
+  bool get bootstrapping => _isBootstrapping?.call() ?? false;
+  String get tileSize => _tileSize?.call() ?? 'comfortable';
+  void setTileSize(String value) {
+    if (_disposed) return;
+    _onTileSizeChanged?.call(value);
+    _emit({LibraryChangeDomain.diagnostics});
+  }
+
+  void notifyTileSizeChanged() {
+    if (!_disposed) _emit({LibraryChangeDomain.diagnostics});
+  }
+
+  void notifyBootstrapChanged() => _emit(const {});
   final Map<String, int> _favoriteVersions = {};
   final Set<Future<bool>> _favoriteWrites = {};
   final _tracker = LibraryMasonryTracker();
@@ -155,10 +181,35 @@ class LibraryWorkspaceController extends ChangeNotifier {
     landscapeOnly: _queries[LibraryView.home]!.landscapeOnly,
     fitScreenResolution: _queries[LibraryView.home]!.fitScreenResolution,
     toneFilter: _queries[LibraryView.home]!.toneFilter,
+    feedSeed: _feed.shuffleSeed,
+    seenIds: contentPolicy.exportSeenHistory(),
+    homeScrollOffset: _tracker.scrollOffsetFor(LibraryView.home),
   );
   WallpaperAsset? asset(String id) => catalog.byId[id];
+
+  WallpaperAsset? resolveAsset({
+    required String id,
+    String? contentHash,
+    String? sourceUri,
+    String? title,
+  }) => resolveHistoryAsset(
+    assets: catalog.assets,
+    byId: catalog.byId,
+    id: id,
+    contentHash: contentHash,
+    sourceUri: sourceUri,
+    title: title,
+  );
   ValueListenable<int> get masonryListenable => _tracker.revision;
   ValueListenable<int> get scrollRequestListenable => _tracker.scrollRequest;
+  ValueListenable<LibraryFeedState?> get feedStateListenable =>
+      _tracker.feedState;
+  ValueListenable<bool> get onlineSearchingListenable => _onlineSearching;
+  ValueListenable<String?> get onlineSearchMessageListenable =>
+      _onlineSearchMessage;
+  bool get canSearchOnline => _feed.hasSearchableSources;
+  final ValueNotifier<bool> _onlineSearching = ValueNotifier(false);
+  final ValueNotifier<String?> _onlineSearchMessage = ValueNotifier(null);
   ValueListenable<WallpaperAsset?> get selectedAssetListenable =>
       _slices.selectedAsset;
   ValueListenable<String?> get selectedIdListenable => _slices.selectedId;
@@ -190,16 +241,19 @@ class LibraryWorkspaceController extends ChangeNotifier {
 
   void _applySavedState(
     LibrarySavedState restored,
-    Map<String, String> migrations,
-  ) {
+    Map<String, String> migrations, {
+    bool restoreSelection = true,
+  }) {
     _favorites
       ..clear()
       ..addAll(restored.favoriteIds.map((id) => migrations[id] ?? id));
     _banned
       ..clear()
       ..addAll(restored.bannedIds.map((id) => migrations[id] ?? id));
-    _selectedId =
-        migrations[restored.selectedAssetId] ?? restored.selectedAssetId;
+    if (restoreSelection) {
+      _selectedId =
+          migrations[restored.selectedAssetId] ?? restored.selectedAssetId;
+    }
     final query = _queries[LibraryView.home]!;
     _queries[LibraryView.home] = query.copyWith(
       sourceFilters: restored.sourceFilters == null
@@ -209,7 +263,17 @@ class LibraryWorkspaceController extends ChangeNotifier {
       landscapeOnly: restored.landscapeOnly,
       fitScreenResolution: restored.fitScreenResolution,
       toneFilter: restored.toneFilter,
+      scrollOffset: restored.homeScrollOffset,
     );
+    if (restored.feedSeed case final seed?) {
+      _feed.setShuffleSeed(seed);
+    } else if (_feed.shuffleSeed == null && core is NativeCoreBridge) {
+      _feed.setShuffleSeed(DateTime.now().microsecondsSinceEpoch);
+    }
+    if (restored.seenIds.isNotEmpty) {
+      contentPolicy.restoreSeenHistory(restored.seenIds);
+    }
+    _tracker.restoreHomeScrollOffset(restored.homeScrollOffset);
   }
 
   void restoreSavedState(LibrarySavedState restored) {
@@ -251,11 +315,8 @@ class LibraryWorkspaceController extends ChangeNotifier {
         final cached = await cachedStore.readCachedSnapshot();
         if (cached.isNotEmpty) {
           _catalog.replaceLocal(cached);
-          _applySavedState(restored, const {});
-          _project({
-            LibraryChangeDomain.catalog,
-            LibraryChangeDomain.selection,
-          });
+          _applySavedState(restored, const {}, restoreSelection: false);
+          _project({LibraryChangeDomain.catalog});
         }
       }
       // Subscribe before the initial scan so the scan-to-watch handoff has no
@@ -268,11 +329,12 @@ class LibraryWorkspaceController extends ChangeNotifier {
       _catalog.replaceLocal(local);
       _captureDiagnostics();
       final migrations = identityMigration;
-      _applySavedState(restored, migrations);
+      _applySavedState(restored, migrations, restoreSelection: false);
       // Local originals are usable immediately; native metadata, indexing,
       // source hydration and policy ordering have independent failure domains.
-      _project({LibraryChangeDomain.catalog, LibraryChangeDomain.selection});
+      _project({LibraryChangeDomain.catalog});
       await _readAuxiliary(loadPolicy: true);
+      _applySavedState(restored, migrations);
       _project({
         LibraryChangeDomain.catalog,
         LibraryChangeDomain.favorites,
@@ -293,10 +355,18 @@ class LibraryWorkspaceController extends ChangeNotifier {
     if (core.available) {
       unawaited(
         _coreSync
-            .backfillPalettes(isActive: () => _accepting && !_disposed)
-            .then((updated) {
+            .backfillThumbnails(isActive: () => _accepting && !_disposed)
+            .then((updated) async {
               if (updated > 0 && _accepting && !_disposed) {
-                unawaited(refreshSources());
+                await refreshSources();
+              }
+              if (_accepting && !_disposed) {
+                final paletteUpdated = await _coreSync.backfillPalettes(
+                  isActive: () => _accepting && !_disposed,
+                );
+                if (paletteUpdated > 0 && _accepting && !_disposed) {
+                  await refreshSources();
+                }
               }
             }),
       );
@@ -525,13 +595,20 @@ class LibraryWorkspaceController extends ChangeNotifier {
   }
 
   void setScrollOffset(double value, {LibraryView? view}) {
-    if (!value.isFinite || value < 0 || _disposed) return;
     final target = view ?? _activeView;
+    if (!value.isFinite ||
+        (target != LibraryView.home && value < 0) ||
+        _disposed) {
+      return;
+    }
     _tracker.recordScrollOffset(target, value);
     final current = _queries[target]!;
     if (current.scrollOffset == value) return;
     _queries[target] = current.withScroll(value);
     _view = _view.withQueries(_queries);
+    if (target == LibraryView.home) {
+      _onLocalPersistenceChanged?.call();
+    }
   }
 
   void select(String? id, {bool reveal = false}) {
@@ -546,6 +623,15 @@ class LibraryWorkspaceController extends ChangeNotifier {
   }
 
   void toggleSelection(String id) => select(_selectedId == id ? null : id);
+
+  void clearSelectionIfHidden() {
+    if (_disposed || _selectedId == null) return;
+    final before = _selectedId;
+    _clearHiddenSelection();
+    if (_selectedId != before) {
+      _emit({LibraryChangeDomain.selection});
+    }
+  }
 
   void locateSelected() {
     if (_disposed || _selectedId == null) return;
@@ -685,7 +771,69 @@ class LibraryWorkspaceController extends ChangeNotifier {
       _reconcileHomeFeed();
     }
     await _feed.ensureMore(nearEnd: nearEnd);
+    _onLocalPersistenceChanged?.call();
   });
+
+  Future<bool> loadEarlier() async {
+    if (_activeView != LibraryView.home || !_accepting || _disposed) {
+      return false;
+    }
+    try {
+      if (_reconciledPolicyGeneration != contentPolicy.generation) {
+        _reconciledPolicyGeneration = contentPolicy.generation;
+        _reconcileHomeFeed();
+      }
+      final loaded = await _feed.loadEarlier();
+      if (loaded) _onLocalPersistenceChanged?.call();
+      return loaded;
+    } catch (error) {
+      _failed(error);
+      return false;
+    }
+  }
+
+  List<String> get popularTags {
+    final counts = <String, int>{};
+    for (final asset in catalog.assets) {
+      if (_banned.contains(asset.id)) continue;
+      for (final tag in asset.tags) {
+        final trimmed = tag.trim();
+        if (trimmed.length < 2 || trimmed.length > 28) continue;
+        counts[trimmed] = (counts[trimmed] ?? 0) + 1;
+      }
+    }
+    if (counts.isEmpty) return const [];
+    final sorted = counts.entries.toList()
+      ..sort((a, b) {
+        final cmp = b.value.compareTo(a.value);
+        return cmp != 0 ? cmp : a.key.compareTo(b.key);
+      });
+    return sorted.take(10).map((entry) => entry.key).toList(growable: false);
+  }
+
+  Future<OnlineSearchResult> searchOnline(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty || !_accepting || _disposed || _onlineSearching.value) {
+      return const OnlineSearchResult();
+    }
+    _onlineSearching.value = true;
+    _onlineSearchMessage.value = null;
+    try {
+      final result = await _feed.searchOnline(
+        trimmed,
+        sourceFilters: _queries[LibraryView.home]?.sourceFilters,
+      );
+      if (!_disposed && result.failures.isNotEmpty && result.totalFound == 0) {
+        _onlineSearchMessage.value = result.failures.first;
+      }
+      return result;
+    } catch (error) {
+      if (!_disposed) _onlineSearchMessage.value = error.toString();
+      return const OnlineSearchResult();
+    } finally {
+      if (!_disposed) _onlineSearching.value = false;
+    }
+  }
 
   Future<void> updateSources() => _loadFeed(_feed.updateSources);
   Future<void> retrySources() =>
@@ -748,6 +896,8 @@ class LibraryWorkspaceController extends ChangeNotifier {
     contentPolicy.dispose();
     _tracker.dispose();
     _slices.dispose();
+    _onlineSearching.dispose();
+    _onlineSearchMessage.dispose();
     taste.dispose();
     super.dispose();
   }

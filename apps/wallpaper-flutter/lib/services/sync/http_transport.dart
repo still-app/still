@@ -104,6 +104,7 @@ class SyncHttpTransport {
     required String bearerToken,
     required String deviceId,
     required String clientVersion,
+    Map<String, Object?>? p2pMetadata,
   }) async {
     await requestJson(
       'PUT',
@@ -113,6 +114,7 @@ class SyncHttpTransport {
         'name': _deviceName(),
         'platform': Platform.operatingSystem,
         'clientVersion': clientVersion,
+        if (p2pMetadata != null) 'p2pMetadata': p2pMetadata,
       },
     );
   }

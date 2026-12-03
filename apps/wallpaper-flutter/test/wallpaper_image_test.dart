@@ -39,6 +39,47 @@ void main() {
     expect(updated, orderedEquals(expected));
     expect(updated, isNot(orderedEquals(original)));
   });
+
+  testWidgets(
+    'WallpaperImage paints placeholder color and falls back on missing thumbnail',
+    (tester) async {
+      final directory = Directory.systemTemp.createTempSync(
+        'still-image-fallback-',
+      );
+      addTearDown(() {
+        PaintingBinding.instance.imageCache.clear();
+        if (directory.existsSync()) directory.deleteSync(recursive: true);
+      });
+      final original = File('test/fixtures/images/alpine-stillness.png');
+      final brokenThumb = File('${directory.path}/missing-thumb.jpg');
+      const placeholder = Color(0xFF1E242B);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SizedBox.square(
+            dimension: 120,
+            child: WallpaperImage(
+              path: brokenThumb.path,
+              fallbackPath: original.path,
+              cacheWidth: 120,
+              placeholderColor: placeholder,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is ColoredBox && widget.color == placeholder,
+        ),
+        findsWidgets,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
+      expect(find.byType(Image), findsWidgets);
+    },
+  );
 }
 
 Future<Uint8List> _pixels(ImageProvider provider) async {

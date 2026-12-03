@@ -17,6 +17,7 @@ class RuleEditorDraft {
       priority = initial.priority,
       selection = initial.selectionMode,
       avoidRecent = initial.avoidRecentCount,
+      favoriteWeight = initial.favoriteWeight,
       placement = initial.placement,
       adaptationKey = adaptationFor(initial);
 
@@ -26,7 +27,7 @@ class RuleEditorDraft {
   final Set<RotationRuleSource> sources;
   final Set<String> targets;
   bool enabled;
-  int priority, avoidRecent;
+  int priority, avoidRecent, favoriteWeight;
   RotationSelectionMode selection;
   String placement, adaptationKey;
 
@@ -59,6 +60,7 @@ class RuleEditorDraft {
           : sources.toList(),
       selectionMode: selection,
       avoidRecentCount: avoidRecent,
+      favoriteWeight: favoriteWeight,
       placement: placement,
       adaptation: !adaptationChanged
           ? null

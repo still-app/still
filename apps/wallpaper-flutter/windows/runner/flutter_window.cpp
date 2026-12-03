@@ -71,7 +71,69 @@ std::wstring QuoteArgument(const std::wstring& value) {
   return quoted + L'"';
 }
 
+std::wstring SiblingDaemonPath() {
+  const std::wstring executable = CurrentExecutablePath();
+  if (executable.empty()) return {};
+  std::error_code error;
+  const std::filesystem::path candidate =
+      std::filesystem::path(executable).parent_path() / L"still_daemon.exe";
+  if (std::filesystem::is_regular_file(candidate, error)) {
+    return candidate.wstring();
+  }
+  return {};
+}
+
+void StopSiblingDaemon(const std::wstring& root) {
+  if (root.empty()) return;
+  const std::wstring identity = RootInstance::DaemonIdentity(root);
+  if (identity.empty()) return;
+  struct DaemonSearch {
+    const wchar_t* identity;
+    HWND window;
+  } search{identity.c_str(), nullptr};
+  EnumWindows(
+      [](HWND found, LPARAM parameter) -> BOOL {
+        auto* s = reinterpret_cast<DaemonSearch*>(parameter);
+        if (GetPropW(found, s->identity) != nullptr) {
+          s->window = found;
+          return FALSE;
+        }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&search));
+  if (search.window != nullptr) {
+    DWORD_PTR result = 0;
+    SendMessageTimeoutW(search.window, WM_CLOSE, 0, 0,
+                        SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result);
+  }
+}
+
+bool LaunchSiblingDaemon(const std::wstring& root, bool chinese) {
+  const std::wstring daemon = SiblingDaemonPath();
+  if (daemon.empty()) return false;
+  std::wstring command = QuoteArgument(daemon);
+  if (!root.empty()) {
+    command += L" --portable-root " + QuoteArgument(root);
+  }
+  command += chinese ? L" --locale zh" : L" --locale en";
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  PROCESS_INFORMATION pi{};
+  if (!CreateProcessW(daemon.c_str(), command.data(), nullptr, nullptr, FALSE,
+                      CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    return false;
+  }
+  if (pi.hThread) CloseHandle(pi.hThread);
+  if (pi.hProcess) CloseHandle(pi.hProcess);
+  return true;
+}
+
 std::wstring StartupCommand(const std::wstring& data_root = {}) {
+  const std::wstring daemon = SiblingDaemonPath();
+  if (!daemon.empty()) {
+    return QuoteArgument(daemon) +
+           (data_root.empty() ? L"" : L" --portable-root " + QuoteArgument(data_root));
+  }
   const std::wstring executable = CurrentExecutablePath();
   if (executable.empty()) return {};
   return QuoteArgument(executable) +
@@ -104,9 +166,28 @@ StartupRegistration MatchStartupRegistration(const std::wstring& actual,
   auto** arguments = CommandLineToArgvW(actual.c_str(), &count);
   if (!arguments) return StartupRegistration::foreign;
   StartupRegistration matched = StartupRegistration::foreign;
-  if (count >= 2 && std::filesystem::path(arguments[0]).is_absolute() &&
-      RootInstance::SameFile(arguments[0], CurrentExecutablePath())) {
-    if (count == 2 && std::wstring(arguments[1]) == L"--background") {
+  const std::wstring daemon = SiblingDaemonPath();
+  if (count >= 1 && !daemon.empty() && std::filesystem::path(arguments[0]).is_absolute() &&
+      RootInstance::SameFile(arguments[0], daemon)) {
+    if (count == 1) {
+      matched = StartupRegistration::legacy;
+    } else if (count == 3 && std::wstring(arguments[1]) == L"--portable-root" &&
+               std::filesystem::path(arguments[2]).is_absolute() &&
+               RootInstance::SameDirectory(arguments[2], data_root)) {
+      matched = StartupRegistration::current;
+    }
+  } else if (count >= 2 && std::filesystem::path(arguments[0]).is_absolute() &&
+             RootInstance::SameFile(arguments[0], CurrentExecutablePath())) {
+    if (!daemon.empty()) {
+      // Automatically migrate desktop `--background` startup entries to `still_daemon.exe`.
+      if ((count == 2 && std::wstring(arguments[1]) == L"--background") ||
+          (count == 4 && std::wstring(arguments[1]) == L"--portable-root" &&
+           std::wstring(arguments[3]) == L"--background" &&
+           std::filesystem::path(arguments[2]).is_absolute() &&
+           RootInstance::SameDirectory(arguments[2], data_root))) {
+        matched = StartupRegistration::legacy;
+      }
+    } else if (count == 2 && std::wstring(arguments[1]) == L"--background") {
       matched = StartupRegistration::legacy;
     } else if (count == 4 && std::wstring(arguments[1]) == L"--portable-root" &&
                std::wstring(arguments[3]) == L"--background" &&
@@ -320,7 +401,7 @@ RegisterWindowChannel(
     flutter::FlutterEngine* engine, HWND window, RootInstance* instance,
     std::function<void()> on_ready,
     std::function<void(bool, std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>)> on_maintenance,
-    std::function<void(bool)> on_claimed,
+    std::function<void(const std::wstring&, bool)> on_claimed,
     std::function<void(const std::string&)> on_update_tray_tooltip) {
   auto channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       engine->messenger(), "com.still.app/window",
@@ -348,9 +429,10 @@ RegisterWindowChannel(
             arguments.push_back(Utf8ToWide(*text));
           }
           std::string error;
-          const auto claim = instance->Acquire(window, Utf8ToWide(*root), arguments, *background, &error);
+          const std::wstring wide_root = Utf8ToWide(*root);
+          const auto claim = instance->Acquire(window, wide_root, arguments, *background, &error);
           if (claim == RootInstance::Claim::failed) { result->Error("instance_claim_failed", error); return; }
-          if (claim == RootInstance::Claim::owner) on_claimed(*background);
+          if (claim == RootInstance::Claim::owner) on_claimed(wide_root, *background);
           result->Success(flutter::EncodableValue(claim == RootInstance::Claim::owner));
           return;
         } else if (method == "applicationReady") {
@@ -471,6 +553,8 @@ bool FlutterWindow::OnCreate() {
   data_barrier_ = std::make_shared<DataMaintenanceBarrier>();
   lifetime_ = std::make_shared<int>(0);
   owns_data_root_ = false;
+  claimed_data_root_.clear();
+  handoff_to_daemon_ = false;
   quit_pending_ = false;
   if (!Win32Window::OnCreate()) return false;
 
@@ -490,9 +574,11 @@ bool FlutterWindow::OnCreate() {
         for (auto& command : pending) ForwardExternalArguments(std::move(command));
       },
       [this](bool enabled, auto result) { SetDataMaintenance(enabled, std::move(result)); },
-      [this](bool background) {
+      [this](const std::wstring& root, bool background) {
         owns_data_root_ = true;
+        claimed_data_root_ = root;
         start_hidden_ = background;
+        StopSiblingDaemon(claimed_data_root_);
         AddTrayIcon();
         if (!background) ShowFromTray();
       },
@@ -614,10 +700,20 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       return TRUE;
     case WM_CLOSE:
       if (!owns_data_root_ || !tray_icon_added_) {
+        handoff_to_daemon_ = false;
+        RequestQuit();
+        return 0;
+      }
+      if (!SiblingDaemonPath().empty() &&
+          (!desktop_widgets_ || !desktop_widgets_->HasActiveWidgets()) &&
+          !claimed_data_root_.empty()) {
+        handoff_to_daemon_ = true;
         RequestQuit();
         return 0;
       }
       ShowWindow(hwnd, SW_HIDE);
+      SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1),
+                               static_cast<SIZE_T>(-1));
       return 0;
     case WM_QUERYENDSESSION:
       // Never block Windows logoff/shutdown unconditionally; begin graceful save
@@ -665,7 +761,10 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         case kTrayNextWallpaperCommand: InvokeTrayAction("next_wallpaper"); return 0;
         case kTrayTogglePlaybackCommand: InvokeTrayAction("toggle_playback"); return 0;
         case kTrayFavoriteCurrentCommand: InvokeTrayAction("favorite_current"); return 0;
-        case kTrayQuitCommand: RequestQuit(); return 0;
+        case kTrayQuitCommand:
+          handoff_to_daemon_ = false;
+          RequestQuit();
+          return 0;
       }
       break;
     case WM_FONTCHANGE:
@@ -697,8 +796,15 @@ void FlutterWindow::RequestQuit() {
 }
 
 void FlutterWindow::FinishQuit() {
+  const bool handoff = handoff_to_daemon_;
+  const std::wstring root = claimed_data_root_;
+  handoff_to_daemon_ = false;
+  root_instance_.StopAccepting();
   desktop_widgets_.reset();
   RemoveTrayIcon();
+  if (handoff && !root.empty()) {
+    LaunchSiblingDaemon(root, g_tray_chinese);
+  }
   DestroyWindow(GetHandle());
   PostQuitMessage(0);
 }
@@ -706,6 +812,7 @@ void FlutterWindow::FinishQuit() {
 void FlutterWindow::QuitFailed(const std::string& message) {
   // Never enter a modal message loop inside a Flutter reply callback: a retry
   // could otherwise destroy the engine before the first callback unwinds.
+  handoff_to_daemon_ = false;
   quit_error_ = message;
   PostMessage(GetHandle(), kQuitFailedMessage, 0, 0);
 }

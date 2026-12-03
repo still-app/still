@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,28 +10,163 @@ import 'package:still_desktop/services/core_bridge.dart';
 import 'package:still_desktop/services/portable_data_service.dart';
 import 'package:still_desktop/services/sync_service.dart';
 
+class _AclWorker {
+  _AclWorker._(
+    this._process,
+    this._socket,
+    this._stdoutSub,
+    this._stderrSub,
+    this._output,
+  ) {
+    _socketSub = _socket
+        .cast<List<int>>()
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+          (line) {
+            if (_waiters.isNotEmpty) {
+              _waiters.removeFirst().complete(line);
+            } else {
+              _buffered.addLast(line);
+            }
+          },
+          onError: (Object error, StackTrace stack) {
+            while (_waiters.isNotEmpty) {
+              _waiters.removeFirst().completeError(error, stack);
+            }
+          },
+          onDone: () {
+            final err = StateError(
+              'private_acl.ps1 -BatchPort exited unexpectedly. output:\n${_output.toString()}',
+            );
+            while (_waiters.isNotEmpty) {
+              _waiters.removeFirst().completeError(err);
+            }
+          },
+        );
+  }
+
+  final Process _process;
+  final Socket _socket;
+  late final StreamSubscription<String> _socketSub;
+  final StreamSubscription<String> _stdoutSub;
+  final StreamSubscription<String> _stderrSub;
+  final Queue<String> _buffered = Queue<String>();
+  final Queue<Completer<String>> _waiters = Queue<Completer<String>>();
+  final StringBuffer _output;
+  Future<void> _tail = Future.value();
+
+  static Future<_AclWorker> start() async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final acceptFuture = server.first;
+    final process = await Process.start('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      '../../scripts/test-support/private_acl.ps1',
+      '-BatchPort',
+      '${server.port}',
+    ]);
+    await process.stdin.close();
+    final output = StringBuffer();
+    final stdoutSub = process.stdout
+        .transform(utf8.decoder)
+        .listen(output.write);
+    final stderrSub = process.stderr
+        .transform(utf8.decoder)
+        .listen(output.write);
+    try {
+      final socket =
+          await Future.any<Socket>([
+            acceptFuture,
+            process.exitCode.then(
+              (code) => throw StateError(
+                'private_acl.ps1 -BatchPort exited with code $code before connecting. output:\n${output.toString()}',
+              ),
+            ),
+          ]).timeout(
+            const Duration(seconds: 30),
+            onTimeout: () => throw TimeoutException(
+              'private_acl.ps1 -BatchPort did not connect in 30s. output:\n${output.toString()}',
+            ),
+          );
+      return _AclWorker._(process, socket, stdoutSub, stderrSub, output);
+    } catch (_) {
+      await stdoutSub.cancel();
+      await stderrSub.cancel();
+      process.kill();
+      rethrow;
+    } finally {
+      await server.close();
+    }
+  }
+
+  Future<String> _nextLine(String mode, String path) {
+    if (_buffered.isNotEmpty) {
+      return Future.value(_buffered.removeFirst());
+    }
+    final waiter = Completer<String>();
+    _waiters.addLast(waiter);
+    return waiter.future.timeout(
+      const Duration(seconds: 30),
+      onTimeout: () {
+        _waiters.remove(waiter);
+        throw TimeoutException(
+          'private_acl.ps1 -BatchPort timed out on $mode $path. output:\n${_output.toString()}',
+        );
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> call(
+    String mode,
+    String path, {
+    String? target,
+  }) {
+    final completer = Completer<Map<String, dynamic>>();
+    _tail = _tail.then((_) async {
+      try {
+        final payload = jsonEncode({
+          'mode': mode,
+          'path': path,
+          if (target != null) 'target': target,
+        });
+        _socket.add(utf8.encode('$payload\n'));
+        await _socket.flush();
+        final line = (await _nextLine(mode, path)).trim();
+        completer.complete(
+          line.isEmpty
+              ? <String, dynamic>{}
+              : jsonDecode(line) as Map<String, dynamic>,
+        );
+      } catch (error, stack) {
+        completer.completeError(error, stack);
+      }
+    });
+    return completer.future;
+  }
+
+  Future<void> close() async {
+    await _tail;
+    await _socket.close();
+    await _socketSub.cancel();
+    await _stdoutSub.cancel();
+    await _stderrSub.cancel();
+    await _process.exitCode;
+  }
+}
+
+_AclWorker? _aclWorker;
+
 Future<Map<String, dynamic>> _acl(
   String mode,
   String path, {
   String? target,
 }) async {
-  final result = await Process.run('powershell.exe', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-File',
-    '../../scripts/test-support/private_acl.ps1',
-    '-Mode',
-    mode,
-    '-Path',
-    path,
-    if (target != null) ...['-Target', target],
-  ]);
-  expect(result.exitCode, 0, reason: '${result.stderr}');
-  return result.stdout.toString().trim().isEmpty
-      ? {}
-      : jsonDecode(result.stdout.toString()) as Map<String, dynamic>;
+  final worker = _aclWorker ??= await _AclWorker.start();
+  return worker.call(mode, path, target: target);
 }
 
 Future<void> _private(String path) async {
@@ -45,6 +182,10 @@ void main() {
         '../../target/debug/wallpaper_flutter_bridge.dll',
   ).absolute;
   late Directory scratch;
+  tearDownAll(() async {
+    await _aclWorker?.close();
+    _aclWorker = null;
+  });
   setUp(() async {
     scratch = await Directory.systemTemp.createTemp('still-private-acl-');
   });

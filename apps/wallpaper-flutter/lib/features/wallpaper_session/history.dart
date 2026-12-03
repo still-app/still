@@ -17,6 +17,7 @@ final class WallpaperHistory extends ChangeNotifier {
     required this.displays,
     required this.newId,
     required this.persist,
+    this.displayAliases,
   });
 
   final WallpaperOperationsService operations;
@@ -24,15 +25,12 @@ final class WallpaperHistory extends ChangeNotifier {
   final List<DisplayDescriptor> Function() displays;
   final String Function() newId;
   final VoidCallback persist;
+  final Map<String, String> Function()? displayAliases;
   final List<WallpaperHistoryEntry> _entries = [];
   bool _disposed = false;
   String? _error;
   List<WallpaperHistoryEntry> get entries => List.unmodifiable(_entries);
-  String? get error =>
-      operations.transactions.hasPending &&
-          operations.transactions.error == null
-      ? null
-      : _error;
+  String? get error => _error;
 
   void recordError(Object? failure) {
     _error = failure?.toString();
@@ -49,8 +47,40 @@ final class WallpaperHistory extends ChangeNotifier {
         cached: _entries,
         assets: assets(),
         displays: displays(),
+        displayAliases: displayAliases?.call() ?? const {},
       ),
     );
+  }
+
+  /// Re-resolves cached entries once display enumeration or alias migration
+  /// completes so startup ordering never freezes false disconnected labels.
+  void reprojectDisplays() {
+    if (_disposed) return;
+    final currentDisplays = displays();
+    if (currentDisplays.isEmpty) return;
+    final currentAliases = displayAliases?.call() ?? const {};
+    var changed = false;
+    for (var i = 0; i < _entries.length; i++) {
+      final entry = _entries[i];
+      if (entry.action == HistoryAction.lockScreen || entry.displayId == null) {
+        continue;
+      }
+      final resolved = resolveHistoryDisplay(
+        entry.displayId,
+        currentDisplays,
+        aliases: currentAliases,
+      );
+      final nextTarget = resolved?.target;
+      final nextName = resolved?.name ?? entry.displayName;
+      if (nextTarget != entry.displayTarget || nextName != entry.displayName) {
+        _entries[i] = entry.withDisplay(
+          displayTarget: nextTarget,
+          displayName: nextName,
+        );
+        changed = true;
+      }
+    }
+    if (changed) _changed();
   }
 
   void restore(Iterable<PersistedHistoryItem> saved) {
@@ -75,6 +105,7 @@ final class WallpaperHistory extends ChangeNotifier {
               sourceUri: item.sourceUri,
               operationId: item.operationId,
               displayId: item.displayId,
+              displayName: item.displayName,
             ),
       ]);
     _changed();
@@ -95,6 +126,7 @@ final class WallpaperHistory extends ChangeNotifier {
         sourceUri: entry.sourceUri,
         operationId: entry.operationId,
         displayId: entry.displayId,
+        displayName: entry.displayName,
       ),
   ];
 
@@ -109,6 +141,14 @@ final class WallpaperHistory extends ChangeNotifier {
     String? sourceUri,
   }) {
     final asset = assets().where((item) => item.id == assetId).firstOrNull;
+    final currentDisplays = displays();
+    final matchedDisplay =
+        action != HistoryAction.lockScreen &&
+            target != null &&
+            target > 0 &&
+            target <= currentDisplays.length
+        ? currentDisplays[target - 1]
+        : null;
     final entry = WallpaperHistoryEntry(
       id: newId(),
       wallpaperId: assetId,
@@ -120,6 +160,8 @@ final class WallpaperHistory extends ChangeNotifier {
       title: title ?? asset?.title,
       assetPath: assetPath ?? asset?.assetPath,
       sourceUri: sourceUri ?? asset?.sourceUri,
+      displayId: matchedDisplay?.id,
+      displayName: matchedDisplay?.name,
     );
     if (operations.durable && isCoreAssetId(assetId)) {
       final index = _entries.indexWhere(

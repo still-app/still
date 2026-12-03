@@ -10,6 +10,10 @@ class WallpaperImage extends StatelessWidget {
     this.width,
     this.height,
     this.cacheWidth,
+    this.cacheHeight,
+    this.filterQuality = FilterQuality.medium,
+    this.placeholderColor,
+    this.fallbackPath,
     super.key,
   });
 
@@ -19,6 +23,10 @@ class WallpaperImage extends StatelessWidget {
   final double? width;
   final double? height;
   final int? cacheWidth;
+  final int? cacheHeight;
+  final FilterQuality filterQuality;
+  final Color? placeholderColor;
+  final String? fallbackPath;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +35,19 @@ class WallpaperImage extends StatelessWidget {
       Object error,
       StackTrace? stackTrace,
     ) {
+      if (fallbackPath != null && fallbackPath != path) {
+        return WallpaperImage(
+          path: fallbackPath!,
+          fit: fit,
+          revision: revision,
+          width: width,
+          height: height,
+          cacheWidth: cacheWidth,
+          cacheHeight: cacheHeight,
+          filterQuality: filterQuality,
+          placeholderColor: placeholderColor,
+        );
+      }
       return ColoredBox(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
         child: Center(
@@ -34,6 +55,26 @@ class WallpaperImage extends StatelessWidget {
             Icons.broken_image_outlined,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
+        ),
+      );
+    }
+
+    Widget frameBuilder(
+      BuildContext context,
+      Widget child,
+      int? frame,
+      bool wasSynchronouslyLoaded,
+    ) {
+      if (wasSynchronouslyLoaded || placeholderColor == null) {
+        return child;
+      }
+      return ColoredBox(
+        color: placeholderColor!,
+        child: AnimatedOpacity(
+          opacity: frame == null ? 0.0 : 1.0,
+          duration: const Duration(milliseconds: 90),
+          curve: Curves.easeOut,
+          child: child,
         ),
       );
     }
@@ -46,12 +87,19 @@ class WallpaperImage extends StatelessWidget {
     // (e.g. 14,000px+ NASA/Unsplash images) that can exhaust D3D11/ANGLE
     // driver buffers (nvwgf2umx.dll) when fed into BackdropFilter shaders.
     final safeCacheWidth = (cacheWidth ?? 1920).clamp(1, 3840);
+    final safeCacheHeight = cacheHeight?.clamp(1, 3840);
     return Image(
-      image: ResizeImage.resizeIfNeeded(safeCacheWidth, null, provider),
+      image: ResizeImage.resizeIfNeeded(
+        safeCacheWidth,
+        safeCacheHeight,
+        provider,
+      ),
       width: width,
       height: height,
       fit: fit,
+      filterQuality: filterQuality,
       gaplessPlayback: true,
+      frameBuilder: frameBuilder,
       errorBuilder: errorBuilder,
     );
   }

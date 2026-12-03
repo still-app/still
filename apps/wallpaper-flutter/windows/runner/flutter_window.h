@@ -48,6 +48,8 @@ class FlutterWindow : public Win32Window {
   std::wstring tray_tooltip_ = L"Still";
   bool start_hidden_ = false;
   RootInstance root_instance_;
+  std::wstring claimed_data_root_;
+  bool handoff_to_daemon_ = false;
   bool application_ready_ = false;
   bool owns_data_root_ = false;
   bool quit_pending_ = false;

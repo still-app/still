@@ -4,8 +4,6 @@ This is a backport of upstream Flutter PR [193372](https://github.com/flutter/fl
 onto the exact SDK in `lock.json`. It prevents serialization of detached
 OverlayPortal traversal subtrees and synchronizes their dirty updates. It does
 not replace the engine or repair an already corrupted native accessibility tree.
-Application validation and remaining platform coverage are tracked in the
-[implementation audit](../../docs/AUDIT.md).
 
 Supply an already installed, unpatched Flutter 3.50.1 SDK with its matching
 engine and Dart cache. Preparation is offline and requires Python 3.11+ and Git:

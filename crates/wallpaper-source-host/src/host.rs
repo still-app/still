@@ -9,11 +9,13 @@ use url::Url;
 use wallpaper_core::Asset;
 use wallpaper_plugin_sdk::{
     HostHttpRequest, HostHttpResponse, HttpMethod, PluginError, PluginManifest, SourcePlugin,
-    SourceRequest, WallpaperItem, WallpaperPage, request_is_allowed,
+    SourceRequest, WallpaperItem, WallpaperPage, WallpaperVariant, request_is_allowed,
 };
 
 use crate::authorization::{AuthorizedCredential, NoSecrets, SecretProvider, apply_credentials};
-use crate::download::{ImportOptions, choose_variant, materialize_asset, redacted_url};
+use crate::download::{
+    DownloadQuality, ImportOptions, choose_variant, materialize_asset, redacted_url,
+};
 use crate::error::HostError;
 use crate::request_limits::RequestLimits;
 use crate::transport::{
@@ -201,12 +203,16 @@ impl<T: HttpTransport, S: SecretProvider> SourceHost<T, S> {
             .ok_or(HostError::NoUsableVariant)?;
         let mut download_url = variant.url.clone();
 
-        if record_download && let Some(event) = plugin.build_download_event_request(item, config)? {
+        if record_download
+            && options.quality != DownloadQuality::Preview
+            && let Some(event) = plugin.build_download_event_request(item, config)?
+        {
             let response = self.execute_plugin_request(plugin, config, event, proxy)?;
             if !(200..300).contains(&response.status) {
                 return Err(HostError::HttpStatus(response.status));
             }
-            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&response.body)
+            if options.quality == DownloadQuality::Original
+                && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&response.body)
                 && let Some(url) = value.get("url").and_then(serde_json::Value::as_str)
             {
                 download_url = Url::parse(url)
@@ -214,6 +220,44 @@ impl<T: HttpTransport, S: SecretProvider> SourceHost<T, S> {
             }
         }
 
+        self.download_variant_with_proxy(&manifest, item, variant, download_url, options, proxy)
+    }
+
+    pub fn download_public_image_with_proxy(
+        &self,
+        plugin_id: &str,
+        item: &WallpaperItem,
+        variant: &WallpaperVariant,
+        options: &ImportOptions,
+        proxy: Option<&Url>,
+    ) -> Result<Asset, HostError> {
+        let manifest = PluginManifest::new(
+            plugin_id,
+            plugin_id,
+            "1.0.0",
+            "Still",
+            "On-demand original image download",
+            std::iter::empty::<&str>(),
+        );
+        self.download_variant_with_proxy(
+            &manifest,
+            item,
+            variant,
+            variant.url.clone(),
+            options,
+            proxy,
+        )
+    }
+
+    fn download_variant_with_proxy(
+        &self,
+        manifest: &PluginManifest,
+        item: &WallpaperItem,
+        variant: &WallpaperVariant,
+        mut download_url: Url,
+        options: &ImportOptions,
+        proxy: Option<&Url>,
+    ) -> Result<Asset, HostError> {
         const MAX_IMAGE_REDIRECTS: usize = 3;
         let mut hops = 0;
         let response = loop {
@@ -231,7 +275,7 @@ impl<T: HttpTransport, S: SecretProvider> SourceHost<T, S> {
                 credential_injections: Vec::new(),
             };
             let resp = self.execute_with_retry(
-                &manifest,
+                manifest,
                 &download_request,
                 Duration::from_secs(u64::from(manifest.network.timeout_seconds)),
                 manifest.network.max_retries,
@@ -260,7 +304,7 @@ impl<T: HttpTransport, S: SecretProvider> SourceHost<T, S> {
         }
 
         materialize_asset(
-            manifest.id,
+            manifest.id.clone(),
             item,
             variant,
             &download_url,

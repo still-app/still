@@ -11,17 +11,21 @@ final class GalleryFeed {
   GalleryFeed(
     this.policy, {
     this.pageSize = 24,
-    this.shuffleSeed,
+    int? shuffleSeed,
     this.tasteScorer,
-  });
+  }) : _shuffleSeed = shuffleSeed;
 
   final ContentPolicyController policy;
   final int pageSize;
-  final int? shuffleSeed;
+  int? _shuffleSeed;
+  int? get shuffleSeed => _shuffleSeed;
+  void setShuffleSeed(int? seed) => _shuffleSeed = seed;
   final double Function(WallpaperAsset asset)? tasteScorer;
   Map<String, WallpaperAsset> _assets = {};
   List<ContentPolicyCandidate> _candidates = [];
+  final List<String> _earlierIds = [];
   Future<void>? _loading;
+  Future<bool>? _loadingEarlier;
   bool _started = false;
 
   void reconcile(Iterable<WallpaperAsset> catalog) {
@@ -35,6 +39,7 @@ final class GalleryFeed {
       ...records,
     ]);
     _assets = unique;
+    _earlierIds.removeWhere((id) => !unique.containsKey(id));
     final groups = <String, List<ContentPolicyCandidate>>{};
     var longest = 0;
     for (final asset in unique.values) {
@@ -53,8 +58,8 @@ final class GalleryFeed {
       if (group.length > longest) longest = group.length;
     }
     final orderedGroups = groups.values.toList();
-    if (shuffleSeed case final seed?) {
-      final visible = policy.visibleIds.toSet();
+    if (_shuffleSeed case final seed?) {
+      final visible = {...policy.visibleIds, ..._earlierIds};
       final rng = Random(seed);
       // Shuffle group rotation order and unshown candidates inside each group
       // so every session opens with a fresh cross-source interleaved gallery
@@ -65,26 +70,38 @@ final class GalleryFeed {
           for (final item in group)
             if (visible.contains(item.id)) item,
         ];
-        final unseen = [
+        final freshUnseen = [
           for (final item in group)
-            if (!visible.contains(item.id)) item,
+            if (!visible.contains(item.id) && !policy.hasSeen(item.id)) item,
         ]..shuffle(rng);
-        if (tasteScorer case final score?) {
-          // 70% local taste affinity + 30% fresh serendipity jitter so unseen
-          // candidates adapt gently without collapsing discovery diversity.
-          final keys = <String, double>{
-            for (final item in unseen)
-              item.id:
-                  (_assets[item.id] != null ? score(_assets[item.id]!) : 0.0) *
-                      0.70 +
-                  (rng.nextDouble() * 0.60 - 0.30),
-          };
-          unseen.sort((a, b) => (keys[b.id] ?? 0).compareTo(keys[a.id] ?? 0));
+        final priorSeen = [
+          for (final item in group)
+            if (!visible.contains(item.id) && policy.hasSeen(item.id)) item,
+        ]..shuffle(rng);
+        void rankBucket(List<ContentPolicyCandidate> bucket) {
+          if (tasteScorer case final score?) {
+            // 70% local taste affinity + 30% fresh serendipity jitter so unseen
+            // candidates adapt gently without collapsing discovery diversity.
+            final keys = <String, double>{
+              for (final item in bucket)
+                item.id:
+                    (_assets[item.id] != null
+                            ? score(_assets[item.id]!)
+                            : 0.0) *
+                        0.70 +
+                    (rng.nextDouble() * 0.60 - 0.30),
+            };
+            bucket.sort((a, b) => (keys[b.id] ?? 0).compareTo(keys[a.id] ?? 0));
+          }
         }
+
+        rankBucket(freshUnseen);
+        rankBucket(priorSeen);
         group
           ..clear()
           ..addAll(shown)
-          ..addAll(unseen);
+          ..addAll(freshUnseen)
+          ..addAll(priorSeen);
       }
     }
     _candidates = [
@@ -114,6 +131,13 @@ final class GalleryFeed {
       asset.sourceInstanceIds.firstOrNull ??
       asset.source.name;
 
+  int get totalCandidates => _candidates.length;
+
+  List<WallpaperAsset> get allMatched => [
+    for (final item in _candidates)
+      if (_assets[item.id] case final asset?) asset,
+  ];
+
   int get bufferedCount {
     final visible = policy.visibleIds.toSet();
     return _candidates.where((item) => !visible.contains(item.id)).length;
@@ -129,6 +153,24 @@ final class GalleryFeed {
       if (_assets[id] case final asset?) asset,
   ];
 
+  List<WallpaperAsset> get earlierVisible => [
+    for (final id in _earlierIds)
+      if (_assets[id] case final asset?) asset,
+  ];
+
+  bool get hasEarlier {
+    if (!_started && policy.bridge.available) return false;
+    final forward =
+        (_started
+                ? policy.visibleIds
+                : _candidates.take(pageSize).map((item) => item.id))
+            .toSet();
+    final earlier = _earlierIds.toSet();
+    return _candidates.any(
+      (item) => !forward.contains(item.id) && !earlier.contains(item.id),
+    );
+  }
+
   bool get hasBuffered => policy.hasBuffered;
 
   Future<void> loadMore() => _loading ??= _append().whenComplete(() {
@@ -140,8 +182,33 @@ final class GalleryFeed {
     _started = true;
   }
 
+  Future<bool> prependEarlier() =>
+      _loadingEarlier ??= _prepend().whenComplete(() {
+        _loadingEarlier = null;
+      });
+
+  Future<bool> _prepend() async {
+    final forward =
+        (_started
+                ? policy.visibleIds
+                : _candidates.take(pageSize).map((item) => item.id))
+            .toSet();
+    final earlier = _earlierIds.toSet();
+    final pool = <String>[
+      for (final item in _candidates.reversed)
+        if (!forward.contains(item.id) && !earlier.contains(item.id)) item.id,
+    ];
+    if (pool.isEmpty) return false;
+    final picked = pool.take(pageSize).toList(growable: false);
+    _earlierIds.addAll(picked);
+    policy.markEmitted(picked);
+    _started = true;
+    return true;
+  }
+
   void reset() {
     _started = false;
+    _earlierIds.clear();
     policy.resetFeed();
     policy.reconcileCandidates(_candidates);
   }

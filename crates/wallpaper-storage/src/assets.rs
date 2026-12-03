@@ -240,6 +240,24 @@ impl Database {
             .transpose()
     }
 
+    pub fn asset_by_content_hash(&self, content_hash: &str) -> Result<Option<Asset>, StorageError> {
+        let normalized = content_hash
+            .trim()
+            .strip_prefix("sha256:")
+            .unwrap_or(content_hash.trim())
+            .to_ascii_lowercase();
+        let json = self
+            .connection
+            .query_row(
+                "SELECT json FROM assets WHERE LOWER(content_hash) = ?1 AND deleted_at IS NULL LIMIT 1",
+                [normalized],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        json.map(|value| serde_json::from_str(&value).map_err(StorageError::from))
+            .transpose()
+    }
+
     pub fn set_favorite(&self, asset_id: Uuid, favorite: bool) -> Result<(), StorageError> {
         let now = Utc::now();
         let deleted_at = (!favorite).then(|| now.to_rfc3339());

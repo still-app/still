@@ -148,6 +148,62 @@ class PackageTests(unittest.TestCase):
         for filename, checksum in entry["files"].items():
             self.assertEqual(hashlib.sha256((package / filename).read_bytes()).hexdigest(), checksum)
 
+    def test_build_plugins_batches_cargo_packages_in_single_invocation(self):
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append((cmd, kwargs.get("cwd")))
+            return None
+
+        with patch.object(package_plugins.subprocess, "run", side_effect=fake_run):
+            package_plugins.build_plugins(["wallpaper-plugin-a", "wallpaper-plugin-b"], {"PATH": ""})
+
+        self.assertEqual(len(calls), 1)
+        cmd, cwd = calls[0]
+        self.assertEqual(cwd, package_plugins.ROOT)
+        self.assertEqual(
+            cmd,
+            [
+                "cargo",
+                "build",
+                "--locked",
+                "--profile",
+                "wasm-release",
+                "--target",
+                package_plugins.TARGET,
+                "-p",
+                "wallpaper-plugin-a",
+                "-p",
+                "wallpaper-plugin-b",
+            ],
+        )
+
+    def test_partition_plugin_batches_isolates_extra_dependency_features(self):
+        plugin_a = self.root / "plugins/a"
+        plugin_b = self.root / "plugins/b"
+        plugin_c = self.root / "plugins/c"
+        for directory in (plugin_a, plugin_b, plugin_c):
+            directory.mkdir(parents=True, exist_ok=True)
+        (plugin_a / "Cargo.toml").write_text(
+            '[package]\nname = "wallpaper-plugin-a"\n\n[dependencies]\nserde_json = { workspace = true }\n',
+            encoding="utf-8",
+        )
+        (plugin_b / "Cargo.toml").write_text(
+            '[package]\nname = "wallpaper-plugin-b"\n\n[dependencies]\nserde_json = { workspace = true, features = ["raw_value"] }\n',
+            encoding="utf-8",
+        )
+        (plugin_c / "Cargo.toml").write_text(
+            '[package]\nname = "wallpaper-plugin-c"\n\n[dependencies]\nserde_json = { workspace = true }\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            package_plugins.partition_plugin_batches([plugin_a, plugin_b, plugin_c]),
+            [
+                ["wallpaper-plugin-a", "wallpaper-plugin-c"],
+                ["wallpaper-plugin-b"],
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

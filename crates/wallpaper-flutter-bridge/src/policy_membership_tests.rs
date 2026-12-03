@@ -54,6 +54,7 @@ fn subscription_planning_uses_all_live_memberships_and_excludes_deleted_sources(
         sources: vec![],
         selection_mode: Default::default(),
         avoid_recent_count: 0,
+        favorite_weight: 1,
         placement: Placement::Fit,
         updated_at: Utc::now(),
         deleted_at: None,

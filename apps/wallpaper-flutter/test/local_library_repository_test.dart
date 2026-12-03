@@ -369,4 +369,25 @@ void main() {
       controller.dispose();
     }
   });
+
+  test('scan preserves Rust source thumbnails and image-preview renders in shared thumbnails directory', () async {
+    await paths.ensureLayout();
+    final image = File('${paths.libraryItems}/local.png');
+    await image.writeAsBytes(solidPng(30, 80, 140), flush: true);
+
+    final sourceThumb = File('${paths.thumbnails}/src-abc123.jpg');
+    final previewRender = File('${paths.thumbnails}/image-preview-xyz.png');
+    final staleLocal = File(
+      '${paths.thumbnails}/0123456789abcdef0123456789abcdef.png',
+    );
+    await sourceThumb.writeAsBytes(const [1, 2, 3, 4], flush: true);
+    await previewRender.writeAsBytes(const [5, 6, 7, 8], flush: true);
+    await staleLocal.writeAsBytes(const [9, 10, 11, 12], flush: true);
+
+    final assets = await repository.scan();
+    expect(assets, hasLength(1));
+    expect(sourceThumb.existsSync(), isTrue);
+    expect(previewRender.existsSync(), isTrue);
+    expect(staleLocal.existsSync(), isFalse);
+  });
 }

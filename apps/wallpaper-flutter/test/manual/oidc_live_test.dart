@@ -1,4 +1,7 @@
 // Opt-in against the owned Keycloak/Cloud fixture. Browser login is real.
+@Tags(['manual'])
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

@@ -16,6 +16,7 @@ struct PendingItem {
     link: Option<String>,
     author: Option<String>,
     published_at: Option<DateTime<Utc>>,
+    tags: Vec<String>,
     content_urls: Vec<PendingVariant>,
 }
 
@@ -25,7 +26,7 @@ struct PendingVariant {
     mime_type: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
-    is_original: bool,
+    priority: u8,
 }
 
 pub fn parse_feed(body: &[u8], feed_url: &Url, limit: usize) -> Result<WallpaperPage, PluginError> {
@@ -34,6 +35,7 @@ pub fn parse_feed(body: &[u8], feed_url: &Url, limit: usize) -> Result<Wallpaper
     }
     let mut reader = Reader::from_reader(body);
     let mut items = Vec::new();
+    let mut next_cursor: Option<String> = None;
     let mut current: Option<PendingItem> = None;
     let mut text_target: Option<Vec<u8>> = None;
     let mut text_buffer = String::new();
@@ -53,21 +55,38 @@ pub fn parse_feed(body: &[u8], feed_url: &Url, limit: usize) -> Result<Wallpaper
                     if name.as_slice() == b"link" {
                         capture_atom_link(&event, pending);
                     }
+                    if name.as_slice() == b"category" {
+                        capture_category_attr(&event, pending);
+                    }
                     text_target = Some(name.clone());
                     text_buffer.clear();
                     if is_media_element(&name) {
-                        capture_media_element(&event, pending);
+                        capture_media_element(
+                            &event,
+                            pending,
+                            name.as_slice() == b"media:thumbnail",
+                        );
                     }
+                } else if name.as_slice() == b"link" || name.as_slice() == b"atom:link" {
+                    capture_feed_next_link(&event, feed_url, &mut next_cursor);
                 }
             }
             Ok(Event::Empty(event)) => {
+                let name = event.name().as_ref().to_vec();
                 if let Some(pending) = current.as_mut() {
-                    let name = event.name().as_ref().to_vec();
                     if name.as_slice() == b"link" {
                         capture_atom_link(&event, pending);
+                    } else if name.as_slice() == b"category" {
+                        capture_category_attr(&event, pending);
                     } else if is_media_element(&name) {
-                        capture_media_element(&event, pending);
+                        capture_media_element(
+                            &event,
+                            pending,
+                            name.as_slice() == b"media:thumbnail",
+                        );
                     }
+                } else if name.as_slice() == b"link" || name.as_slice() == b"atom:link" {
+                    capture_feed_next_link(&event, feed_url, &mut next_cursor);
                 }
             }
             Ok(Event::Text(text)) if current.is_some() => {
@@ -118,10 +137,49 @@ pub fn parse_feed(body: &[u8], feed_url: &Url, limit: usize) -> Result<Wallpaper
         }
     }
 
-    Ok(WallpaperPage {
-        items,
-        next_cursor: None,
-    })
+    Ok(WallpaperPage { items, next_cursor })
+}
+
+fn capture_feed_next_link(
+    event: &BytesStart<'_>,
+    feed_url: &Url,
+    next_cursor: &mut Option<String>,
+) {
+    if next_cursor.is_some() {
+        return;
+    }
+    let mut href = None;
+    let mut rel = None;
+    for attribute in event.attributes().flatten() {
+        let value = String::from_utf8_lossy(attribute.value.as_ref()).into_owned();
+        match attribute.key.as_ref() {
+            b"href" => href = Some(value),
+            b"rel" => rel = Some(value),
+            _ => {}
+        }
+    }
+    if rel.as_deref() == Some("next")
+        && let Some(href) = href
+        && let Ok(resolved) = feed_url.join(href.trim())
+        && resolved.scheme() == "https"
+        && resolved.host_str() == feed_url.host_str()
+        && resolved.port_or_known_default() == feed_url.port_or_known_default()
+    {
+        *next_cursor = Some(resolved.to_string());
+    }
+}
+
+fn capture_category_attr(event: &BytesStart<'_>, item: &mut PendingItem) {
+    for attribute in event.attributes().flatten() {
+        if matches!(attribute.key.as_ref(), b"term" | b"label") {
+            let value = String::from_utf8_lossy(attribute.value.as_ref())
+                .trim()
+                .to_owned();
+            if !value.is_empty() && item.tags.len() < 32 && !item.tags.contains(&value) {
+                item.tags.push(value);
+            }
+        }
+    }
 }
 
 fn capture_atom_link(event: &BytesStart<'_>, item: &mut PendingItem) {
@@ -143,7 +201,7 @@ fn capture_atom_link(event: &BytesStart<'_>, item: &mut PendingItem) {
     }
 }
 
-fn capture_media_element(event: &BytesStart<'_>, item: &mut PendingItem) {
+fn capture_media_element(event: &BytesStart<'_>, item: &mut PendingItem, is_thumbnail: bool) {
     let mut url = None;
     let mut mime = None;
     let mut width = None;
@@ -164,7 +222,7 @@ fn capture_media_element(event: &BytesStart<'_>, item: &mut PendingItem) {
             mime_type: mime,
             width,
             height,
-            is_original: false,
+            priority: if is_thumbnail { 0 } else { 1 },
         });
     }
 }
@@ -183,7 +241,7 @@ fn apply_text(item: &mut PendingItem, target: Option<&[u8]>, value: String, in_a
                         mime_type: None,
                         width: None,
                         height: None,
-                        is_original: true,
+                        priority: 2,
                     });
                 }
                 if !item.content_urls.iter().any(|v| v.url == candidate) {
@@ -192,7 +250,7 @@ fn apply_text(item: &mut PendingItem, target: Option<&[u8]>, value: String, in_a
                         mime_type: None,
                         width: None,
                         height: None,
-                        is_original: false,
+                        priority: 1,
                     });
                 }
             }
@@ -203,6 +261,12 @@ fn apply_text(item: &mut PendingItem, target: Option<&[u8]>, value: String, in_a
         }
         Some(b"link") => item.link = Some(value),
         Some(b"author" | b"dc:creator") => item.author = Some(value),
+        Some(b"category") => {
+            let clean = value.trim().to_owned();
+            if !clean.is_empty() && item.tags.len() < 32 && !item.tags.contains(&clean) {
+                item.tags.push(clean);
+            }
+        }
         Some(b"name") if in_author => item.author = Some(value),
         Some(b"pubDate" | b"published" | b"updated") => {
             item.published_at = parse_feed_date(&value);
@@ -362,13 +426,13 @@ fn finish_item(item: PendingItem, feed_url: &Url) -> Option<WallpaperItem> {
         .as_deref()
         .and_then(|value| feed_url.join(value).ok())
         .unwrap_or_else(|| feed_url.clone());
-    let mut ranked: Vec<(bool, WallpaperVariant)> = item
+    let mut ranked: Vec<(u8, WallpaperVariant)> = item
         .content_urls
         .into_iter()
         .filter_map(|variant| {
             feed_url.join(&variant.url).ok().map(|url| {
                 (
-                    variant.is_original,
+                    variant.priority,
                     WallpaperVariant {
                         url,
                         mime_type: variant.mime_type,
@@ -381,9 +445,9 @@ fn finish_item(item: PendingItem, feed_url: &Url) -> Option<WallpaperItem> {
             })
         })
         .collect();
-    ranked.sort_by_key(|(is_original, variant)| {
+    ranked.sort_by_key(|(priority, variant)| {
         std::cmp::Reverse((
-            *is_original,
+            *priority,
             variant
                 .width
                 .or_else(|| inferred_pixel_width(&variant.url))
@@ -406,7 +470,7 @@ fn finish_item(item: PendingItem, feed_url: &Url) -> Option<WallpaperItem> {
         license: None,
         attribution: None,
         published_at: item.published_at,
-        tags: Vec::new(),
+        tags: item.tags,
         content_rating: ContentRating::Unknown,
         location: None,
         variants,

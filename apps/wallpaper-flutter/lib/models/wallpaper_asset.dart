@@ -53,8 +53,12 @@ class WallpaperAsset {
     this.contentHash,
     this.description,
     this.attributionText,
+    this.tags = const [],
+    this.location,
+    this.createdAt,
     this.tileAspectRatio = 1.4,
     this.favorite = false,
+    this.isPreview = false,
   });
 
   final String id;
@@ -74,10 +78,14 @@ class WallpaperAsset {
   final String license;
   final String? description;
   final String? attributionText;
+  final List<String> tags;
+  final String? location;
+  final DateTime? createdAt;
   final List<Color> palette;
   final String? thumbnailPath;
   final double tileAspectRatio;
   final bool favorite;
+  final bool isPreview;
 
   String get resolution => '$width × $height';
   double get aspectRatio => width / height;
@@ -103,6 +111,10 @@ class WallpaperAsset {
     bool clearDescription = false,
     String? attributionText,
     bool clearAttributionText = false,
+    List<String>? tags,
+    String? location,
+    DateTime? createdAt,
+    bool? isPreview,
   }) {
     return WallpaperAsset(
       id: id,
@@ -126,12 +138,16 @@ class WallpaperAsset {
       attributionText: clearAttributionText
           ? null
           : attributionText ?? this.attributionText,
+      tags: tags ?? this.tags,
+      location: location ?? this.location,
+      createdAt: createdAt ?? this.createdAt,
       palette: palette,
       thumbnailPath: clearThumbnail
           ? null
           : thumbnailPath ?? this.thumbnailPath,
       tileAspectRatio: tileAspectRatio,
       favorite: favorite ?? this.favorite,
+      isPreview: isPreview ?? this.isPreview,
     );
   }
 }

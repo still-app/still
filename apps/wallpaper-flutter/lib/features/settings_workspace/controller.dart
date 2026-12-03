@@ -90,6 +90,7 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   bool get wifiOnly => _preferences.wifiOnly;
   double get cacheLimitGb => _preferences.cacheLimitGb;
   String get downloadQuality => _preferences.downloadQuality;
+  String get galleryTileSize => _preferences.galleryTileSize;
   String get localePreference => _preferences.localePreference;
   bool get autoCheckUpdates => _preferences.autoCheckUpdates;
   String get currentAppVersion => _updateService.currentVersion;
@@ -152,6 +153,16 @@ final class SettingsWorkspaceController extends ChangeNotifier {
       return;
     _preferences = _preferences.copyWith(downloadQuality: value);
     _downloadChanged();
+    _persist();
+    _changed();
+  }
+
+  void setGalleryTileSize(String value) {
+    if (!accepting ||
+        value == galleryTileSize ||
+        !const {'compact', 'comfortable', 'large'}.contains(value))
+      return;
+    _preferences = _preferences.copyWith(galleryTileSize: value);
     _persist();
     _changed();
   }

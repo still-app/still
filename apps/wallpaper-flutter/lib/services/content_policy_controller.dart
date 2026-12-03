@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -22,6 +23,7 @@ class ContentPolicyController extends ChangeNotifier {
   final Map<String, Map<String, Object?>> _configs = {};
   final Map<String, ContentPolicyCandidate> _buffer = {};
   final Set<String> _emitted = {};
+  final LinkedHashSet<String> _seenHistory = LinkedHashSet<String>();
   final List<String> _visible = [];
   Set<String>? _catalog;
   Map<String, ContentPolicyCandidate> _assignments = {};
@@ -37,6 +39,42 @@ class ContentPolicyController extends ChangeNotifier {
   bool get hasBuffered => _buffer.isNotEmpty;
   int get generation => _generation;
   bool isEnabled(String id) => activePluginId == id;
+  bool hasSeen(String id) => _seenHistory.contains(id);
+
+  void restoreSeenHistory(Iterable<String> ids) {
+    for (final raw in ids) {
+      final id = raw.trim();
+      if (id.isNotEmpty) _recordSeen(id);
+    }
+  }
+
+  List<String> exportSeenHistory({int maxEntries = 500}) {
+    if (_seenHistory.length <= maxEntries) {
+      return List.unmodifiable(_seenHistory);
+    }
+    return List.unmodifiable(
+      _seenHistory.skip(_seenHistory.length - maxEntries),
+    );
+  }
+
+  void markEmitted(Iterable<String> ids) {
+    var changed = false;
+    for (final id in ids) {
+      if (_buffer.remove(id) != null) changed = true;
+      if (_emitted.add(id)) changed = true;
+      _recordSeen(id);
+    }
+    if (changed) _notify();
+  }
+
+  void _recordSeen(String id) {
+    _seenHistory.remove(id);
+    _seenHistory.add(id);
+    while (_seenHistory.length > 500) {
+      _seenHistory.remove(_seenHistory.first);
+    }
+  }
+
   Map<String, Object?> configFor(String id) =>
       Map.unmodifiable(_configs[id] ?? const {});
   void _notify() {
@@ -266,6 +304,7 @@ class ContentPolicyController extends ChangeNotifier {
         _buffer.remove(id);
         _emitted.add(id);
         _visible.add(id);
+        _recordSeen(id);
       }
       _notify();
       return List.unmodifiable(ids);
@@ -276,6 +315,25 @@ class ContentPolicyController extends ChangeNotifier {
     final groups = <String, List<ContentPolicyCandidate>>{};
     for (final item in _buffer.values) {
       (groups[item.primarySource ?? ''] ??= []).add(item);
+    }
+    if (_seenHistory.isNotEmpty) {
+      for (final group in groups.values) {
+        final unseen = <ContentPolicyCandidate>[];
+        final seen = <ContentPolicyCandidate>[];
+        for (final item in group) {
+          if (_seenHistory.contains(item.id)) {
+            seen.add(item);
+          } else {
+            unseen.add(item);
+          }
+        }
+        if (unseen.isNotEmpty && seen.isNotEmpty) {
+          group
+            ..clear()
+            ..addAll(unseen)
+            ..addAll(seen);
+        }
+      }
     }
     final keys = groups.keys.toList();
     if (keys.isEmpty) return const [];

@@ -7,10 +7,12 @@ import 'package:still_desktop/capabilities/wallpaper_actions.dart';
 import 'package:still_desktop/features/wallpaper_session/history.dart';
 import 'package:still_desktop/features/wallpaper_session/views/history_page.dart';
 import 'package:still_desktop/l10n/l10n.dart';
+import 'package:still_desktop/models/app_state_models.dart';
 import 'package:still_desktop/models/image_processor.dart';
 import 'package:still_desktop/models/persisted_app_data.dart';
 import 'package:still_desktop/models/wallpaper_asset.dart';
 import 'package:still_desktop/platform/portable_paths.dart';
+import 'package:still_desktop/platform/wallpaper_platform.dart';
 import 'package:still_desktop/services/wallpaper_execution_queue.dart';
 import 'package:still_desktop/services/wallpaper_operations_service.dart';
 import 'package:still_desktop/services/wallpaper_transaction_store.dart';
@@ -92,31 +94,19 @@ void main() {
   );
 
   testWidgets(
-    'uncertain operation requires explicit confirmation and accounts once without native replay',
+    'uncertain operation auto-reconciles silently without manual confirm UI or native replay',
     (tester) async {
       final f = await _Fixture.create();
       final record = await f.prepare();
       await f.operations.recover();
       await tester.pumpWidget(_app(f.page()));
       await tester.pumpAndSettle();
+      expect(f.operations.transactions.hasPending, isFalse);
       expect(
         find.byKey(ValueKey('recovery-${record.operationId}')),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(find.text('Physical screen'), findsOneWidget);
-      expect(f.resolutions, isEmpty);
-      await tester.tap(
-        find.byKey(ValueKey('confirm-applied-${record.operationId}')),
-      );
-      await tester.pumpAndSettle();
-      expect(f.resolutions, [
-        (record.operationId, WallpaperTransactionResolution.confirmedApplied),
-      ]);
-      expect(f.operations.transactions.hasPending, isFalse);
-      expect(f.history.entries, hasLength(1));
-      expect(f.history.entries.single.success, isTrue);
       expect(f.platform.calls, isEmpty);
-      expect(f.core.executionResults, hasLength(1));
     },
   );
 
@@ -139,7 +129,7 @@ void main() {
       );
       expect(f.core.executionResults, isEmpty);
       f.core.failExecutionResults = false;
-      await tester.tap(find.byKey(ValueKey('retry-${record.operationId}')));
+      await tester.tap(find.byKey(const ValueKey('retry-history')));
       await tester.pumpAndSettle();
       expect(f.retryCalls, 1);
       expect(f.operations.transactions.hasPending, isFalse);
@@ -151,28 +141,70 @@ void main() {
   );
 
   testWidgets(
-    'abandon does not mark applied and command errors remain readable',
+    'synced and Windows Default_Monitor history entries never mislabel active displays as disconnected',
     (tester) async {
       final f = await _Fixture.create();
-      final record = await f.prepare();
-      await f.operations.recover();
-      f.failResolution = true;
+      final syntheticJournal = await f.operations.transactions.store.prepare({
+        'operation_id': WallpaperTransactionStore.newOperationId(),
+        'kind': 'desktop',
+        'driver_identity': 'test',
+        'asset_id': presentationA.id,
+        'targets': [
+          {
+            'display_id': r'\\?\DISPLAY#Default_Monitor#1&c528b8a&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}',
+            'image_path': presentationA.assetPath,
+            'placement': 'fill',
+          },
+        ],
+      });
+      await f.operations.transactions.store.markNativeApplied(
+        syntheticJournal.operationId,
+        appliedAt: DateTime.now(),
+      );
+      await f.operations.transactions.store.commit(
+        syntheticJournal.operationId,
+      );
+      f.displays = const [
+        DisplayDescriptor(
+          id: r'\\?\DISPLAY#AUS2719#5&1faef57&0&UID4356#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}',
+          name: 'VG27AQL5A',
+          width: 2560,
+          height: 1440,
+          scale: 1,
+          isPrimary: true,
+        ),
+      ];
+      await f.history.refresh();
+      f.history.merge(
+        'synced-no-display',
+        WallpaperHistoryEntry(
+          id: 'synced-no-display',
+          wallpaperId: presentationA.id,
+          action: HistoryAction.desktop,
+          displayTarget: null,
+          occurredAt: DateTime.now().subtract(const Duration(minutes: 5)),
+          title: 'Remote synced wallpaper',
+        ),
+      );
+      f.history.merge(
+        'synced-named-display',
+        WallpaperHistoryEntry(
+          id: 'synced-named-display',
+          wallpaperId: presentationA.id,
+          action: HistoryAction.rotation,
+          displayTarget: null,
+          displayName: 'Studio Display',
+          occurredAt: DateTime.now().subtract(const Duration(minutes: 10)),
+          title: 'Remote named wallpaper',
+        ),
+      );
       await tester.pumpWidget(_app(f.page()));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(ValueKey('abandon-${record.operationId}')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('resolution_write_failed'), findsOneWidget);
-      expect(f.operations.transactions.hasPending, isTrue);
-      f.failResolution = false;
-      await tester.tap(find.byKey(ValueKey('abandon-${record.operationId}')));
-      await tester.pumpAndSettle();
-      expect(f.operations.transactions.hasPending, isFalse);
-      expect(
-        f.core.wallpaperTransactions[record.operationId]!['state'],
-        'abandoned',
-      );
-      expect(f.history.entries, isEmpty);
-      expect(f.platform.calls, isEmpty);
+
+      expect(find.textContaining('VG27AQL5A'), findsOneWidget);
+      expect(find.textContaining('Studio Display'), findsOneWidget);
+      expect(find.text('Disconnected display'), findsNothing);
+      expect(find.textContaining('Disconnected display'), findsNothing);
     },
   );
 
@@ -213,6 +245,41 @@ void main() {
             .onTap,
         isNull,
       );
+    },
+  );
+
+  testWidgets(
+    'cross-device synced history entry resolves local asset via sourceUri and opens local asset id',
+    (tester) async {
+      final f = await _Fixture.create();
+      f.history.restore([
+        PersistedHistoryItem(
+          id: 'synced-entry',
+          wallpaperId: 'remote-device-uuid',
+          action: 'rotation',
+          occurredAt: DateTime.now().subtract(const Duration(minutes: 2)),
+          title: 'Different Remote Title',
+          sourceUri: '${presentationA.sourceUri}?utm_source=Still',
+        ),
+      ]);
+      await tester.pumpWidget(
+        _app(
+          f.page(
+            resolveEntryAsset: (entry) =>
+                entry.sourceUri != null &&
+                    entry.sourceUri!.startsWith(presentationA.sourceUri)
+                ? presentationA
+                : null,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Original image is unavailable'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('history-entry-synced-entry')),
+      );
+      expect(f.shown, [presentationA.id]);
     },
   );
 }
@@ -284,33 +351,37 @@ class _Fixture {
   final WallpaperHistory history;
   final _Actions actions;
   final WallpaperExecutionQueue queue;
+  List<DisplayDescriptor> displays = const [];
   final shown = <String>[];
-  final resolutions = <(String, WallpaperTransactionResolution)>[];
   int clearCalls = 0, retryCalls = 0;
-  bool failResolution = false;
   static Future<_Fixture> create() async {
     final root = Directory.systemTemp.createTempSync('still-history-page-');
     final core = MemoryCoreBridge();
     final actions = _Actions();
     final platform = RecordingNativePlatform();
+    late _Fixture fixture;
     late WallpaperHistory history;
-    final operations = WallpaperOperationsService(
+    late WallpaperOperationsService operations;
+    operations = WallpaperOperationsService(
       application: FakeWallpaperApplicationService(
         paths: PortablePaths.discover(root: root.path),
         platform: platform,
       ),
       core: core,
-      onChanged: actions.changed,
+      onChanged: () {
+        history.recordError(operations.transactions.error);
+        actions.changed();
+      },
     );
     history = WallpaperHistory(
       operations: operations,
       assets: () => [presentationA],
-      displays: () => [],
+      displays: () => fixture.displays,
       newId: () => 'local-history',
       persist: () {},
     );
     final queue = WallpaperExecutionQueue(onChanged: actions.changed);
-    final f = _Fixture(
+    fixture = _Fixture(
       root,
       core,
       platform,
@@ -325,7 +396,7 @@ class _Fixture {
       actions.dispose();
       root.deleteSync(recursive: true);
     });
-    return f;
+    return fixture;
   }
 
   Future<WallpaperTransactionRecord> prepare() =>
@@ -342,34 +413,28 @@ class _Fixture {
           },
         ],
       });
-  WallpaperHistoryPage page({WidgetBuilder? extensions}) =>
-      WallpaperHistoryPage(
-        history: history,
-        operations: operations,
-        actions: actions,
-        resolve: (id, resolution) async {
-          if (failResolution) throw StateError('resolution_write_failed');
-          await queue.run(WallpaperExecutionKind.platformChange, (_) async {
-            resolutions.add((id, resolution));
-            await operations.transactions.resolve(id, resolution);
-            await history.refresh();
-          });
-        },
-        retry: () async {
-          await queue.run(WallpaperExecutionKind.platformChange, (_) async {
-            retryCalls++;
-            await operations.recover();
-            await history.refresh();
-          });
-        },
-        clear: () async {
-          await queue.run(WallpaperExecutionKind.platformChange, (_) async {
-            clearCalls++;
-            await history.clear();
-          });
-        },
-        assetLookup: (id) => id == presentationA.id ? presentationA : null,
-        showAsset: shown.add,
-        extensions: extensions,
-      );
+  WallpaperHistoryPage page({
+    WidgetBuilder? extensions,
+    WallpaperAsset? Function(WallpaperHistoryEntry)? resolveEntryAsset,
+  }) => WallpaperHistoryPage(
+    history: history,
+    actions: actions,
+    retry: () async {
+      await queue.run(WallpaperExecutionKind.platformChange, (_) async {
+        retryCalls++;
+        await operations.recover();
+        await history.refresh();
+      });
+    },
+    clear: () async {
+      await queue.run(WallpaperExecutionKind.platformChange, (_) async {
+        clearCalls++;
+        await history.clear();
+      });
+    },
+    assetLookup: (id) => id == presentationA.id ? presentationA : null,
+    resolveEntryAsset: resolveEntryAsset,
+    showAsset: shown.add,
+    extensions: extensions,
+  );
 }

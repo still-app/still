@@ -8,6 +8,7 @@ AutomationPolicy editBasicPolicy(
   int? intervalSeconds,
   bool? favoritesOnly,
   bool? shuffle,
+  int? favoriteWeight,
 }) {
   final json = policy.toJson();
   if (intervalSeconds != null) {
@@ -38,6 +39,14 @@ AutomationPolicy editBasicPolicy(
   }
   if (shuffle != null)
     json['selection_mode'] = shuffle ? 'random' : 'sequential';
+  if (favoriteWeight != null) {
+    final clamped = favoriteWeight.clamp(1, 10);
+    if (clamped == 1) {
+      json.remove('favorite_weight');
+    } else {
+      json['favorite_weight'] = clamped;
+    }
+  }
   json['updated_at'] = DateTime.now().toUtc().toIso8601String();
   return AutomationPolicy.fromJson(json);
 }

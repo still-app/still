@@ -1,31 +1,73 @@
 #![cfg(windows)]
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    io::{BufRead, BufReader, BufWriter, Write},
+    path::Path,
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    sync::{Mutex, OnceLock},
+};
 use wallpaper_core::private_storage::{ensure_private_directory, protect_private_file};
 use wallpaper_storage::Database;
 
+struct AclWorker {
+    _child: Child,
+    stdin: BufWriter<ChildStdin>,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl AclWorker {
+    fn start() -> Self {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scripts/test-support/private_acl.ps1");
+        let mut child = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(script)
+            .arg("-Batch")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .unwrap();
+        let stdin = BufWriter::new(child.stdin.take().unwrap());
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        Self {
+            _child: child,
+            stdin,
+            stdout,
+        }
+    }
+
+    fn call(&mut self, mode: &str, path: &Path, target: Option<&Path>) -> serde_json::Value {
+        let payload = serde_json::json!({
+            "mode": mode,
+            "path": path.to_string_lossy(),
+            "target": target.map(|t| t.to_string_lossy().into_owned()),
+        });
+        serde_json::to_writer(&mut self.stdin, &payload).unwrap();
+        self.stdin.write_all(b"\n").unwrap();
+        self.stdin.flush().unwrap();
+        let mut line = String::new();
+        let read = self.stdout.read_line(&mut line).unwrap();
+        assert!(read > 0, "private_acl.ps1 -Batch exited unexpectedly");
+        serde_json::from_str(line.trim()).unwrap()
+    }
+}
+
+fn acl_op(mode: &str, path: &Path, target: Option<&Path>) -> serde_json::Value {
+    static WORKER: OnceLock<Mutex<AclWorker>> = OnceLock::new();
+    let mutex = WORKER.get_or_init(|| Mutex::new(AclWorker::start()));
+    mutex.lock().unwrap().call(mode, path, target)
+}
+
 fn acl(mode: &str, path: &Path) -> serde_json::Value {
-    let script =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/test-support/private_acl.ps1");
-    let result = Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-        ])
-        .arg(script)
-        .args(["-Mode", mode, "-Path"])
-        .arg(path)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    serde_json::from_slice(&result.stdout).unwrap()
+    acl_op(mode, path, None)
 }
 fn private(path: &Path) {
     let descriptor = acl("inspect", path);
@@ -186,28 +228,7 @@ fn a_leaf_reparse_point_is_rejected_without_changing_its_target() {
     fs::write(&sentinel, "FAKE-OUTSIDE").unwrap();
     let before = acl("inspect", &outside);
     let alias = scratch.path().join("wallpaper.db");
-    let script =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/test-support/private_acl.ps1");
-    let result = Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-        ])
-        .arg(script)
-        .args(["-Mode", "junction", "-Path"])
-        .arg(&alias)
-        .arg("-Target")
-        .arg(&outside)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    acl_op("junction", &alias, Some(&outside));
     assert!(Database::open(&alias).is_err());
     assert_eq!(acl("inspect", &outside)["sddl"], before["sddl"]);
     assert_eq!(fs::read_to_string(&sentinel).unwrap(), "FAKE-OUTSIDE");

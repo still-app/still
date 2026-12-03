@@ -1,4 +1,7 @@
 // Opt-in real codecs, file notifications, SQLite and separate-process reopen.
+@Tags(['manual'])
+library;
+
 import 'dart:convert';
 import 'dart:io';
 

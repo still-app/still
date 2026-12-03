@@ -1,4 +1,4 @@
-import 'dart:ui';
+import 'package:material_ui/material_ui.dart' show Color, HSLColor;
 
 import '../../models/wallpaper_asset.dart';
 import '../../services/image_exif_reader.dart';
@@ -19,14 +19,31 @@ enum LibraryChangeDomain {
 
 enum WallpaperToneFilter { any, dark, light }
 
+enum WallpaperColorFilter {
+  any,
+  red,
+  orange,
+  yellow,
+  green,
+  cyan,
+  blue,
+  purple,
+  monochrome,
+}
+
+enum WallpaperResolutionFilter { any, uhd4k, qhd2k }
+
 class LibraryQuery {
   const LibraryQuery({
     this.search = '',
     this.sourceFilters,
     this.scrollOffset = 0,
     this.landscapeOnly = false,
+    this.portraitOnly = false,
     this.fitScreenResolution = false,
     this.toneFilter = WallpaperToneFilter.any,
+    this.colorFilter = WallpaperColorFilter.any,
+    this.resolutionFilter = WallpaperResolutionFilter.any,
   });
   final String search;
 
@@ -34,13 +51,23 @@ class LibraryQuery {
   final Set<String>? sourceFilters;
   final double scrollOffset;
   final bool landscapeOnly;
+  final bool portraitOnly;
   final bool fitScreenResolution;
   final WallpaperToneFilter toneFilter;
+  final WallpaperColorFilter colorFilter;
+  final WallpaperResolutionFilter resolutionFilter;
+
+  static final Expando<String> _haystackCache = Expando<String>(
+    'librarySearchHaystack',
+  );
 
   bool get hasAestheticFilters =>
       landscapeOnly ||
+      portraitOnly ||
       fitScreenResolution ||
-      toneFilter != WallpaperToneFilter.any;
+      toneFilter != WallpaperToneFilter.any ||
+      colorFilter != WallpaperColorFilter.any ||
+      resolutionFilter != WallpaperResolutionFilter.any;
 
   bool matches(
     WallpaperAsset asset, {
@@ -53,6 +80,24 @@ class LibraryQuery {
         asset.width > 0 &&
         asset.height > 0 &&
         asset.width <= asset.height) {
+      return false;
+    }
+    if (portraitOnly &&
+        asset.width > 0 &&
+        asset.height > 0 &&
+        asset.height <= asset.width) {
+      return false;
+    }
+    if (resolutionFilter == WallpaperResolutionFilter.uhd4k &&
+        asset.width > 0 &&
+        asset.height > 0 &&
+        (asset.width < 3840 && asset.height < 2160)) {
+      return false;
+    }
+    if (resolutionFilter == WallpaperResolutionFilter.qhd2k &&
+        asset.width > 0 &&
+        asset.height > 0 &&
+        (asset.width < 2560 && asset.height < 1440)) {
       return false;
     }
     if (fitScreenResolution && asset.width > 0 && asset.height > 0) {
@@ -68,10 +113,23 @@ class LibraryQuery {
       if (toneFilter == WallpaperToneFilter.dark && luma >= 0.42) return false;
       if (toneFilter == WallpaperToneFilter.light && luma < 0.42) return false;
     }
+    if (colorFilter != WallpaperColorFilter.any) {
+      if (asset.palette.isEmpty ||
+          !_matchesColorFilter(asset.palette, colorFilter)) {
+        return false;
+      }
+    }
     final text = search.trim().toLowerCase();
     if (text.isEmpty) return true;
     final tokens = text.split(RegExp(r'\s+')).where((t) => t.isNotEmpty);
-    final haystack = _buildSearchHaystack(asset);
+    final baseHaystack = _haystackCache[asset] ??= _buildSearchHaystack(asset);
+    final exif = LocalPhotoExif.peekCached(asset.assetPath);
+    final String haystack;
+    if (exif != null && !exif.isEmpty) {
+      haystack = '$baseHaystack ${exif.chips.join(' ').toLowerCase()}';
+    } else {
+      haystack = baseHaystack;
+    }
     for (final token in tokens) {
       if (!haystack.contains(token)) return false;
     }
@@ -97,6 +155,18 @@ class LibraryQuery {
       ..write(asset.license)
       ..write(' ')
       ..write(asset.resolution);
+    if (asset.tags.isNotEmpty) {
+      for (final tag in asset.tags) {
+        buf
+          ..write(' ')
+          ..write(tag);
+      }
+    }
+    if (asset.location case final loc? when loc.isNotEmpty) {
+      buf
+        ..write(' ')
+        ..write(loc);
+    }
     if (asset.width >= 3840) buf.write(' 4k uhd');
     if (asset.width >= 2560) buf.write(' 2k qhd');
     if (asset.width > 0 && asset.height > 0) {
@@ -112,14 +182,6 @@ class LibraryQuery {
     buf
       ..write(' ')
       ..write(sep >= 0 ? path.substring(sep + 1) : path);
-    final exif = LocalPhotoExif.peekCached(path);
-    if (exif != null && !exif.isEmpty) {
-      for (final chip in exif.chips) {
-        buf
-          ..write(' ')
-          ..write(chip);
-      }
-    }
     return buf.toString().toLowerCase();
   }
 
@@ -131,16 +193,48 @@ class LibraryQuery {
     bool keepSourceFilters = true,
     double? scrollOffset,
     bool? landscapeOnly,
+    bool? portraitOnly,
     bool? fitScreenResolution,
     WallpaperToneFilter? toneFilter,
+    WallpaperColorFilter? colorFilter,
+    WallpaperResolutionFilter? resolutionFilter,
   }) => LibraryQuery(
     search: search ?? this.search,
     sourceFilters: keepSourceFilters ? this.sourceFilters : sourceFilters,
     scrollOffset: scrollOffset ?? this.scrollOffset,
     landscapeOnly: landscapeOnly ?? this.landscapeOnly,
+    portraitOnly: portraitOnly ?? this.portraitOnly,
     fitScreenResolution: fitScreenResolution ?? this.fitScreenResolution,
     toneFilter: toneFilter ?? this.toneFilter,
+    colorFilter: colorFilter ?? this.colorFilter,
+    resolutionFilter: resolutionFilter ?? this.resolutionFilter,
   );
+}
+
+bool _matchesColorFilter(List<Color> palette, WallpaperColorFilter filter) {
+  for (final color in palette.take(3)) {
+    final hsl = HSLColor.fromColor(color);
+    if (filter == WallpaperColorFilter.monochrome) {
+      if (hsl.saturation < 0.14) return true;
+      continue;
+    }
+    if (hsl.saturation < 0.14 || hsl.lightness < 0.08 || hsl.lightness > 0.94) {
+      continue;
+    }
+    final hue = hsl.hue;
+    final matched = switch (filter) {
+      WallpaperColorFilter.red => hue < 18 || hue >= 340,
+      WallpaperColorFilter.orange => hue >= 18 && hue < 45,
+      WallpaperColorFilter.yellow => hue >= 45 && hue < 75,
+      WallpaperColorFilter.green => hue >= 75 && hue < 160,
+      WallpaperColorFilter.cyan => hue >= 160 && hue < 200,
+      WallpaperColorFilter.blue => hue >= 200 && hue < 260,
+      WallpaperColorFilter.purple => hue >= 260 && hue < 340,
+      WallpaperColorFilter.monochrome || WallpaperColorFilter.any => false,
+    };
+    if (matched) return true;
+  }
+  return false;
 }
 
 double _averagePaletteLuminance(List<Color> palette) {
@@ -160,6 +254,9 @@ class LibrarySavedState {
     this.landscapeOnly = false,
     this.fitScreenResolution = false,
     this.toneFilter = WallpaperToneFilter.any,
+    this.feedSeed,
+    this.seenIds = const [],
+    this.homeScrollOffset = 0,
   });
   final Set<String> favoriteIds;
   final Set<String> bannedIds;
@@ -168,6 +265,9 @@ class LibrarySavedState {
   final bool landscapeOnly;
   final bool fitScreenResolution;
   final WallpaperToneFilter toneFilter;
+  final int? feedSeed;
+  final List<String> seenIds;
+  final double homeScrollOffset;
 }
 
 class LibrarySourceInstanceSummary {
@@ -237,6 +337,7 @@ class LibraryViewState {
     required Map<LibraryView, LibraryQuery> queries,
     required Iterable<WallpaperAsset> assets,
     required Iterable<WallpaperAsset> visible,
+    Iterable<WallpaperAsset> earlierVisible = const [],
     required this.selected,
     required Iterable<WallpaperSource> sourceCatalog,
     required this.busy,
@@ -250,16 +351,21 @@ class LibraryViewState {
     this.bannedCount = 0,
     this.playing = false,
     this.scrollRequestVersion = 0,
+    this.tileSize = 'comfortable',
+    int? totalMatchCount,
   }) : queries = Map.unmodifiable(queries),
        assets = List.unmodifiable(assets),
        visible = List.unmodifiable(visible),
-       sourceCatalog = List.unmodifiable(sourceCatalog);
+       earlierVisible = List.unmodifiable(earlierVisible),
+       sourceCatalog = List.unmodifiable(sourceCatalog),
+       totalMatchCount = totalMatchCount ?? visible.length;
 
   LibraryViewState._({
     required this.activeView,
     required this.queries,
     required this.assets,
     required this.visible,
+    required this.earlierVisible,
     required this.selected,
     required this.sourceCatalog,
     required this.busy,
@@ -273,6 +379,8 @@ class LibraryViewState {
     required this.bannedCount,
     required this.playing,
     required this.scrollRequestVersion,
+    required this.tileSize,
+    required this.totalMatchCount,
   });
 
   LibraryViewState withQueries(Map<LibraryView, LibraryQuery> nextQueries) =>
@@ -281,6 +389,7 @@ class LibraryViewState {
         queries: Map.unmodifiable(nextQueries),
         assets: assets,
         visible: visible,
+        earlierVisible: earlierVisible,
         selected: selected,
         sourceCatalog: sourceCatalog,
         busy: busy,
@@ -294,11 +403,13 @@ class LibraryViewState {
         bannedCount: bannedCount,
         playing: playing,
         scrollRequestVersion: scrollRequestVersion,
+        tileSize: tileSize,
+        totalMatchCount: totalMatchCount,
       );
   final LibraryView activeView;
   final Map<LibraryView, LibraryQuery> queries;
   LibraryQuery get query => queries[activeView]!;
-  final List<WallpaperAsset> assets, visible;
+  final List<WallpaperAsset> assets, visible, earlierVisible;
   final WallpaperAsset? selected;
   final List<WallpaperSource> sourceCatalog;
   final bool busy;
@@ -312,6 +423,8 @@ class LibraryViewState {
   final int bannedCount;
   final bool playing;
   final int scrollRequestVersion;
+  final String tileSize;
+  final int totalMatchCount;
   int get selectedIndex => selected == null
       ? -1
       : visible.indexWhere((asset) => asset.id == selected!.id);

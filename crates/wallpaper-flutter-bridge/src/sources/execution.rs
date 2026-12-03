@@ -1,22 +1,34 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use super::commands::PeerImportedAssetInput;
 use super::credentials::DatabaseSecrets;
 use super::download_cache;
 use super::validation::{message, safe_component, validate_preview_identity};
 use super::{Command, SourceContext};
 use chrono::Utc;
+use image::{ImageFormat, ImageReader};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufReader, Read};
+use std::path::Path;
+use url::Url;
 use uuid::Uuid;
-use wallpaper_core::scan_path_with_existing;
-use wallpaper_plugin_sdk::{SourceExecutionContext, SourceRequest, WallpaperPage};
+use wallpaper_core::{Asset, AssetKind, Attribution, ContentRating, scan_path_with_existing};
+use wallpaper_plugin_sdk::{
+    SourceExecutionContext, SourceRequest, WallpaperItem, WallpaperPage, WallpaperVariant,
+};
 use wallpaper_source_host::{
-    DownloadQuality, HostError, ImportOptions, SourceHost, SourceOperation, UreqTransport,
+    DownloadQuality, HostError, HttpTransport, ImportOptions, SourceHost, SourceOperation,
+    UreqTransport,
 };
 
 #[derive(Clone, Copy)]
 enum PreviewPurpose {
     Library,
+    LibrarySearch,
     Diagnostic,
 }
 impl PreviewPurpose {
@@ -24,10 +36,10 @@ impl PreviewPurpose {
         matches!(self, Self::Diagnostic)
     }
     fn key(self, instance: &str, content: &str) -> String {
-        let kind = if self.diagnostic() {
-            "diagnostic"
-        } else {
-            "preview"
+        let kind = match self {
+            Self::Library => "preview",
+            Self::LibrarySearch => "search",
+            Self::Diagnostic => "diagnostic",
         };
         format!("source.{kind}.{instance}.{content}")
     }
@@ -36,6 +48,7 @@ impl PreviewPurpose {
 enum FetchKind {
     Preview(PreviewPurpose),
     Import {
+        purpose: PreviewPurpose,
         token: String,
         quality: DownloadQuality,
     },
@@ -103,13 +116,23 @@ impl SourceContext {
                 content_id,
                 cursor,
                 limit,
-            } => self.fetch(
-                &instance_id,
-                &content_id,
-                cursor,
-                limit,
-                FetchKind::Preview(PreviewPurpose::Library),
-            ),
+                query,
+            } => {
+                let query = query.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+                let purpose = if query.is_some() {
+                    PreviewPurpose::LibrarySearch
+                } else {
+                    PreviewPurpose::Library
+                };
+                self.fetch(
+                    &instance_id,
+                    &content_id,
+                    cursor,
+                    limit,
+                    query,
+                    FetchKind::Preview(purpose),
+                )
+            }
             Command::DiagnosticPreview {
                 instance_id,
                 content_id,
@@ -120,6 +143,7 @@ impl SourceContext {
                 &content_id,
                 cursor,
                 limit,
+                None,
                 FetchKind::Preview(PreviewPurpose::Diagnostic),
             ),
             Command::Import {
@@ -127,16 +151,27 @@ impl SourceContext {
                 content_id,
                 preview_token,
                 quality,
-            } => self.fetch(
-                &instance_id,
-                &content_id,
-                None,
-                None,
-                FetchKind::Import {
-                    token: preview_token,
-                    quality,
-                },
-            ),
+                query,
+            } => {
+                let query = query.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+                let purpose = if query.is_some() {
+                    PreviewPurpose::LibrarySearch
+                } else {
+                    PreviewPurpose::Library
+                };
+                self.fetch(
+                    &instance_id,
+                    &content_id,
+                    None,
+                    None,
+                    query,
+                    FetchKind::Import {
+                        purpose,
+                        token: preview_token,
+                        quality,
+                    },
+                )
+            }
             Command::PreviewImage {
                 instance_id,
                 content_id,
@@ -165,6 +200,8 @@ impl SourceContext {
                 quality,
                 PreviewPurpose::Diagnostic,
             ),
+            Command::EnsureOriginalAsset { asset_id } => self.ensure_original_asset(asset_id),
+            Command::ImportPeerSourceAssets { items } => self.import_peer_source_assets(items),
             _ => unreachable!("only execution commands are routed here"),
         }
     }
@@ -247,11 +284,16 @@ impl SourceContext {
         content_id: &str,
         cursor: Option<String>,
         limit: Option<u16>,
+        query: Option<String>,
         kind: FetchKind,
     ) -> Result<Value, String> {
         let (purpose, preview_token, quality) = match kind {
             FetchKind::Preview(purpose) => (purpose, None, DownloadQuality::Original),
-            FetchKind::Import { token, quality } => (PreviewPurpose::Library, Some(token), quality),
+            FetchKind::Import {
+                purpose,
+                token,
+                quality,
+            } => (purpose, Some(token), quality),
         };
         let instance = self.instance(instance_id)?;
         let content = self
@@ -283,12 +325,17 @@ impl SourceContext {
                 random_seed: now.timestamp_nanos_opt().unwrap_or_default() as u64,
             },
             config,
-            query: None,
+            query,
             cursor,
             limit: limit.unwrap_or(12).clamp(1, 50),
         };
         let capabilities = plugin.capabilities();
-        let operation = if capabilities.list {
+        let operation = if request.query.is_some() {
+            if !capabilities.search {
+                return Err("This source does not support search".into());
+            }
+            SourceOperation::Search
+        } else if capabilities.list {
             SourceOperation::List
         } else if capabilities.search {
             SourceOperation::Search
@@ -353,6 +400,8 @@ impl SourceContext {
         };
         let mut options = ImportOptions::new(self.paths.source_files.join(instance_id));
         options.quality = quality;
+        options.thumbnail_dir = Some(self.paths.thumbnail_cache.clone());
+        options.thumbnail_max_edge = crate::thumbnails::THUMBNAIL_MAX_EDGE;
         let cache = download_cache::DownloadCache {
             database: &self.database,
             instance_id,
@@ -382,8 +431,10 @@ impl SourceContext {
             }
         }
         if !pending.is_empty() {
+            let thumbnail_cache = self.paths.thumbnail_cache.as_path();
+            let _ = std::fs::create_dir_all(thumbnail_cache);
             let workers = usize::from(plugin.manifest().network.max_concurrent_requests)
-                .clamp(1, 4)
+                .clamp(1, 3)
                 .min(pending.len());
             let cursor = AtomicUsize::new(0);
             let downloads: Mutex<Vec<(usize, Result<wallpaper_core::Asset, HostError>)>> =
@@ -397,13 +448,38 @@ impl SourceContext {
                                 break;
                             }
                             let item = pending[slot].1;
-                            let outcome = host.import_item_with_proxy(
+                            let mut outcome = host.import_item_with_proxy(
                                 plugin.as_ref(),
                                 &request.config,
                                 item,
                                 &options,
                                 proxy.as_ref(),
                             );
+                            if let Ok(asset) = &mut outcome
+                                && let Some(local_path) = asset.local_path.as_deref()
+                                && (!crate::thumbnails::has_valid_thumbnail(asset)
+                                    || !asset.metadata.contains_key("palette"))
+                            {
+                                let key = asset.content_hash.as_deref().unwrap_or(item.id.as_str());
+                                let need_palette = !asset.metadata.contains_key("palette");
+                                let (thumb, palette) =
+                                    crate::thumbnails::ensure_thumbnail_and_palette(
+                                        thumbnail_cache,
+                                        local_path,
+                                        key,
+                                        wallpaper_core::extract_palette,
+                                        need_palette,
+                                    );
+                                if let Some(thumb) = thumb {
+                                    asset.metadata.insert(
+                                        "thumbnail_path".into(),
+                                        json!(thumb.to_string_lossy().to_string()),
+                                    );
+                                }
+                                if let Some(palette) = palette {
+                                    asset.metadata.insert("palette".into(), json!(palette));
+                                }
+                            }
                             downloads
                                 .lock()
                                 .expect("download results poisoned")
@@ -421,22 +497,16 @@ impl SourceContext {
                     download_cache::PendingImport<'_>,
                 )>,
             > = pending.into_iter().map(Some).collect();
+            let mut batch_to_commit = Vec::new();
+            let mut batch_indices = Vec::new();
             for (slot, download_result) in results {
                 let (index, item, pending_item) =
                     pending_slots[slot].take().expect("slot consumed once");
                 match download_result {
-                    Ok(asset) => match cache.commit(pending_item, asset) {
-                        Ok(outcome) => {
-                            imported += 1;
-                            asset_ids.push((index, outcome.asset.id));
-                        }
-                        Err(download_cache::ImportError::Storage(error)) => {
-                            return Err(message(error));
-                        }
-                        Err(download_cache::ImportError::Download(error)) => {
-                            failed.push(format!("{}: {error}", item.id));
-                        }
-                    },
+                    Ok(asset) => {
+                        batch_indices.push(index);
+                        batch_to_commit.push((pending_item, asset));
+                    }
                     Err(HostError::RequestDeferred {
                         retry_after_ms: delay,
                     }) => {
@@ -447,11 +517,530 @@ impl SourceContext {
                     }
                 }
             }
+            if !batch_to_commit.is_empty() {
+                match cache.commit_batch(batch_to_commit) {
+                    Ok(outcomes) => {
+                        for (index, outcome) in batch_indices.into_iter().zip(outcomes) {
+                            imported += 1;
+                            asset_ids.push((index, outcome.asset.id));
+                        }
+                    }
+                    Err(download_cache::ImportError::Storage(error)) => {
+                        return Err(message(error));
+                    }
+                    Err(download_cache::ImportError::Download(error)) => {
+                        failed.push(error.to_string());
+                    }
+                }
+            }
         }
         asset_ids.sort_by_key(|(index, _)| *index);
         let asset_ids: Vec<Uuid> = asset_ids.into_iter().map(|(_, id)| id).collect();
         Ok(
             json!({"imported": imported, "reused": reused, "failed": failed, "assetIds": asset_ids, "nextCursor": page.next_cursor, "retryAfterMs": retry_after_ms}),
         )
+    }
+
+    fn ensure_original_asset(&self, asset_id: Uuid) -> Result<Value, String> {
+        self.ensure_original_asset_with_transport(asset_id, UreqTransport)
+    }
+
+    pub(super) fn ensure_original_asset_with_transport<T: HttpTransport>(
+        &self,
+        asset_id: Uuid,
+        transport: T,
+    ) -> Result<Value, String> {
+        let mut asset = self
+            .database
+            .asset(asset_id)
+            .map_err(message)?
+            .ok_or_else(|| "Wallpaper asset not found".to_string())?;
+        let local_exists = asset.local_path.as_ref().is_some_and(|path| path.is_file());
+        let is_preview = asset
+            .metadata
+            .get("download.is_preview")
+            .and_then(|value| value.as_bool())
+            == Some(true);
+        let legacy_unsplash = download_cache::is_legacy_low_res_unsplash(&asset);
+        if !is_preview && !legacy_unsplash && local_exists {
+            return Ok(json!({
+                "assetId": asset.id,
+                "localPath": asset.local_path,
+                "upgraded": false,
+            }));
+        }
+
+        let synthesized_unsplash =
+            if !asset.metadata.contains_key("download.original") && legacy_unsplash {
+                asset
+                    .metadata
+                    .get("download.url")
+                    .and_then(|v| v.as_str())
+                    .and_then(|u| Url::parse(u).ok())
+                    .map(|mut url| {
+                        url.query_pairs_mut()
+                            .append_pair("fm", "jpg")
+                            .append_pair("q", "85")
+                            .append_pair("w", "3840")
+                            .append_pair("fit", "max");
+                        serde_json::Map::from_iter([
+                            ("url".into(), json!(url.as_str())),
+                            ("mime_type".into(), json!("image/jpeg")),
+                        ])
+                    })
+            } else {
+                None
+            };
+
+        let Some(original) = asset
+            .metadata
+            .get("download.original")
+            .and_then(|value| value.as_object())
+            .cloned()
+            .or(synthesized_unsplash)
+        else {
+            if local_exists {
+                return Ok(json!({
+                    "assetId": asset.id,
+                    "localPath": asset.local_path,
+                    "upgraded": false,
+                }));
+            }
+            return Err(
+                "Original wallpaper download metadata is missing and local file is unavailable"
+                    .into(),
+            );
+        };
+
+        let Some(parsed_url) = original
+            .get("url")
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .and_then(|value| Url::parse(value).ok())
+        else {
+            if local_exists {
+                return Ok(json!({
+                    "assetId": asset.id,
+                    "localPath": asset.local_path,
+                    "upgraded": false,
+                    "fallback": true,
+                    "error": "Original wallpaper URL is invalid",
+                }));
+            }
+            return Err("Original wallpaper URL is missing or invalid".into());
+        };
+
+        let variant = WallpaperVariant {
+            url: parsed_url.clone(),
+            mime_type: original
+                .get("mime_type")
+                .and_then(|value| value.as_str())
+                .map(str::to_string),
+            width: original
+                .get("width")
+                .and_then(|value| value.as_u64())
+                .and_then(|value| u32::try_from(value).ok()),
+            height: original
+                .get("height")
+                .and_then(|value| value.as_u64())
+                .and_then(|value| u32::try_from(value).ok()),
+            file_size: original.get("file_size").and_then(|value| value.as_u64()),
+            checksum: original
+                .get("checksum")
+                .and_then(|value| value.as_str())
+                .map(str::to_string),
+        };
+        let item = WallpaperItem {
+            id: asset
+                .source_item_id
+                .clone()
+                .unwrap_or_else(|| asset.id.to_string()),
+            title: asset.title.clone(),
+            description: asset.description.clone(),
+            author: None,
+            source_page_url: asset
+                .source_page_url
+                .as_deref()
+                .and_then(|raw| Url::parse(raw).ok())
+                .unwrap_or_else(|| parsed_url.clone()),
+            license: None,
+            attribution: asset.attribution.as_ref().and_then(|a| a.text.clone()),
+            published_at: None,
+            tags: asset.tags.clone(),
+            content_rating: wallpaper_plugin_sdk::ContentRating::Safe,
+            location: None,
+            variants: vec![variant.clone()],
+            metadata: BTreeMap::new(),
+        };
+
+        let plugin_id = asset
+            .source_plugin_id
+            .as_deref()
+            .filter(|id| safe_component(id))
+            .unwrap_or("peer-cache")
+            .to_string();
+        let instances = self
+            .database
+            .source_instances(asset.source_plugin_id.as_deref())
+            .map_err(message)?;
+        let matching_instance = instances.first();
+        let use_proxy = matching_instance.is_some_and(|instance| instance.use_proxy);
+        let cache_bucket = matching_instance
+            .map(|instance| instance.id.as_str())
+            .filter(|id| safe_component(id))
+            .unwrap_or(plugin_id.as_str());
+        let proxy = match self.proxy(use_proxy) {
+            Ok(proxy) => proxy,
+            Err(error) if local_exists => {
+                return Ok(json!({
+                    "assetId": asset.id,
+                    "localPath": asset.local_path,
+                    "upgraded": false,
+                    "fallback": true,
+                    "error": error,
+                }));
+            }
+            Err(error) => return Err(error),
+        };
+
+        let mut options = ImportOptions::new(self.paths.source_files.join(cache_bucket));
+        options.quality = DownloadQuality::Original;
+        options.thumbnail_dir = Some(self.paths.thumbnail_cache.clone());
+        options.thumbnail_max_edge = crate::thumbnails::THUMBNAIL_MAX_EDGE;
+        let host = SourceHost::new(
+            transport,
+            DatabaseSecrets {
+                path: self.paths.database.clone(),
+                instance_id: cache_bucket.to_string(),
+            },
+        );
+        let downloaded = match host.download_public_image_with_proxy(
+            &plugin_id,
+            &item,
+            &variant,
+            &options,
+            proxy.as_ref(),
+        ) {
+            Ok(downloaded) => downloaded,
+            Err(error) if local_exists => {
+                return Ok(json!({
+                    "assetId": asset.id,
+                    "localPath": asset.local_path,
+                    "upgraded": false,
+                    "fallback": true,
+                    "error": message(error),
+                }));
+            }
+            Err(error) => return Err(message(error)),
+        };
+
+        asset.local_path = downloaded.local_path;
+        asset.content_hash = downloaded.content_hash;
+        asset.width = downloaded.width;
+        asset.height = downloaded.height;
+        asset.mime_type = downloaded.mime_type;
+        if let Some(bytes) = downloaded.metadata.get("download.bytes").cloned() {
+            asset.metadata.insert("download.bytes".into(), bytes);
+        } else if let Some(len) = asset
+            .local_path
+            .as_deref()
+            .and_then(|path| std::fs::metadata(path).ok())
+            .map(|meta| meta.len())
+        {
+            asset.metadata.insert("download.bytes".into(), json!(len));
+        }
+        asset
+            .metadata
+            .insert("download.quality".into(), json!(DownloadQuality::Original));
+        if legacy_unsplash {
+            asset
+                .metadata
+                .insert("download.unsplash_upgraded".into(), json!(true));
+        }
+        asset.metadata.remove("download.is_preview");
+        asset.metadata.remove("download.original");
+        download_cache::Selection::new(&variant, DownloadQuality::Original).record(&mut asset);
+        if let Some(local_path) = asset.local_path.as_deref() {
+            let key = asset
+                .content_hash
+                .as_deref()
+                .map(str::to_string)
+                .unwrap_or_else(|| asset.id.to_string());
+            let (thumb, palette) = crate::thumbnails::ensure_thumbnail_and_palette(
+                &self.paths.thumbnail_cache,
+                local_path,
+                &key,
+                wallpaper_core::extract_palette,
+                true,
+            );
+            if let Some(thumb) = thumb {
+                asset.metadata.insert(
+                    "thumbnail_path".into(),
+                    json!(thumb.to_string_lossy().to_string()),
+                );
+            }
+            if let Some(palette) = palette {
+                asset.metadata.insert("palette".into(), json!(palette));
+            }
+        }
+        asset.updated_at = Utc::now();
+        self.database.upsert_asset(&asset).map_err(message)?;
+        Ok(json!({
+            "assetId": asset.id,
+            "localPath": asset.local_path,
+            "width": asset.width,
+            "height": asset.height,
+            "upgraded": true,
+        }))
+    }
+
+    fn import_peer_source_assets(
+        &self,
+        items: Vec<PeerImportedAssetInput>,
+    ) -> Result<Value, String> {
+        let mut imported = 0usize;
+        let mut reused = 0usize;
+        let mut failed: Vec<String> = Vec::new();
+        let mut asset_ids: Vec<Uuid> = Vec::new();
+
+        for item in items {
+            match self.import_single_peer_source_asset(item) {
+                Ok((id, true)) => {
+                    imported += 1;
+                    asset_ids.push(id);
+                }
+                Ok((id, false)) => {
+                    reused += 1;
+                    asset_ids.push(id);
+                }
+                Err(error) => failed.push(error),
+            }
+        }
+
+        Ok(json!({
+            "imported": imported,
+            "reused": reused,
+            "failed": failed,
+            "assetIds": asset_ids,
+        }))
+    }
+
+    fn import_single_peer_source_asset(
+        &self,
+        item: PeerImportedAssetInput,
+    ) -> Result<(Uuid, bool), String> {
+        let expected_sha256 = normalize_sha256_hex(&item.expected_sha256)
+            .ok_or_else(|| format!("Invalid expected sha256: {}", item.expected_sha256))?;
+        if !item.temp_path.is_file() {
+            return Err(format!(
+                "Peer blob file does not exist: {}",
+                item.temp_path.display()
+            ));
+        }
+
+        let actual_sha256 = sha256_file(&item.temp_path)?;
+        if actual_sha256 != expected_sha256 {
+            return Err(format!(
+                "SHA-256 mismatch for peer blob: expected {expected_sha256}, got {actual_sha256}"
+            ));
+        }
+
+        if let Some(existing) = self
+            .database
+            .asset_by_content_hash(&expected_sha256)
+            .map_err(message)?
+            && existing.deleted_at.is_none()
+            && existing
+                .local_path
+                .as_ref()
+                .is_some_and(|path| path.is_file())
+        {
+            self.maybe_link_peer_source_asset(
+                item.source_instance_id.as_deref(),
+                item.source_item_id.as_deref(),
+                existing.id,
+            )?;
+            let _ = fs::remove_file(&item.temp_path);
+            return Ok((existing.id, false));
+        }
+
+        let reader = ImageReader::open(&item.temp_path)
+            .map_err(|error| format!("Failed to open peer image: {error}"))?
+            .with_guessed_format()
+            .map_err(|error| format!("Failed to identify peer image format: {error}"))?;
+        let format = reader
+            .format()
+            .ok_or_else(|| "Unsupported or unknown peer image format".to_string())?;
+        let (extension, mime_type) = peer_image_format(format)?;
+        let (width, height) = reader
+            .into_dimensions()
+            .map_err(|error| format!("Invalid peer image dimensions: {error}"))?;
+        if width == 0 || height == 0 {
+            return Err("Peer image has zero dimensions".into());
+        }
+
+        let cache_dir = self.paths.source_files.join("peer-cache");
+        fs::create_dir_all(&cache_dir).map_err(message)?;
+        let dest = cache_dir.join(format!("{expected_sha256}.{extension}"));
+        if !dest.is_file() {
+            let tmp_dest = cache_dir.join(format!("{expected_sha256}.{extension}.part"));
+            fs::copy(&item.temp_path, &tmp_dest).map_err(message)?;
+            if dest.exists() {
+                let _ = fs::remove_file(&tmp_dest);
+            } else {
+                fs::rename(&tmp_dest, &dest).map_err(message)?;
+            }
+        }
+
+        let (thumb, palette) = crate::thumbnails::ensure_thumbnail_and_palette(
+            &self.paths.thumbnail_cache,
+            &dest,
+            &expected_sha256,
+            wallpaper_core::extract_palette,
+            true,
+        );
+        let mut metadata = BTreeMap::new();
+        metadata.insert("download.source_peer".into(), json!(true));
+        if let Some(instance_id) = item
+            .source_instance_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            metadata.insert("source_instance_id".into(), json!(instance_id));
+        }
+        if let Some(content_id) = item
+            .source_content_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            metadata.insert("source_content_id".into(), json!(content_id));
+        }
+        if item.download_quality == Some(DownloadQuality::Preview) {
+            metadata.insert("download.is_preview".into(), json!(true));
+        }
+        if let Some(original) = item.download_original {
+            metadata.insert("download.original".into(), original);
+        }
+        if let Some(thumb) = thumb {
+            metadata.insert(
+                "thumbnail_path".into(),
+                json!(thumb.to_string_lossy().to_string()),
+            );
+        }
+        if let Some(palette) = palette {
+            metadata.insert("palette".into(), json!(palette));
+        }
+
+        let attribution =
+            if item.author.is_some() || item.license.is_some() || item.attribution_text.is_some() {
+                Some(Attribution {
+                    author: item.author,
+                    author_url: None,
+                    license: item.license,
+                    license_url: None,
+                    text: item.attribution_text,
+                })
+            } else {
+                None
+            };
+
+        let now = Utc::now();
+        let asset = Asset {
+            id: Uuid::new_v4(),
+            kind: AssetKind::Remote,
+            content_hash: Some(expected_sha256),
+            local_path: Some(dest),
+            source_plugin_id: Some(item.source_plugin_id),
+            source_item_id: item.source_item_id.clone(),
+            source_page_url: item.source_page_url,
+            title: item.title,
+            description: item.description,
+            width,
+            height,
+            mime_type: Some(mime_type.to_string()),
+            tags: item.tags,
+            content_rating: ContentRating::Safe,
+            attribution,
+            metadata,
+            created_at: now,
+            updated_at: now,
+            deleted_at: None,
+            hidden_at: None,
+        };
+        self.database.upsert_asset(&asset).map_err(message)?;
+        self.maybe_link_peer_source_asset(
+            item.source_instance_id.as_deref(),
+            item.source_item_id.as_deref(),
+            asset.id,
+        )?;
+        let _ = fs::remove_file(&item.temp_path);
+        Ok((asset.id, true))
+    }
+
+    fn maybe_link_peer_source_asset(
+        &self,
+        source_instance_id: Option<&str>,
+        source_item_id: Option<&str>,
+        asset_id: Uuid,
+    ) -> Result<(), String> {
+        let (Some(instance_id), Some(item_id)) = (source_instance_id, source_item_id) else {
+            return Ok(());
+        };
+        let instance_id = instance_id.trim();
+        let item_id = item_id.trim();
+        if instance_id.is_empty() || item_id.is_empty() {
+            return Ok(());
+        }
+        if self
+            .database
+            .source_instance(instance_id)
+            .map_err(message)?
+            .is_some()
+        {
+            self.database
+                .link_source_asset(instance_id, item_id, asset_id)
+                .map_err(message)?;
+        }
+        Ok(())
+    }
+}
+
+fn normalize_sha256_hex(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let hex = trimmed.strip_prefix("sha256:").unwrap_or(trimmed);
+    if hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Some(hex.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let file = fs::File::open(path).map_err(message)?;
+    let mut reader = BufReader::new(file);
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let count = reader.read(&mut buffer).map_err(message)?;
+        if count == 0 {
+            break;
+        }
+        hasher.update(&buffer[..count]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn peer_image_format(format: ImageFormat) -> Result<(&'static str, &'static str), String> {
+    match format {
+        ImageFormat::Png => Ok(("png", "image/png")),
+        ImageFormat::Jpeg => Ok(("jpg", "image/jpeg")),
+        ImageFormat::WebP => Ok(("webp", "image/webp")),
+        ImageFormat::Gif => Ok(("gif", "image/gif")),
+        ImageFormat::Avif => Ok(("avif", "image/avif")),
+        ImageFormat::Bmp => Ok(("bmp", "image/bmp")),
+        other => Err(format!("Unsupported peer image format: {other:?}")),
     }
 }

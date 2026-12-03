@@ -27,17 +27,31 @@ class LibraryFeedCoordinator {
   final GalleryFeed _feed;
   SourceManager? _sources;
   Future<void>? _appending;
+  Future<bool>? _appendingEarlier;
   Future<void>? _fetching;
+  List<WallpaperAsset>? _retainedVisible;
   Set<String> _sourceIds = {};
   bool _accepting = true, _loaded = false, _searchActive = false;
+  int? get shuffleSeed => _feed.shuffleSeed;
+  void setShuffleSeed(int? seed) => _feed.setShuffleSeed(seed);
   bool get loading => _appending != null || _fetching != null;
+  bool get loadingEarlier => _appendingEarlier != null;
   bool get hasBuffered => _feed.hasBuffered;
+  bool get hasEarlier => _feed.hasEarlier;
   bool get waitingForSources => _sources?.waitingForSources ?? false;
   bool get waitingForWifi => _sources?.waitingForWifi ?? false;
   String? get sourceError => _sources?.globalError;
-  List<WallpaperAsset> get visible => _feed.visible;
+  bool get searchActive => _searchActive;
+  bool get hasSearchableSources => _sources?.hasSearchableSources ?? false;
+  int get totalMatched => _feed.totalCandidates;
+  List<WallpaperAsset> get allMatched => _feed.allMatched;
+  List<WallpaperAsset> get visible => _feed.visible.isNotEmpty
+      ? _feed.visible
+      : (_retainedVisible ?? _feed.visible);
+  List<WallpaperAsset> get earlierVisible => _feed.earlierVisible;
   Future<void> get pending async {
     await _appending;
+    await _appendingEarlier;
     await _fetching;
   }
 
@@ -104,7 +118,14 @@ class LibraryFeedCoordinator {
             ),
       ),
     );
-    if (reset || _feed.shouldReinterleaveInitialFeed) {
+    if (reset) {
+      _retainedVisible = null;
+      _loaded = false;
+      _feed.reset();
+    } else if (_feed.shouldReinterleaveInitialFeed) {
+      if (_feed.visible.isNotEmpty) {
+        _retainedVisible = List.unmodifiable(_feed.visible);
+      }
       _loaded = false;
       _feed.reset();
     }
@@ -116,6 +137,19 @@ class LibraryFeedCoordinator {
 
   Future<void> ensureMore({bool nearEnd = false}) =>
       _load(nearEnd ? _LoadIntent.nearEnd : _LoadIntent.page);
+
+  Future<bool> loadEarlier() {
+    if (!_accepting || _searchActive) return Future.value(false);
+    if (_appendingEarlier case final running?) return running;
+    if (!_feed.hasEarlier) return Future.value(false);
+    final task = _feed.prependEarlier();
+    _appendingEarlier = task;
+    onChanged();
+    return task.whenComplete(() {
+      _appendingEarlier = null;
+      onChanged();
+    });
+  }
 
   /// Immediately reveals a buffered local page (e.g. after toggling a filter)
   /// without waiting for any in-flight background network source update.
@@ -132,6 +166,7 @@ class LibraryFeedCoordinator {
     final task = () async {
       await _feed.loadMore();
       _loaded = true;
+      _retainedVisible = null;
     }();
     _appending = task;
     onChanged();
@@ -153,19 +188,29 @@ class LibraryFeedCoordinator {
     final totalCached = _feed.visible.length + _feed.bufferedCount;
     final hasEnoughCachedForStartup =
         intent == _LoadIntent.discover && totalCached >= _feed.pageSize;
+    final canFetchForIntent = switch (intent) {
+      _LoadIntent.saved => false,
+      _LoadIntent.discover =>
+        hasEnoughCachedForStartup
+            ? sources?.hasUnfetchedFolders(_sourceIds) ?? false
+            : sources?.hasUnfetched(_sourceIds) ?? false,
+      _LoadIntent.page =>
+        totalCached < _feed.pageSize &&
+            (sources?.hasUnfetched(_sourceIds) ?? false),
+      _LoadIntent.nearEnd =>
+        _feed.bufferedCount < _feed.pageSize * 2 &&
+            ((sources?.hasUnfetched(_sourceIds) ?? false) ||
+                (sources?.hasMore(_sourceIds) ?? false)),
+    };
     final wantFetch =
         !_searchActive &&
-        intent != _LoadIntent.saved &&
         _fetching == null &&
         sources != null &&
         !sources.busy &&
         !sources.waitingForWifi &&
         sources.globalError == null &&
         sources.canUpdateLibrary(_sourceIds) &&
-        (hasEnoughCachedForStartup
-            ? sources.hasUnfetchedFolders(_sourceIds)
-            : (sources.hasUnfetched(_sourceIds) ||
-                  (nearEnd && sources.hasMore(_sourceIds))));
+        canFetchForIntent;
     if (!canAppend && !wantFetch) {
       return _appending ?? _fetching ?? Future.value();
     }
@@ -183,6 +228,7 @@ class LibraryFeedCoordinator {
     final shouldFetchAfterAppend =
         intent == _LoadIntent.discover ||
         !canAppend ||
+        (intent == _LoadIntent.page && totalCached < _feed.pageSize) ||
         (nearEnd && _feed.bufferedCount < _feed.pageSize * 2);
     if (!shouldFetchAfterAppend) return appendTask;
 
@@ -192,9 +238,13 @@ class LibraryFeedCoordinator {
       final cachedNow = _feed.visible.length + _feed.bufferedCount;
       final foldersOnly =
           intent == _LoadIntent.discover && cachedNow >= _feed.pageSize;
-      if (intent != _LoadIntent.discover &&
-          (intent != _LoadIntent.nearEnd ||
-              _feed.bufferedCount >= _feed.pageSize)) {
+      final stillNeedsFetch = switch (intent) {
+        _LoadIntent.saved => false,
+        _LoadIntent.discover => true,
+        _LoadIntent.page => cachedNow < _feed.pageSize,
+        _LoadIntent.nearEnd => _feed.bufferedCount < _feed.pageSize * 2,
+      };
+      if (!stillNeedsFetch) {
         return;
       }
       final currentSources = _sources;
@@ -236,12 +286,22 @@ class LibraryFeedCoordinator {
   /// source finishes, without waiting for slower providers in the same batch.
   Future<void> revealStreamedBatch() async {
     if (!_accepting || !_feed.hasBuffered) return;
-    if (_appending == null &&
+    if (_retainedVisible == null &&
+        _appending == null &&
         _fetching == null &&
         _feed.visible.length >= _feed.pageSize) {
       return;
     }
     await _appendBuffered();
+  }
+
+  Future<OnlineSearchResult> searchOnline(
+    String query, {
+    Set<String>? sourceFilters,
+  }) async {
+    final sources = _sources;
+    if (sources == null || !_accepting) return const OnlineSearchResult();
+    return sources.searchOnline(query, pluginIds: sourceFilters);
   }
 
   Future<void> updateSources({bool retry = false}) {

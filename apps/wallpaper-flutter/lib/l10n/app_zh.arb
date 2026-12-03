@@ -1467,5 +1467,43 @@
         "type": "String"
       }
     }
+  },
+  "searchOnline": "在线搜索",
+  "searchOnlineSearching": "正在搜索在线图源…",
+  "searchOnlineEmpty": "未从在线图源找到更多图片",
+  "searchOnlineCount": "已从在线图源获取 {count} 张图片",
+  "filterPortraitOnly": "仅竖屏图片",
+  "filterColorLabel": "颜色",
+  "filterClearAll": "清除筛选",
+  "saveAsDefault": "设为默认",
+  "filterColorRed": "红色",
+  "filterColorOrange": "橙色",
+  "filterColorYellow": "黄色",
+  "filterColorGreen": "绿色",
+  "filterColorCyan": "青色",
+  "filterColorBlue": "蓝色",
+  "filterColorPurple": "紫色",
+  "filterColorMonochrome": "黑白",
+  "@searchOnlineCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "favoriteRotationWeight": "收藏轮换权重",
+  "favoriteRotationWeightHint": "提高已收藏壁纸在随机轮换中出现的倍率",
+  "favoriteRotationWeightValue": "{weight} 倍",
+  "galleryTileSize": "图库卡片尺寸",
+  "galleryTileSizeHint": "调整浏览图库时的卡片显示大小",
+  "tileSizeCompact": "紧凑",
+  "tileSizeComfortable": "舒适（默认）",
+  "tileSizeLarge": "大图",
+  "@favoriteRotationWeightValue": {
+    "placeholders": {
+      "weight": {
+        "type": "int"
+      }
+    }
   }
 }

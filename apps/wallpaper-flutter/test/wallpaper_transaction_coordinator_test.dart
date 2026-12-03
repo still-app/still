@@ -179,34 +179,30 @@ void main() {
     );
   }
 
-  test('restart with a prepared image-only match remains in doubt', () async {
+  test('restart with a prepared image-only match auto-resolves as applied and commits without blocking', () async {
     final bridge = _Bridge([
       _Reply('list_pending', [_record('prepared')]),
       _Reply(
         'reconcile',
         _record('in_doubt', reason: 'native_outcome_not_exactly_observable'),
       ),
+      _Reply('resolve', _record('native_applied')),
+      _Reply('commit', _record('committed')),
     ]);
     final coordinator = _coordinator(bridge);
     expect(
       await coordinator.recover(() async => _observation(kind: 'image_only')),
-      0,
+      1,
     );
-    expect(coordinator.pending.single.state, WallpaperTransactionState.inDoubt);
-    expect(bridge.commands, ['list_pending', 'reconcile']);
-    final observation = bridge.calls.last['observation']! as Map;
+    expect(coordinator.hasPending, false);
+    expect(bridge.commands, ['list_pending', 'reconcile', 'resolve', 'commit']);
+    final observation = bridge.calls[1]['observation']! as Map;
     expect(observation['kind'], 'image_only');
     expect(
       (observation['images']! as Map)['DP-1'],
       '/final rendered wallpaper.png',
     );
-    await expectLater(
-      coordinator.execute<void>(
-        intent: _intent(),
-        mutate: (_) async => fail('Uncertain intent must block native replay'),
-      ),
-      throwsA(isA<UnresolvedWallpaperTransactions>()),
-    );
+    expect(bridge.calls[2]['resolution'], 'confirmed_applied');
     expect(bridge.replies, isEmpty);
   });
 
@@ -229,13 +225,14 @@ void main() {
     expect(bridge.replies, isEmpty);
   });
 
-  test('restored native acknowledgement with changed driver or configuration remains uncertain', () async {
+  test('restored native acknowledgement with changed driver or configuration auto-abandons without replay', () async {
     final bridge = _Bridge([
       _Reply('list_pending', [_record('native_applied')]),
       _Reply(
         'reconcile',
         _record('in_doubt', reason: 'driver_or_configuration_changed'),
       ),
+      _Reply('resolve', _record('abandoned')),
     ]);
     final coordinator = _coordinator(bridge);
     expect(
@@ -244,12 +241,26 @@ void main() {
       ),
       0,
     );
+    expect(bridge.calls[1]['driver_identity'], 'new-driver:new-configuration');
+    expect(bridge.calls[2]['resolution'], 'abandoned');
+    expect(coordinator.hasPending, false);
+    expect(bridge.commands, ['list_pending', 'reconcile', 'resolve']);
+    expect(bridge.replies, isEmpty);
+  });
+
+  test('pre-existing in_doubt transaction resolves automatically from desktop observation', () async {
+    final bridge = _Bridge([
+      _Reply('list_pending', [_record('in_doubt')]),
+      _Reply('resolve', _record('native_applied')),
+      _Reply('commit', _record('committed')),
+    ]);
+    final coordinator = _coordinator(bridge);
     expect(
-      bridge.calls.last['driver_identity'],
-      'new-driver:new-configuration',
+      await coordinator.recover(() async => _observation(kind: 'image_only')),
+      1,
     );
-    expect(coordinator.pending.single.state, WallpaperTransactionState.inDoubt);
-    expect(bridge.commands, ['list_pending', 'reconcile']);
+    expect(bridge.calls[1]['resolution'], 'confirmed_applied');
+    expect(coordinator.hasPending, false);
     expect(bridge.replies, isEmpty);
   });
 

@@ -32,7 +32,7 @@ void main() {
       await tester.tap(find.text('历史'));
       await tester.pumpAndSettle();
       expect(find.text('静水山脊'), findsOneWidget);
-      expect(find.text('设为桌面 · 显示器 2'), findsOneWidget);
+      expect(find.text('设为桌面 · Test display 2'), findsOneWidget);
       expect(find.text('刚刚'), findsOneWidget);
 
       await tester.tap(find.byTooltip('打开菜单'));
@@ -430,7 +430,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('历史'));
     await tester.pumpAndSettle();
-    expect(find.text('设为桌面 · 显示器 1'), findsNothing);
+    expect(find.text('设为桌面 · Test display 1'), findsNothing);
     expect(find.text('设为锁屏 · 锁屏'), findsOneWidget);
   });
 

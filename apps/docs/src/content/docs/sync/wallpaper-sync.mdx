@@ -19,11 +19,11 @@ The plugin runs in a zero-permission Wasm sandbox and declares only configuratio
 
 - Reuses the existing Still Cloud session and registered `deviceId` (`X-Still-Device-Id`) without storing extra tokens.
 - Endpoints:
-  - `HEAD /v1/wallpaper-sync/blobs/{sha256}` — content-hash deduplication probe
-  - `PUT /v1/wallpaper-sync/blobs/{sha256}` — authenticated upload (`<= 25 MiB`, `image/jpeg|image/png|image/webp`; default per-user quota `50 MB` with `72h` TTL hosted / `4096 MiB` self-hosted)
-  - `GET /v1/wallpaper-sync/blobs/{sha256}` — authenticated download
-  - `POST / GET /v1/wallpaper-sync/events`, `POST /v1/wallpaper-sync/events/{eventId}/ack` — targeted events and acknowledgments
-  - `GET / PUT / DELETE /v1/wallpaper-sync/groups[/{groupId}]` — device groups
+  - `HEAD /v1/wallpaper-sync/blobs/{sha256}`: content-hash deduplication probe
+  - `PUT /v1/wallpaper-sync/blobs/{sha256}`: authenticated upload (`<= 25 MiB`, `image/jpeg|image/png|image/webp`; default per-user quota `50 MB` with `72h` TTL hosted / `4096 MiB` self-hosted)
+  - `GET /v1/wallpaper-sync/blobs/{sha256}`: authenticated download
+  - `POST / GET /v1/wallpaper-sync/events`, `POST /v1/wallpaper-sync/events/{eventId}/ack`: targeted events and acknowledgments
+  - `GET / PUT / DELETE /v1/wallpaper-sync/groups[/{groupId}]`: device groups
 
 ## Receiver Behavior
 

@@ -6,6 +6,7 @@ import '../../../capabilities/image_preview.dart';
 import '../../../capabilities/wallpaper_actions.dart';
 import '../../../l10n/l10n.dart';
 import '../../../models/wallpaper_asset.dart';
+import 'dock_action_error.dart';
 
 /// Display target selector and lock-screen action list rendered inside the
 /// Dock's expandable controls pane. Listens only to [actions].
@@ -27,8 +28,7 @@ class DockDisplayTargets extends StatelessWidget {
     unawaited(
       action().catchError((Object error) {
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        showWallpaperActionError(context, error);
       }),
     );
   }

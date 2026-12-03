@@ -13,6 +13,13 @@ const _virtualInterfaceMarkers = <String>[
   'virbr',
   'vmnet',
   'vboxnet',
+  'vbox',
+  'vmware',
+  'virtualbox',
+  'awdl',
+  'llw',
+  'anpi',
+  'bridge',
   'hyper-v',
   'tailscale',
   'utun',
@@ -109,6 +116,27 @@ Future<String> selectPreferredLanHost() async {
   return '127.0.0.1';
 }
 
+Future<List<String>> listUsableLanHosts() async {
+  try {
+    final usable = await listUsableLanIpv4Interfaces();
+    final out = <String>[];
+    for (final entry in usable) {
+      final ip = entry.address.address;
+      if (!out.contains(ip)) out.add(ip);
+    }
+    return List.unmodifiable(out);
+  } on Object {
+    return const [];
+  }
+}
+
+String? computeSubnetBroadcastIpv4(InternetAddress address) {
+  if (!isPrivateLanIpv4(address)) return null;
+  final raw = address.rawAddress;
+  if (raw.length != 4) return null;
+  return '${raw[0]}.${raw[1]}.${raw[2]}.255';
+}
+
 class LanDiscoveryAnnouncement {
   const LanDiscoveryAnnouncement({
     required this.deviceId,
@@ -116,6 +144,7 @@ class LanDiscoveryAnnouncement {
     required this.platform,
     required this.httpPort,
     required this.receiveEnabled,
+    this.hosts = const [],
     this.protocolVersion = 2,
   });
 
@@ -124,6 +153,7 @@ class LanDiscoveryAnnouncement {
   final String platform;
   final int httpPort;
   final bool receiveEnabled;
+  final List<String> hosts;
   final int protocolVersion;
 
   Map<String, Object?> toJson() => {
@@ -133,6 +163,7 @@ class LanDiscoveryAnnouncement {
     'platform': platform,
     'httpPort': httpPort,
     'receiveEnabled': receiveEnabled,
+    if (hosts.isNotEmpty) 'hosts': hosts,
   };
 }
 
@@ -158,6 +189,7 @@ class LanDiscoveryService {
   void Function(LanPeer discovered)? _onPeerSeen;
   void Function(Set<String> offlineDeviceIds)? _onPeersStale;
   final Map<String, DateTime> _lastSeenByDevice = {};
+  final Set<String> _subnetBroadcasts = {};
   bool _running = false;
 
   bool get running => _running;
@@ -191,21 +223,7 @@ class LanDiscoveryService {
       } on Object {
         // Multicast group join unavailable; broadcast or manual connect still works.
       }
-      try {
-        final multicastAddr = InternetAddress(multicastAddress);
-        final usable = await listUsableLanIpv4Interfaces();
-        final joined = <int>{};
-        for (final entry in usable) {
-          if (!joined.add(entry.interface.index)) continue;
-          try {
-            socket.joinMulticast(multicastAddr, entry.interface);
-          } on Object {
-            // Best-effort per-interface multicast join.
-          }
-        }
-      } on Object {
-        // Ignore enumeration errors on restricted platforms.
-      }
+      await _refreshMulticastInterfaces();
       _subscription = socket.listen(_handleEvent, onError: (_) {});
       announceNow();
       var ticks = 0;
@@ -234,7 +252,10 @@ class LanDiscoveryService {
       final multicastAddr = InternetAddress(multicastAddress);
       final usable = await listUsableLanIpv4Interfaces();
       final joined = <int>{};
+      final broadcasts = <String>{};
       for (final entry in usable) {
+        final bcast = computeSubnetBroadcastIpv4(entry.address);
+        if (bcast != null) broadcasts.add(bcast);
         if (!joined.add(entry.interface.index)) continue;
         try {
           socket.joinMulticast(multicastAddr, entry.interface);
@@ -242,6 +263,9 @@ class LanDiscoveryService {
           // Best-effort re-join after sleep/wake or network switch.
         }
       }
+      _subnetBroadcasts
+        ..clear()
+        ..addAll(broadcasts);
     } on Object {
       // Ignore transient interface enumeration errors.
     }
@@ -263,6 +287,13 @@ class LanDiscoveryService {
       socket.send(payload, InternetAddress('255.255.255.255'), port);
     } on Object {
       // Ignore transient broadcast errors.
+    }
+    for (final bcast in _subnetBroadcasts) {
+      try {
+        socket.send(payload, InternetAddress(bcast), port);
+      } on Object {
+        // Ignore transient per-interface subnet broadcast errors.
+      }
     }
   }
 
@@ -292,6 +323,7 @@ class LanDiscoveryService {
     _socket?.close();
     _socket = null;
     _lastSeenByDevice.clear();
+    _subnetBroadcasts.clear();
   }
 
   void _handleEvent(RawSocketEvent event) {
@@ -330,6 +362,23 @@ class LanDiscoveryService {
       }
       final localId = _announcementBuilder?.call().deviceId;
       if (deviceId == localId) return;
+      final sourceIp = datagram.address.address;
+      final hosts = <String>[sourceIp];
+      final rawHosts = map['hosts'];
+      if (rawHosts is List) {
+        for (final entry in rawHosts) {
+          if (entry is! String) continue;
+          final trimmed = entry.trim();
+          if (trimmed.isEmpty ||
+              trimmed == '0.0.0.0' ||
+              trimmed.startsWith('169.254.') ||
+              hosts.contains(trimmed)) {
+            continue;
+          }
+          hosts.add(trimmed);
+          if (hosts.length >= 8) break;
+        }
+      }
       final now = _clock().toUtc();
       _lastSeenByDevice[deviceId] = now;
       _onPeerSeen?.call(
@@ -339,7 +388,8 @@ class LanDiscoveryService {
           platform: map['platform'] is String
               ? map['platform'] as String
               : 'unknown',
-          host: datagram.address.address,
+          host: sourceIp,
+          hosts: List.unmodifiable(hosts),
           httpPort: portInt,
           paired: false,
           receiveEnabled: map['receiveEnabled'] != false,

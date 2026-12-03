@@ -190,21 +190,69 @@ impl Photo {
             tags: self.tags.into_iter().map(|tag| tag.title).collect(),
             content_rating: ContentRating::Safe,
             location,
-            variants: vec![
-                unsplash_variant(self.urls.raw, self.width, self.height),
-                unsplash_variant(self.urls.full, self.width, self.height),
-                WallpaperVariant {
+            variants: [
+                Some(unsplash_variant(
+                    self.urls.raw.clone(),
+                    self.width,
+                    self.height,
+                )),
+                Some(unsplash_variant(self.urls.full, self.width, self.height)),
+                scaled_unsplash_variant(&self.urls.raw, self.width, self.height, 2560),
+                scaled_unsplash_variant(&self.urls.raw, self.width, self.height, 1920),
+                Some(WallpaperVariant {
                     url: self.urls.regular,
                     mime_type: Some("image/jpeg".into()),
-                    width: Some(1080),
-                    height: None,
+                    width: (self.width > 0).then(|| self.width.min(1080)),
+                    height: regular_height(self.width, self.height),
                     file_size: None,
                     checksum: None,
-                },
-            ],
+                }),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
             metadata,
         }
     }
+}
+
+fn regular_height(width: u32, height: u32) -> Option<u32> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let scaled_w = u64::from(width.min(1080));
+    let scaled_h =
+        ((scaled_w * u64::from(height) + u64::from(width) / 2) / u64::from(width)).max(1);
+    u32::try_from(scaled_h).ok()
+}
+
+fn scaled_unsplash_variant(
+    raw: &Url,
+    orig_w: u32,
+    orig_h: u32,
+    max_w: u32,
+) -> Option<WallpaperVariant> {
+    if orig_w <= max_w || orig_h == 0 {
+        return None;
+    }
+    let mut url = raw.clone();
+    {
+        let mut pairs = url.query_pairs_mut();
+        pairs.append_pair("w", &max_w.to_string());
+        pairs.append_pair("q", "85");
+        pairs.append_pair("fm", "jpg");
+        pairs.append_pair("fit", "max");
+    }
+    let scaled_h =
+        ((u64::from(max_w) * u64::from(orig_h) + u64::from(orig_w) / 2) / u64::from(orig_w)).max(1);
+    Some(WallpaperVariant {
+        url,
+        mime_type: Some("image/jpeg".into()),
+        width: Some(max_w),
+        height: u32::try_from(scaled_h).ok(),
+        file_size: None,
+        checksum: None,
+    })
 }
 
 fn unsplash_variant(url: Url, width: u32, height: u32) -> WallpaperVariant {
@@ -215,5 +263,18 @@ fn unsplash_variant(url: Url, width: u32, height: u32) -> WallpaperVariant {
         height: Some(height),
         file_size: None,
         checksum: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regular_variant_computes_proportional_height_below_original() {
+        assert_eq!(regular_height(4000, 3000), Some(810));
+        assert_eq!(regular_height(6000, 4000), Some(720));
+        assert_eq!(regular_height(800, 600), Some(600));
+        assert_eq!(regular_height(0, 600), None);
     }
 }

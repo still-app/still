@@ -7,7 +7,7 @@ api_version = "1.12.0"
 config_schema_version = 1
 status = "experimental"
 module = "plugin.wasm"
-module_sha256 = "7f9864876cdedef9b092476c2cf3260ffe19def8c2571be529586e61cc2c3fb9"
+module_sha256 = "5a7f023c8ed98ac285fffb3ae2ef8c0288077af74c09ee6a7ade3d8665262153"
 logo = "logo.png"
 logo_sha256 = "28e0e5ace4811d3b95b853882c5dc2328ba3339429cbd521354c68757ffb2c5e"
 

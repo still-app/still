@@ -2,8 +2,8 @@
 
 The Still identity pairs a single-stroke italic *Still* wordmark with four
 straight terminal stroke extensions (`S` left baseline, `l` right baseline,
-`t` ascender, `l` descender) on a deep graphite squircle (`#1E2328`) and quiet
-light or dark surfaces.
+`t` ascender, `l` descender) on a deep graphite squircle (`#1E2328`) and light
+or dark surfaces.
 
 ## Asset Selection
 

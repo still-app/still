@@ -5,7 +5,7 @@ description: Deploy Still Cloud (AGPL-3.0-only) in self_hosted mode with Docker 
 
 **Still Cloud** (`still-app/still-cloud`, `AGPL-3.0-only`) supports two runtime modes via `STILL_CLOUD_MODE`:
 
-- `hosted` *(default)*: External OIDC identity provider (e.g., Keycloak) + optional Creem one-time Lifetime billing (legacy Paddle also supported).
+- `hosted` *(default)*: External OIDC identity provider (e.g., Keycloak) + optional Creem one-time Lifetime billing.
 - `self_hosted`: Built-in email/password authentication, permanent active entitlements, `4096 MiB` default per-user blob quota, and zero external identity or billing dependencies.
 
 ## Containers & Volumes
@@ -18,15 +18,16 @@ description: Deploy Still Cloud (AGPL-3.0-only) in self_hosted mode with Docker 
 
 ```bash
 git clone https://github.com/still-app/still-cloud.git
-cd still-cloud/deploy/self-hosted
+cd still-cloud
 cp .env.example .env
+chmod 600 .env
 ```
 
-Edit `.env`:
+Edit `.env` (`docker-compose.yml` sets `STILL_CLOUD_MODE=self_hosted` automatically):
 
 ```dotenv
-STILL_CLOUD_MODE=self_hosted
-DATABASE_PASSWORD=<strong-random-password>
+# Generate with: openssl rand -hex 32
+POSTGRES_PASSWORD=<strong-random-password>
 STILL_ALLOW_REGISTRATION=true
 STILL_REGISTRATION_INVITE_CODE=<optional-invite-code>
 STILL_MAX_USER_BLOB_QUOTA_MB=4096
@@ -46,8 +47,9 @@ In the desktop app, open **Account & Sync → Server Settings**, enter the serve
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `STILL_CLOUD_MODE` | Yes | `hosted` | Set to `self_hosted` for built-in password auth and permanent entitlements |
-| `DATABASE_URL` or `DATABASE_PASSWORD` / `DATABASE_PASSWORD_FILE` | Yes | — | PostgreSQL connection string or password (with `DATABASE_HOST/PORT/NAME/USER`) |
+| `POSTGRES_PASSWORD` | Yes (Compose) | *(none)* | Random PostgreSQL password used by Docker Compose `api` and `db` services |
+| `STILL_CLOUD_MODE` | Yes (binary) | `self_hosted` (Compose) / `hosted` | Set to `self_hosted` for built-in password auth and permanent entitlements |
+| `DATABASE_URL` or `DATABASE_PASSWORD` / `DATABASE_PASSWORD_FILE` | Yes (binary) | *(none)* | PostgreSQL connection string or password (with `DATABASE_HOST/PORT/NAME/USER`) |
 | `STILL_JWT_SECRET` or `STILL_JWT_SECRET_FILE` | No | Auto-generated | `>= 32`-byte HS256 JWT secret; auto-persisted to `<STILL_CLOUD_BLOB_DIR>/.jwt-secret` if omitted |
 | `STILL_ALLOW_REGISTRATION` | No | `true` | Set to `false` to disable `/v1/auth/register` |
 | `STILL_REGISTRATION_INVITE_CODE` | No | unset | Require matching `inviteCode` during registration |

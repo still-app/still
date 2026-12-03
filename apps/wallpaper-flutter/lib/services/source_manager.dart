@@ -14,6 +14,7 @@ class SourceManager extends ChangeNotifier {
   SourceManager(
     this.bridge, {
     this.onLibraryChanged,
+    this.onPeerHydrate,
     DownloadPolicy? downloadPolicy,
     DateTime Function()? clock,
     this.maxConcurrentSources = 1,
@@ -58,6 +59,10 @@ class SourceManager extends ChangeNotifier {
   }
 
   final Future<void> Function()? onLibraryChanged;
+  final Future<({int imported, int reused})> Function(
+    List<SourceInstance> instances,
+  )?
+  onPeerHydrate;
   late final DirectoryMonitor _monitor;
   Completer<void>? _operation;
   int _waitingCommands = 0;
@@ -78,8 +83,22 @@ class SourceManager extends ChangeNotifier {
   final Map<(String, String), Set<String>> _seenItems = {};
   final Map<(String, String), DateTime> _nextAttempts = {};
   final Map<(String, String), Map> _pendingPages = {};
+  Set<String> _searchablePluginIds = const {};
   Timer? _sourceRetryTimer;
   bool get waitingForSources => _nextAttempts.isNotEmpty;
+  bool get hasSearchableSources => instances.any(
+    (instance) =>
+        instance.effectiveEnabled &&
+        _searchablePluginIds.contains(instance.pluginId) &&
+        instance.contents.any((content) => content.enabled),
+  );
+
+  void setSearchablePlugins(Iterable<String> pluginIds) {
+    final next = Set<String>.unmodifiable(pluginIds);
+    if (setEquals(next, _searchablePluginIds)) return;
+    _searchablePluginIds = next;
+    if (!_disposed) notifyListeners();
+  }
 
   bool _deferred((String, String) key) =>
       _nextAttempts[key]?.isAfter(_clock()) ?? false;
@@ -283,6 +302,7 @@ class SourceManager extends ChangeNotifier {
                       .map((item) => (item as Map)['id']! as String)
                       .toSet();
                   final seen = _seenItems[key] ??= {};
+                  if (seen.length > 2000) seen.clear();
                   final repeated =
                       items.isNotEmpty && items.every(seen.contains);
                   seen.addAll(items);
@@ -292,6 +312,11 @@ class SourceManager extends ChangeNotifier {
                           (_seenCursors[key]?.contains(next) ?? false)
                       ? null
                       : next;
+                }
+                if (batchSucceeded > 0) {
+                  await onLibraryChanged?.call();
+                  published = true;
+                  instanceChanged = false;
                 }
               } on SourceDeferred catch (deferred) {
                 _defer(key, deferred.milliseconds);
@@ -328,6 +353,21 @@ class SourceManager extends ChangeNotifier {
       }
 
       try {
+        if (!foldersOnly && !retry && onPeerHydrate != null) {
+          try {
+            final hydrated = await onPeerHydrate!(
+              _selected(pluginIds).toList(growable: false),
+            );
+            imported += hydrated.imported;
+            reused += hydrated.reused;
+            if (hydrated.imported + hydrated.reused > 0) {
+              await onLibraryChanged?.call();
+              published = true;
+            }
+          } on Object {
+            // Peer cache hydration is best-effort and never blocks sources.
+          }
+        }
         final queue = _selected(pluginIds).toList();
         final concurrency = maxConcurrentSources.clamp(1, 6);
         if (concurrency <= 1 || queue.length <= 1) {
@@ -390,13 +430,17 @@ class SourceManager extends ChangeNotifier {
           _nextPages.remove(key);
         }
       }
+      final qualityForCommand =
+          command == 'import' && _downloadPolicy.quality == 'original'
+          ? 'preview'
+          : _downloadPolicy.quality;
       return await bridge.request('sources', {
         'command': command,
         ...arguments,
         if (command == 'import' ||
             command == 'preview_image' ||
             command == 'diagnostic_preview_image')
-          'quality': _downloadPolicy.quality,
+          'quality': qualityForCommand,
       });
     } on CoreBridgeRequestException catch (failure) {
       final match = RegExp(r'^source_deferred:(\d+)$')
@@ -554,6 +598,86 @@ class SourceManager extends ChangeNotifier {
     downloadPreferencesChanged();
   }
 
+  Future<OnlineSearchResult> searchOnline(
+    String query, {
+    Set<String>? pluginIds,
+    int limit = 12,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty || !bridge.available || _disposed || _suspended) {
+      return const OnlineSearchResult();
+    }
+    return exclusive(() async {
+      var imported = 0;
+      var reused = 0;
+      final assetIds = <String>[];
+      final failures = <String>[];
+      final queue = instances
+          .where(
+            (instance) =>
+                instance.effectiveEnabled &&
+                _searchablePluginIds.contains(instance.pluginId) &&
+                (pluginIds == null || pluginIds.contains(instance.pluginId)) &&
+                instance.contents.any((c) => c.enabled),
+          )
+          .toList();
+      for (final instance in queue) {
+        if (_disposed || _suspended) break;
+        for (final content in instance.contents.where((c) => c.enabled)) {
+          if (_disposed || _suspended) break;
+          final label = '${instance.name} · ${content.name}';
+          updatingSource = label;
+          _activeInstanceLabels[instance.id] = label;
+          notifyListeners();
+          try {
+            final page = await request('preview', {
+              'instance_id': instance.id,
+              'content_id': content.id,
+              'query': trimmed,
+              'limit': limit,
+            }) as Map;
+            final result = await request('import', {
+              'instance_id': instance.id,
+              'content_id': content.id,
+              'preview_token': page['preview_token'],
+              'query': trimmed,
+            }) as Map;
+            final batchImported = result['imported']! as int;
+            final batchReused = result['reused']! as int;
+            imported += batchImported;
+            reused += batchReused;
+            final ids =
+                (result['assetIds'] as List?)?.cast<String>() ?? const [];
+            assetIds.addAll(ids);
+            final failed =
+                (result['failed'] as List?)?.cast<String>() ?? const [];
+            if (failed.isNotEmpty && batchImported + batchReused == 0) {
+              failures.add('$label: ${failed.join('\n')}');
+            }
+            if (batchImported + batchReused > 0) {
+              await onLibraryChanged?.call();
+            }
+          } on WifiRequired {
+            rethrow;
+          } on SourceDeferred catch (deferred) {
+            failures.add('$label: $deferred');
+          } catch (failure) {
+            failures.add('$label: $failure');
+          } finally {
+            _activeInstanceLabels.remove(instance.id);
+          }
+        }
+      }
+      updatingSource = null;
+      return OnlineSearchResult(
+        imported: imported,
+        reused: reused,
+        assetIds: assetIds,
+        failures: failures,
+      );
+    }, context: 'search');
+  }
+
   Future<void> save(String command, Map<String, Object?> arguments) async {
     await request(command, arguments);
     await load();
@@ -575,6 +699,21 @@ class SourceDeferred implements Exception {
   @override
   String toString() =>
       'Source request limit reached; retry in ${(milliseconds / 1000).ceil()} seconds.';
+}
+
+@immutable
+class OnlineSearchResult {
+  const OnlineSearchResult({
+    this.imported = 0,
+    this.reused = 0,
+    this.assetIds = const [],
+    this.failures = const [],
+  });
+  final int imported;
+  final int reused;
+  final List<String> assetIds;
+  final List<String> failures;
+  int get totalFound => imported + reused;
 }
 
 @immutable

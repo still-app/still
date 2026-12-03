@@ -1,3 +1,4 @@
+mod feed_json;
 mod parser;
 mod wikimedia;
 
@@ -132,11 +133,14 @@ impl SourcePlugin for MediaRssPlugin {
     fn build_list_request(&self, request: &SourceRequest) -> Result<HostHttpRequest, PluginError> {
         let target = resolve_feed(&request.config)?;
         let (url, accept, network_scope) = match target {
-            FeedTarget::Rss { url, network_scope } => (
-                url,
-                "application/rss+xml, application/atom+xml, application/xml, text/xml",
-                network_scope,
-            ),
+            FeedTarget::Rss { url, network_scope } => {
+                let effective = resolve_feed_cursor(&url, request.cursor.as_deref())?;
+                (
+                    effective,
+                    "application/feed+json, application/json, application/rss+xml, application/atom+xml, application/xml, text/xml",
+                    network_scope,
+                )
+            }
             FeedTarget::WikimediaCategory(category) => (
                 wikimedia::build_wikimedia_category_url(
                     category,
@@ -182,11 +186,51 @@ impl SourcePlugin for MediaRssPlugin {
                 request.context.random_seed,
             ),
             FeedTarget::Rss { url: feed, .. } => {
-                let page = parse_feed(&response.body, &feed, usize::MAX)?;
-                paginate_items(page.items, request)
+                let page =
+                    if feed_json::looks_like_json(&response.body, response.content_type.as_deref())
+                    {
+                        feed_json::parse_json_feed(&response.body, &feed)?
+                    } else {
+                        parse_feed(&response.body, &feed, usize::MAX)?
+                    };
+                if page.next_cursor.is_some()
+                    || request
+                        .cursor
+                        .as_deref()
+                        .is_some_and(|c| c.starts_with("https://"))
+                {
+                    let limit = usize::from(request.limit.max(1));
+                    Ok(WallpaperPage {
+                        items: page.items.into_iter().take(limit).collect(),
+                        next_cursor: page.next_cursor,
+                    })
+                } else {
+                    paginate_items(page.items, request)
+                }
             }
         }
     }
+}
+
+fn resolve_feed_cursor(base: &Url, cursor: Option<&str>) -> Result<Url, PluginError> {
+    let Some(raw) = cursor.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(base.clone());
+    };
+    if raw.parse::<u32>().is_ok() {
+        return Ok(base.clone());
+    }
+    let parsed = Url::parse(raw).map_err(|e| PluginError::InvalidConfig(e.to_string()))?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != base.host_str()
+        || parsed.port_or_known_default() != base.port_or_known_default()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err(PluginError::InvalidConfig(
+            "feed cursor URL must stay on the configured HTTPS feed origin".into(),
+        ));
+    }
+    Ok(parsed)
 }
 
 enum FeedTarget {
@@ -485,5 +529,142 @@ mod tests {
             "https://upload.wikimedia.org/wikipedia/commons/a/af/Balloon.jpg"
         );
         assert!(page.items[0].variants.len() >= 2);
+    }
+
+    #[test]
+    fn parses_still_feed_v1_with_variants_sha256_tags_and_origin_scoped_cursor() {
+        let json = serde_json::to_vec(&serde_json::json!({
+            "schema_version": 1,
+            "title": "Community Alpine Relay",
+            "next_cursor": "https://example.com/feed.json?page=2",
+            "items": [
+                {
+                    "id": "alpine-001",
+                    "title": "Dawn Ridge",
+                    "description": "High-altitude crest",
+                    "page_url": "https://example.com/wallpapers/alpine-001",
+                    "author": {"name": "Alice", "url": "https://example.com/alice"},
+                    "license": {"name": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/"},
+                    "attribution": "Photo by Alice",
+                    "tags": ["mountain", "sunrise"],
+                    "content_rating": "safe",
+                    "variants": [
+                        {
+                            "url": "https://cdn.example.net/alpine-4k.jpg",
+                            "width": 3840,
+                            "height": 2160,
+                            "mime_type": "image/jpeg",
+                            "file_size": 3100000,
+                            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                        },
+                        {
+                            "url": "https://cdn.example.net/alpine-1080.jpg",
+                            "width": 1920,
+                            "height": 1080,
+                            "mime_type": "image/jpeg"
+                        }
+                    ]
+                },
+                {
+                    "id": "insecure-skipped",
+                    "variants": [{"url": "http://insecure.example.net/bad.jpg"}]
+                }
+            ]
+        }))
+        .unwrap();
+        let req = request();
+        let page = MediaRssPlugin
+            .parse_list_response(
+                &req,
+                HostHttpResponse {
+                    status: 200,
+                    content_type: Some("application/json".into()),
+                    body: json,
+                },
+            )
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].id, "alpine-001");
+        assert_eq!(page.items[0].tags, vec!["mountain", "sunrise"]);
+        assert_eq!(
+            page.items[0].variants[0].checksum.as_deref(),
+            Some("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
+        assert_eq!(
+            page.next_cursor.as_deref(),
+            Some("https://example.com/feed.json?page=2")
+        );
+
+        let mut next_req = request();
+        next_req.cursor = page.next_cursor.clone();
+        let built_next = MediaRssPlugin.build_list_request(&next_req).unwrap();
+        assert_eq!(
+            built_next.url.as_str(),
+            "https://example.com/feed.json?page=2"
+        );
+
+        let mut cross_origin_req = request();
+        cross_origin_req.cursor = Some("https://evil.invalid/feed.json?page=2".into());
+        assert!(
+            MediaRssPlugin
+                .build_list_request(&cross_origin_req)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn parses_json_feed_1_1_and_xml_categories_and_rel_next() {
+        let json_feed = serde_json::to_vec(&serde_json::json!({
+            "version": "https://jsonfeed.org/version/1.1",
+            "title": "Curated Sky",
+            "next_url": "https://example.com/jf?p=2",
+            "items": [{
+                "id": "jf-1",
+                "url": "https://example.com/p/jf-1",
+                "title": "Cloudscape",
+                "summary": "Blue hour clouds",
+                "tags": ["sky"],
+                "authors": [{"name": "Bob"}],
+                "attachments": [{
+                    "url": "https://cdn.example.net/sky.webp",
+                    "mime_type": "image/webp",
+                    "size_in_bytes": 420000
+                }]
+            }]
+        }))
+        .unwrap();
+        let jf_page = MediaRssPlugin
+            .parse_list_response(
+                &request(),
+                HostHttpResponse {
+                    status: 200,
+                    content_type: Some("application/feed+json".into()),
+                    body: json_feed,
+                },
+            )
+            .unwrap();
+        assert_eq!(jf_page.items.len(), 1);
+        assert_eq!(jf_page.items[0].tags, vec!["sky"]);
+        assert_eq!(
+            jf_page.next_cursor.as_deref(),
+            Some("https://example.com/jf?p=2")
+        );
+
+        let xml = br#"<?xml version="1.0"?>
+<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel>
+  <atom:link rel="next" href="https://example.com/rss?page=2" />
+  <item>
+    <guid>r1</guid><title>Ridge</title>
+    <category>landscape</category><category term="minimal" />
+    <enclosure url="https://cdn.example.net/ridge.jpg" type="image/jpeg" />
+  </item>
+</channel></rss>"#;
+        let xml_page =
+            parse_feed(xml, &Url::parse("https://example.com/rss").unwrap(), 10).unwrap();
+        assert_eq!(xml_page.items[0].tags, vec!["landscape", "minimal"]);
+        assert_eq!(
+            xml_page.next_cursor.as_deref(),
+            Some("https://example.com/rss?page=2")
+        );
     }
 }

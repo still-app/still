@@ -1,7 +1,7 @@
 id = "org.wallpaper.source.mediarss"
 name = "MediaRSS"
 description = "Subscribe to images from any compatible HTTPS Media RSS feed."
-version = "0.1.2"
+version = "0.1.3"
 api_version = "1.4.0"
 config_schema_version = 1
 status = "stable"
