@@ -66,10 +66,7 @@ void main() {
         stateRepository: repository,
         localLibraryRepository: const _EmptyLibraryStore(),
       );
-      addTearDown(() {
-        model.dispose();
-        if (root.existsSync()) root.deleteSync(recursive: true);
-      });
+      addTearDown(() => _disposeInitializedModel(model, root));
 
       final firstInitialization = model.initialize();
       final secondInitialization = model.initialize();
@@ -113,10 +110,7 @@ void main() {
       localLibraryRepository: const _EmptyLibraryStore(),
       syncService: service,
     );
-    addTearDown(() {
-      model.dispose();
-      if (root.existsSync()) root.deleteSync(recursive: true);
-    });
+    addTearDown(() => _disposeInitializedModel(model, root));
 
     await model.initialize();
 
@@ -169,14 +163,7 @@ void main() {
       localLibraryRepository: const _EmptyLibraryStore(),
       coreBridge: bridge,
     );
-    addTearDown(() async {
-      try {
-        await model.prepareToQuit();
-      } finally {
-        model.dispose();
-      }
-      if (root.existsSync()) await root.delete(recursive: true);
-    });
+    addTearDown(() => _disposeInitializedModel(model, root));
     await model.initialize();
     expect(model.automationWorkspace.view.enabled, isFalse);
     expect(model.basicRotationEnabled, isTrue);
@@ -317,61 +304,60 @@ void main() {
     );
   });
 
-  test('startup rules execute through the real platform path and record results', () async {
-    final root = Directory.systemTemp.createTempSync('still-rule-execution-');
-    final platform = _RecordingWallpaperPlatform();
-    final bridge = _RuleExecutingBridge();
-    final model = StillAppState(
-      wallpaperService: WallpaperApplicationService(
-        paths: PortablePaths.discover(root: root.path),
-        platform: platform,
-      ),
-      stateRepository: _MemoryRepository(
-        state: const PersistedAppState(),
-        settings: const PersistedAppSettings(),
-      ),
-      localLibraryRepository: const _EmptyLibraryStore(),
-      coreBridge: bridge,
-    );
-    addTearDown(() async {
+  test(
+    'startup rules execute through the real platform path and record results',
+    () async {
+      final root = Directory.systemTemp.createTempSync('still-rule-execution-');
+      final platform = _RecordingWallpaperPlatform();
+      final bridge = _RuleExecutingBridge();
+      final model = StillAppState(
+        wallpaperService: WallpaperApplicationService(
+          paths: PortablePaths.discover(root: root.path),
+          platform: platform,
+        ),
+        stateRepository: _MemoryRepository(
+          state: const PersistedAppState(),
+          settings: const PersistedAppSettings(),
+        ),
+        localLibraryRepository: const _EmptyLibraryStore(),
+        coreBridge: bridge,
+      );
       // Closing the scheduler's directory watcher is asynchronous. Follow the
       // same shutdown barrier as the real application before removing its root.
-      try {
-        await model.prepareToQuit();
-      } finally {
-        model.dispose();
-      }
-      if (root.existsSync()) await root.delete(recursive: true);
-    });
+      addTearDown(() => _disposeInitializedModel(model, root));
 
-    await model.initialize();
+      await model.initialize();
 
-    expect(platform.desktopCalls, hasLength(2));
-    expect(platform.desktopCalls.map((call) => call.displayId), ['one', 'two']);
-    expect(bridge.recordedResults, hasLength(2));
-    expect(bridge.planEvents, ['startup', 'timer']);
-    expect(bridge.recordedResults.map((result) => result['display_id']), [
-      'one',
-      'two',
-    ]);
-    expect(
-      bridge.recordedResults.every(
-        (result) => result['rule_id'] == bridge.rule.id,
-      ),
-      isTrue,
-    );
-    expect(
-      bridge.recordedResults.every((result) => result['succeeded'] == true),
-      isTrue,
-    );
-    expect(model.wallpaperSession.history.entries, hasLength(2));
-    expect(
-      model.wallpaperSession.history.entries.every(
-        (entry) => entry.title == 'Rule image',
-      ),
-      isTrue,
-    );
-  });
+      expect(platform.desktopCalls, hasLength(2));
+      expect(platform.desktopCalls.map((call) => call.displayId), [
+        'one',
+        'two',
+      ]);
+      expect(bridge.recordedResults, hasLength(2));
+      expect(bridge.planEvents, ['startup', 'timer']);
+      expect(bridge.recordedResults.map((result) => result['display_id']), [
+        'one',
+        'two',
+      ]);
+      expect(
+        bridge.recordedResults.every(
+          (result) => result['rule_id'] == bridge.rule.id,
+        ),
+        isTrue,
+      );
+      expect(
+        bridge.recordedResults.every((result) => result['succeeded'] == true),
+        isTrue,
+      );
+      expect(model.wallpaperSession.history.entries, hasLength(2));
+      expect(
+        model.wallpaperSession.history.entries.every(
+          (entry) => entry.title == 'Rule image',
+        ),
+        isTrue,
+      );
+    },
+  );
 
   test(
     'wake and display events reach the serialized rule scheduler once',
@@ -391,10 +377,7 @@ void main() {
         localLibraryRepository: const _EmptyLibraryStore(),
         coreBridge: bridge,
       );
-      addTearDown(() {
-        model.dispose();
-        if (root.existsSync()) root.deleteSync(recursive: true);
-      });
+      addTearDown(() => _disposeInitializedModel(model, root));
 
       await model.initialize();
       expect(platform.desktopCalls, ['one', 'two']);
@@ -462,9 +445,9 @@ void main() {
         ),
         localLibraryRepository: const _EmptyLibraryStore(),
       );
-      addTearDown(() {
+      addTearDown(() async {
         model.dispose();
-        if (root.existsSync()) root.deleteSync(recursive: true);
+        await _deleteDirectoryWithRetry(root);
       });
 
       final alpineSelection = model.library.selectionFor('alpine');
@@ -494,9 +477,6 @@ void main() {
     'restores and persists user-owned state through the application model',
     () async {
       final root = Directory.systemTemp.createTempSync('still-state-model-');
-      addTearDown(() {
-        if (root.existsSync()) root.deleteSync(recursive: true);
-      });
       final repository = _MemoryRepository(
         state: PersistedAppState(
           favoriteIds: const {'alpine'},
@@ -535,7 +515,7 @@ void main() {
         localLibraryRepository: const _EmptyLibraryStore(),
         startupService: startup,
       );
-      addTearDown(model.dispose);
+      addTearDown(() => _disposeInitializedModel(model, root));
 
       await model.initialize();
 
@@ -603,10 +583,7 @@ void main() {
         coreBridge: const UnavailableCoreBridge('test'),
         startupService: _MemoryStartupService(),
       );
-      addTearDown(() {
-        model.dispose();
-        if (root.existsSync()) root.deleteSync(recursive: true);
-      });
+      addTearDown(() => _disposeInitializedModel(model, root));
 
       await model.initialize();
       expect(model.wallpaperSession.displays.view.targetIndex, 2);
@@ -686,11 +663,10 @@ void main() {
         coreBridge: const UnavailableCoreBridge('test'),
         startupService: _MemoryStartupService(),
       );
-      addTearDown(() async {
-        model.dispose();
-        await library.close();
-        if (root.existsSync()) root.deleteSync(recursive: true);
-      });
+      addTearDown(
+        () =>
+            _disposeInitializedModel(model, root, beforeDelete: library.close),
+      );
 
       await model.initialize();
       expect(model.library.view.watchHealth, LocalLibraryWatchHealth.watching);
@@ -739,7 +715,7 @@ void main() {
       addTearDown(() async {
         if (!disposed) model.dispose();
         await library.close();
-        await root.delete(recursive: true);
+        await _deleteDirectoryWithRetry(root);
       });
       await model.initialize();
       await model.settingsWorkspace.createPortableBackup();
@@ -1254,4 +1230,33 @@ class _MemorySyncService implements SyncService {
 
   @override
   Future<void> signOut() async => session = null;
+}
+
+Future<void> _disposeInitializedModel(
+  StillAppState model,
+  Directory root, {
+  Future<void> Function()? beforeDelete,
+}) async {
+  try {
+    await model.prepareToQuit();
+  } finally {
+    model.dispose();
+  }
+  if (beforeDelete != null) {
+    await beforeDelete();
+  }
+  await _deleteDirectoryWithRetry(root);
+}
+
+Future<void> _deleteDirectoryWithRetry(Directory root) async {
+  for (var attempt = 0; attempt < 10; attempt++) {
+    if (!root.existsSync()) return;
+    try {
+      await root.delete(recursive: true);
+      return;
+    } on FileSystemException {
+      if (attempt == 9) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
 }
