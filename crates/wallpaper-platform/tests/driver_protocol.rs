@@ -203,7 +203,7 @@ fn partial_native_failure_restores_exact_scope_and_returns_failure() {
 
 #[test]
 fn bounded_process_timeout_and_output_fail_without_fallback() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_probe_timeout(1);
     fixture.enable();
     let session = fixture.client().active().unwrap();
     fixture.mode("timeout");

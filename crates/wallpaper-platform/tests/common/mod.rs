@@ -51,6 +51,10 @@ pub struct Fixture {
 }
 impl Fixture {
     pub fn new() -> Self {
+        Self::with_probe_timeout(5)
+    }
+
+    pub fn with_probe_timeout(probe_timeout_seconds: u64) -> Self {
         let scratch = Scratch::new();
         let source = scratch.0.join("package");
         fs::create_dir(&source).unwrap();
@@ -67,7 +71,7 @@ impl Fixture {
             fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
         }
         let manifest = json!({"apiVersion":2,"id":ID,"name":"Test driver","version":"1.0.0","platforms":[std::env::consts::OS],"sessionEnvironment":false,"capabilities":{"desktop":true,"perDisplay":true,"placements":["fill","fit","stretch","center","tile"]},"commands":{
-            "probe":{"executable":executable,"arguments":["probe"],"timeoutSeconds":1},
+            "probe":{"executable":executable,"arguments":["probe"],"timeoutSeconds":probe_timeout_seconds},
             "listDisplays":{"executable":executable,"arguments":["listDisplays"]},
             "setDesktop":{"executable":executable,"arguments":["setDesktop","{image}","{placement}","{display}"]},
             "currentDesktopWallpapers":{"executable":executable,"arguments":["currentDesktopWallpapers"]},
