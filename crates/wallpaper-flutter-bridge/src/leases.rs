@@ -225,7 +225,8 @@ mod tests {
             RootLease::acquire(root.path(), LeaseMode::Shared, Duration::from_millis(20)).is_err()
         );
         drop(in_flight);
-        RootLease::acquire(root.path(), LeaseMode::Shared, Duration::ZERO).unwrap();
+        // Parallel tests spawn subprocesses; allow brief FD_CLOEXEC fork/exec teardown before asserting lock release.
+        RootLease::acquire(root.path(), LeaseMode::Shared, DEFAULT_LEASE_TIMEOUT).unwrap();
     }
 
     #[test]

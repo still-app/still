@@ -733,14 +733,14 @@ unsafe extern "system" fn daemon_wnd_proc(
                 CMD_TRAY_TOGGLE_PLAYBACK => {
                     state.dispatch_work(|service| {
                         let (enabled, title) = service.toggle_playback().ok()?;
-                        if enabled {
-                            if let Ok(out) = service.run_event(RuleEvent::Timer, false) {
-                                return Some((
-                                    out.next_check_seconds,
-                                    out.enabled,
-                                    out.current_title,
-                                ));
-                            }
+                        if enabled
+                            && let Ok(out) = service.run_event(RuleEvent::Timer, false)
+                        {
+                            return Some((
+                                out.next_check_seconds,
+                                out.enabled,
+                                out.current_title,
+                            ));
                         }
                         Some((3600, enabled, title))
                     });
