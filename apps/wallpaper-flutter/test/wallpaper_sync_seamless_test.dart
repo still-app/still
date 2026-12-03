@@ -265,7 +265,16 @@ void main() {
     });
 
     tearDown(() async {
-      if (await root.exists()) await root.delete(recursive: true);
+      for (var attempt = 0; attempt < 10; attempt++) {
+        if (!await root.exists()) return;
+        try {
+          await root.delete(recursive: true);
+          return;
+        } on FileSystemException {
+          if (attempt == 9) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
     });
 
     test(
@@ -300,7 +309,10 @@ void main() {
           enableLanDiscovery: false,
           autoSendDebounce: const Duration(milliseconds: 60),
         );
-        addTearDown(controller.dispose);
+        addTearDown(() async {
+          await controller.suspend();
+          controller.dispose();
+        });
         await controller.initialize();
         await controller.setCloudEnabled(true);
 
@@ -440,7 +452,10 @@ void main() {
         cloudAuth: cloud,
         enableLanDiscovery: false,
       );
-      addTearDown(controller.dispose);
+      addTearDown(() async {
+        await controller.suspend();
+        controller.dispose();
+      });
       await controller.initialize();
       await controller.setCloudEnabled(true);
       await controller.pollCloudNow(waitSeconds: 20);
@@ -520,7 +535,10 @@ void main() {
         cloudAuth: cloud,
         enableLanDiscovery: false,
       );
-      addTearDown(second.dispose);
+      addTearDown(() async {
+        await second.suspend();
+        second.dispose();
+      });
       await second.initialize();
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(second.hasPendingOutbox, isFalse);
@@ -602,7 +620,10 @@ void main() {
         cloudAuth: cloud,
         enableLanDiscovery: false,
       );
-      addTearDown(controller.dispose);
+      addTearDown(() async {
+        await controller.suspend();
+        controller.dispose();
+      });
       expect(controller.deviceId, 'dev-old');
       cloud.deviceId = 'dev-new-after-revoke';
       expect(controller.deviceId, 'dev-new-after-revoke');
@@ -640,7 +661,10 @@ void main() {
         enableLanDiscovery: false,
         outboxBackoffSchedule: const [Duration(hours: 1)],
       );
-      addTearDown(controller.dispose);
+      addTearDown(() async {
+        await controller.suspend();
+        controller.dispose();
+      });
       await controller.initialize();
       await controller.setCloudEnabled(true);
 
