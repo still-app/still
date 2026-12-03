@@ -1000,9 +1000,16 @@ mod tests {
 
         let database = open_database(dir.path().to_path_buf()).unwrap();
         let assets = database.list_assets().unwrap();
+        let expected_wide = fs::canonicalize(&valid_wide).unwrap();
         let wide_asset = assets
             .iter()
-            .find(|a| a.local_path.as_deref() == Some(valid_wide.as_path()))
+            .find(|a| {
+                a.local_path
+                    .as_deref()
+                    .and_then(|path| fs::canonicalize(path).ok())
+                    .as_deref()
+                    == Some(expected_wide.as_path())
+            })
             .unwrap();
         let thumb_path = std::path::PathBuf::from(
             wide_asset
