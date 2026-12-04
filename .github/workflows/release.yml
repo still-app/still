@@ -10,6 +10,11 @@ on:
         description: 'Release tag (e.g. v0.1.0)'
         required: true
         type: string
+      draft:
+        description: 'Create GitHub Release as draft instead of publishing immediately'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -219,16 +224,126 @@ jobs:
       - name: Generate SHA-256 checksums
         working-directory: artifacts
         run: sha256sum * > SHA256SUMS.txt
-      - name: Create Draft GitHub Release
+      - name: Generate latest-release.json
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_PUBLIC_BASE_URL: ${{ secrets.CLOUDFLARE_R2_PUBLIC_BASE_URL }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           TAG="${GITHUB_REF_NAME}"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ inputs.tag }}"
+            TAG="${INPUT_TAG}"
           fi
-          gh release create "$TAG" artifacts/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --draft \
-            --title "Still $TAG" \
-            --generate-notes
+          export TAG
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import pathlib
+
+          artifacts = pathlib.Path("artifacts")
+          tag = os.environ["TAG"]
+          version = tag[1:] if tag.startswith("v") else tag
+          r2_base = os.environ.get("R2_PUBLIC_BASE_URL", "").strip().rstrip("/")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          base_url = f"{r2_base}/{tag}" if r2_base else f"https://github.com/{repo}/releases/download/{tag}"
+
+          sums = {}
+          for line in (artifacts / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
+              parts = line.strip().split()
+              if len(parts) >= 2:
+                  sums[parts[-1]] = parts[0]
+
+          manifest = {
+              "version": version,
+              "tag": tag,
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "notesUrl": f"https://github.com/{repo}/releases/tag/{tag}",
+              "releaseUrl": "https://still.numolen.com/download",
+              "platforms": {
+                  "linux": {
+                      "url": f"{base_url}/still-{tag}-linux-x64-portable.tar.xz",
+                      "sha256": sums[f"still-{tag}-linux-x64-portable.tar.xz"],
+                      "packageType": "portable-tar-xz",
+                  },
+                  "macos": {
+                      "url": f"{base_url}/still-{tag}-macos-universal.dmg",
+                      "sha256": sums[f"still-{tag}-macos-universal.dmg"],
+                      "packageType": "dmg",
+                  },
+                  "windows": {
+                      "url": f"{base_url}/still-{tag}-windows-x64-setup.exe",
+                      "sha256": sums[f"still-{tag}-windows-x64-setup.exe"],
+                      "packageType": "installer-exe",
+                  },
+              },
+          }
+          (artifacts / "latest-release.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+      - name: Upload release artifacts to Cloudflare R2 (if configured)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_R2_BUCKET: ${{ secrets.CLOUDFLARE_R2_BUCKET }}
+          INPUT_TAG: ${{ inputs.tag }}
+          DISPATCH_DRAFT: ${{ inputs.draft }}
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CLOUDFLARE_R2_BUCKET" ]; then
+            echo "Cloudflare R2 secrets not set; skipping R2 upload."
+            exit 0
+          fi
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          fi
+          ENDPOINT="https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          for file in artifacts/*; do
+            name="$(basename "$file")"
+            case "$name" in
+              *.json)
+                aws s3 cp "$file" "s3://${CLOUDFLARE_R2_BUCKET}/${TAG}/${name}" \
+                  --endpoint-url "$ENDPOINT" \
+                  --content-type "application/json; charset=utf-8" \
+                  --cache-control "public, max-age=60"
+                ;;
+              *.txt)
+                aws s3 cp "$file" "s3://${CLOUDFLARE_R2_BUCKET}/${TAG}/${name}" \
+                  --endpoint-url "$ENDPOINT" \
+                  --content-type "text/plain; charset=utf-8" \
+                  --cache-control "public, max-age=300"
+                ;;
+              *)
+                aws s3 cp "$file" "s3://${CLOUDFLARE_R2_BUCKET}/${TAG}/${name}" \
+                  --endpoint-url "$ENDPOINT" \
+                  --cache-control "public, max-age=86400, immutable"
+                ;;
+            esac
+          done
+          if [ "${DISPATCH_DRAFT}" != "true" ] && [[ "$TAG" != *-* ]]; then
+            aws s3 cp artifacts/latest-release.json "s3://${CLOUDFLARE_R2_BUCKET}/latest-release.json" \
+              --endpoint-url "$ENDPOINT" \
+              --content-type "application/json; charset=utf-8" \
+              --cache-control "public, max-age=60"
+          fi
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          DISPATCH_DRAFT: ${{ inputs.draft }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+          fi
+          FLAGS=(--repo "$GITHUB_REPOSITORY" --title "Still $TAG" --generate-notes)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${DISPATCH_DRAFT}" = "true" ]; then
+            FLAGS+=(--draft)
+          elif [[ "$TAG" == *-* ]]; then
+            FLAGS+=(--prerelease)
+          else
+            FLAGS+=(--latest)
+          fi
+          gh release create "$TAG" artifacts/* "${FLAGS[@]}"
