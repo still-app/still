@@ -111,7 +111,7 @@ def build_inno_installer(
     if not script.is_file():
         raise SystemExit(f"Missing Inno Setup script: {script}")
     output_dir.mkdir(parents=True, exist_ok=True)
-    clean_version = version.strip().lstrip("vV") or "0.1.0"
+    clean_version = version.strip().lstrip("vV") or "0.1.1"
     cmd = [
         iscc,
         f"/DStillVersion={clean_version}",
@@ -186,7 +186,7 @@ def main() -> None:
     parser.add_argument("--bundle", type=Path, default=ROOT / "apps/wallpaper-flutter/build/windows/x64/runner/Release")
     parser.add_argument("--output", type=Path, default=ROOT / "dist/Still-windows-x64.zip")
     parser.add_argument("--installer", type=Path, help="Optional output path for Inno Setup installer .exe")
-    parser.add_argument("--version", default="0.1.0", help="Release version for Inno Setup metadata")
+    parser.add_argument("--version", default="0.1.1", help="Release version for Inno Setup metadata")
     parser.add_argument("--plugins", action="store_true", help="Include the independently installable official plugin packages")
     parser.add_argument("--sync-bundle-plugins", action="store_true", help="Copy dist/plugins into the Release bundle's plugin-packages; leave user profiles unchanged")
     parser.add_argument("--sign-pfx", default=os.environ.get("WINDOWS_CERT_PFX_PATH", "").strip())

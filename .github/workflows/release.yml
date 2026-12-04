@@ -142,7 +142,7 @@ jobs:
             --version "$tag" `
             --output "release-artifacts/still-${tag}-windows-x64-portable.zip" `
             --installer "release-artifacts/still-${tag}-windows-x64-setup.exe"
-      - name: Package Linux portable tar.gz, .deb, and AppImage
+      - name: Package Linux portable tar.xz, .deb, and AppImage
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -153,7 +153,7 @@ jobs:
           mkdir -p release-artifacts
           python3 scripts/package_linux.py \
             --version "$TAG" \
-            --tarball "release-artifacts/still-${TAG}-linux-x64-portable.tar.gz" \
+            --tarball "release-artifacts/still-${TAG}-linux-x64-portable.tar.xz" \
             --deb "release-artifacts/still-${TAG}-linux-amd64.deb" \
             --stage-appdir "$RUNNER_TEMP/Still.AppDir"
           curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
@@ -181,7 +181,7 @@ jobs:
           security import "$RUNNER_TEMP/dev-id.p12" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
           security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN"
           security list-keychains -d user -s "$KEYCHAIN"
-      - name: Package, sign, and notarize macOS Universal DMG & tar.gz
+      - name: Package, sign, and notarize macOS Universal DMG & tar.xz
         if: runner.os == 'macOS'
         shell: bash
         env:
@@ -201,7 +201,7 @@ jobs:
           fi
           python3 scripts/package_macos.py \
             --dmg "release-artifacts/still-${TAG}-macos-universal.dmg" \
-            --tarball "release-artifacts/still-${TAG}-macos-universal.tar.gz" \
+            --tarball "release-artifacts/still-${TAG}-macos-universal.tar.xz" \
             "${EXTRA_FLAGS[@]}"
       - uses: actions/upload-artifact@v4
         with:
@@ -228,6 +228,7 @@ jobs:
             TAG="${{ inputs.tag }}"
           fi
           gh release create "$TAG" artifacts/* \
+            --repo "$GITHUB_REPOSITORY" \
             --draft \
             --title "Still $TAG" \
             --generate-notes

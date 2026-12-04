@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import 'external_link.dart';
 
-const String currentAppVersion = '0.1.0';
+const String currentAppVersion = '0.1.1';
 const String defaultLatestReleaseUrl =
     'https://still.numolen.com/v1/public/releases/latest';
 const String defaultTranslationsGuideUrl =

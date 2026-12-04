@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-04
+
+### Fixed & Improved
+
+- **Gallery clarity, resolution separation & memory bounds (`#15`, `#20`, `#21`, `#26`, `#34`)**: Added `urls.raw`/`urls.full` and 2560px/1920px Unsplash renditions, separated preview vs. full-resolution apply upgrades (`ensure_original_asset`), raised thumbnail bounds (`THUMBNAIL_MAX_EDGE = 1280` with guarded decode allocation limits), and switched masonry tiles (`WallpaperImage`) to size-bucketed decoding.
+- **Browsing, search, top bar & dock UX (`#16`, `#17`, `#18`, `#19`, `#24`, `#25`, `#27`, `#35`)**: Added unified keyword/tag/color/resolution search (`LibrarySearchStrip`), tile size options, earlier bottom prefetching, bidirectional infinite scroll (`prependEarlier`), persistent seen-history deprioritization & scroll restoration, polished frosted-glass top chrome, reworked `DockImageFitPanel` preview/save UX, and eliminated the startup dock expand-collapse flash.
+- **P2P sync & distributed feeds (`#22`, `#28`, `#29`)**: Fixed macOS/Windows LAN adapter filtering, concurrent LAN receive & clock-skew handling, cloud `p2pMetadata` failover, P2P `PeerFeedHydrator` manifest/blob caching, and open `still-feed/v1` + JSON Feed 1.1 + MediaRSS/Atom relay feed support (`docs/DISTRIBUTED_FEED_PROTOCOL.md`).
+- **Rotation weighting, history & recovery reconciliation (`#23`, `#31`, `#32`, `#33`)**: Added favorite weighting (`favorite_weight` `1..10`) in rotation planning, automated transaction reconciliation without manual confirmation prompts, and fixed false "Disconnected display" / "Original image unavailable" projections across local and synced history.
+- **Architecture & incremental build profiles (`#30`)**: Extracted `wallpaper-model` from `wallpaper-core` and added `release-fast` / `wasm-release-fast` / `package_plugins.py --fast` build profiles.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added
@@ -17,5 +27,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **LAN & Still Cloud sync**: Direct LAN pairing over mDNS + TLS 1.3 with 6-digit PINs, plus optional account sync and wallpaper relay via self-hosted or hosted [Still Cloud](https://github.com/still-app/still-cloud).
 - **12 UI languages**: English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português, Italiano, Русский, and العربية (RTL).
 
-[Unreleased]: https://github.com/still-app/still/compare/v0.1.0...main
+[Unreleased]: https://github.com/still-app/still/compare/v0.1.1...main
+[0.1.1]: https://github.com/still-app/still/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/still-app/still/releases/tag/v0.1.0
