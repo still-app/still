@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -69,6 +70,7 @@ class _CountingCloudAuth
   String wallpaperSyncAccountScope = 'scope-mesh';
 
   final List<String> requests = [];
+  void Function(String req)? onRequest;
 
   @override
   Future<CloudHttpResponse> authorizedRequest(
@@ -86,7 +88,18 @@ class _CountingCloudAuth
     void Function(int, int)? onProgress,
     SyncCancelToken? cancelToken,
   }) async {
-    requests.add('$method $path');
+    final entry = '$method $path';
+    requests.add(entry);
+    onRequest?.call(entry);
+    if (method == 'GET' && path.contains('events')) {
+      return CloudHttpResponse(
+        statusCode: 200,
+        headers: const {'content-type': 'application/json'},
+        bodyBytes: utf8.encode(
+          jsonEncode({'cursor': 0, 'events': const <Object?>[]}),
+        ),
+      );
+    }
     return const CloudHttpResponse(statusCode: 200, headers: {}, bodyBytes: []);
   }
 }
@@ -96,7 +109,7 @@ void main() {
     HttpOverrides.global = null;
   });
 
-  test('isRoutableTunnelInterfaceName dynamically identifies VPN/overlay tunnels without breaking virtual exclusions', () {
+  test('isRoutableTunnelAddress filters macOS proxy utun private ranges while allowing RFC 6598 overlays and named VPNs', () {
     expect(isRoutableTunnelInterfaceName('utun100'), isTrue);
     expect(isRoutableTunnelInterfaceName('wt0'), isTrue);
     expect(isRoutableTunnelInterfaceName('wg0'), isTrue);
@@ -111,9 +124,38 @@ void main() {
     expect(isRoutableTunnelInterfaceName('sing-box'), isFalse);
     expect(isRoutableTunnelInterfaceName('awdl0'), isFalse);
     expect(isRoutableTunnelInterfaceName('en0'), isFalse);
+
+    // Generic macOS utun* accepts RFC 6598 overlay addresses (e.g. Tailscale/NetBird),
+    // while rejecting macOS proxy/corporate private-range TUNs.
+    expect(
+      isRoutableTunnelAddress('utun100', InternetAddress('100.75.42.10')),
+      isTrue,
+    );
+    expect(
+      isRoutableTunnelAddress('utun4', InternetAddress('172.19.0.1')),
+      isFalse,
+    );
+    expect(
+      isRoutableTunnelAddress('utun4', InternetAddress('10.0.0.2')),
+      isFalse,
+    );
+    expect(
+      isRoutableTunnelAddress('utun4', InternetAddress('198.18.0.1')),
+      isFalse,
+    );
+    // Named VPN interfaces accept any usable non-fake-IP IPv4.
+    expect(isRoutableTunnelAddress('wg0', InternetAddress('10.8.0.2')), isTrue);
+    expect(
+      isRoutableTunnelAddress('wt0', InternetAddress('100.75.42.11')),
+      isTrue,
+    );
+    expect(
+      isRoutableTunnelAddress('clash-meta', InternetAddress('100.75.42.11')),
+      isFalse,
+    );
   });
 
-  test('RFC 5389 STUN parser extracts XOR-MAPPED-ADDRESS and UdpNatTraversal punches bidirectionally on loopback', () async {
+  test('RFC 5389 STUN parser extracts XOR-MAPPED-ADDRESS and UdpNatTraversal verifies peer pin during loopback punch', () async {
     final req = buildStunBindingRequest();
     expect(req.packet.length, 20);
     expect(req.transactionId.length, 12);
@@ -150,7 +192,8 @@ void main() {
     expect(portB, isNotNull);
     try {
       final now = DateTime.now().toUtc();
-      final results = await Future.wait([
+      // Mismatched peer pin must be rejected.
+      final rejected = await Future.wait([
         a.punchPeer(
           remote: NatEndpoint(
             host: '127.0.0.1',
@@ -160,7 +203,8 @@ void main() {
           localDeviceId: 'dev-a',
           expectedPeerDeviceId: 'dev-b',
           certPinPrefix: 'aaaa1111bbbb2222',
-          duration: const Duration(seconds: 2),
+          expectedPeerCertPinPrefix: 'wrongpin00000000',
+          duration: const Duration(milliseconds: 250),
           interval: const Duration(milliseconds: 50),
         ),
         b.punchPeer(
@@ -172,6 +216,38 @@ void main() {
           localDeviceId: 'dev-b',
           expectedPeerDeviceId: 'dev-a',
           certPinPrefix: 'cccc3333dddd4444',
+          expectedPeerCertPinPrefix: 'aaaa1111bbbb2222',
+          duration: const Duration(milliseconds: 250),
+          interval: const Duration(milliseconds: 50),
+        ),
+      ]);
+      expect(rejected[0].succeeded, isFalse);
+
+      // Matching mutual pins succeed bidirectionally.
+      final results = await Future.wait([
+        a.punchPeer(
+          remote: NatEndpoint(
+            host: '127.0.0.1',
+            port: portB,
+            discoveredAtUtc: now,
+          ),
+          localDeviceId: 'dev-a',
+          expectedPeerDeviceId: 'dev-b',
+          certPinPrefix: 'aaaa1111bbbb2222',
+          expectedPeerCertPinPrefix: 'cccc3333dddd4444',
+          duration: const Duration(seconds: 2),
+          interval: const Duration(milliseconds: 50),
+        ),
+        b.punchPeer(
+          remote: NatEndpoint(
+            host: '127.0.0.1',
+            port: portA,
+            discoveredAtUtc: now,
+          ),
+          localDeviceId: 'dev-b',
+          expectedPeerDeviceId: 'dev-a',
+          certPinPrefix: 'cccc3333dddd4444',
+          expectedPeerCertPinPrefix: 'aaaa1111bbbb2222',
           duration: const Duration(seconds: 2),
           interval: const Duration(milliseconds: 50),
         ),
@@ -184,7 +260,7 @@ void main() {
     }
   });
 
-  test('electRotationLeader uses active-user-wins and deterministic failover without a server', () {
+  test('electRotationLeader is deterministic without split-brain and fails over on offline', () {
     final now = DateTime.utc(2026, 12, 5, 12, 0, 0);
     final peerA = LanPeer(
       deviceId: 'dev-a',
@@ -212,6 +288,7 @@ void main() {
       electRotationLeader(localDeviceId: 'dev-b', onlinePeers: const []),
       'dev-b',
     );
+    // Both devices agree on dev-a without split-brain.
     expect(
       electRotationLeader(localDeviceId: 'dev-b', onlinePeers: [peerA]),
       'dev-a',
@@ -220,15 +297,7 @@ void main() {
       electRotationLeader(localDeviceId: 'dev-a', onlinePeers: [peerB]),
       'dev-a',
     );
-    expect(
-      electRotationLeader(
-        localDeviceId: 'dev-b',
-        onlinePeers: [peerA],
-        lastManualApplyUtc: now.add(const Duration(seconds: 10)),
-        lastAppliedSyncUtc: now,
-      ),
-      'dev-b',
-    );
+    // Automatic failover when dev-a goes offline.
     expect(
       electRotationLeader(
         localDeviceId: 'dev-b',
@@ -444,6 +513,9 @@ void main() {
       expect(appliedB?.contentHash, hashA);
       expect(appliedB?.title, 'Aurora Live');
 
+      // LAN-only mode must never contact external STUN servers.
+      expect(await ctrlA.discoverNatEndpoint(), isNull);
+
       ctrlA.dispose();
       ctrlB.dispose();
     } finally {
@@ -452,8 +524,293 @@ void main() {
     }
   });
 
+  test('cold-start catch-up ranks peers by actual wallpaper apply timestamp rather than request wall-clock time', () async {
+    final dirOld = await Directory.systemTemp.createTemp('still-ts-old-');
+    final dirFresh = await Directory.systemTemp.createTemp('still-ts-fresh-');
+    final dirCold = await Directory.systemTemp.createTemp('still-ts-cold-');
+    try {
+      final pathsOld = PortablePaths.discover(root: dirOld.path);
+      final pathsFresh = PortablePaths.discover(root: dirFresh.path);
+      final pathsCold = PortablePaths.discover(root: dirCold.path);
+      await Future.wait([
+        pathsOld.ensureLayout(),
+        pathsFresh.ensureLayout(),
+        pathsCold.ensureLayout(),
+      ]);
+      // Use distinct cert fixtures (a/b) for peers and cold receiver.
+      final idOld = await testLanIdentity(pathsOld, 'a');
+      final idFresh = await testLanIdentity(pathsFresh, 'a');
+      final idCold = await testLanIdentity(pathsCold, 'b');
+
+      final imgOld = File('${pathsOld.temporary}/old.png')
+        ..writeAsBytesSync(_makePng(11));
+      final imgFresh = File('${pathsFresh.temporary}/fresh.png')
+        ..writeAsBytesSync(_makePng(22));
+      final hashOld = await computeFileSha256(imgOld);
+      final hashFresh = await computeFileSha256(imgFresh);
+
+      final assetOld = _testAsset(
+        id: 'old-asset',
+        title: 'Older Wallpaper',
+        path: imgOld.path,
+        sha256: hashOld,
+      );
+      final assetFresh = _testAsset(
+        id: 'fresh-asset',
+        title: 'Fresher Wallpaper',
+        path: imgFresh.path,
+        sha256: hashFresh,
+      );
+
+      final assetsCold = <WallpaperAsset>[];
+      WallpaperAsset? appliedCold;
+
+      // Give peer-z (lexicographically AFTER peer-a so queried later) an OLDER apply timestamp,
+      // and peer-a (queried first) a NEWER apply timestamp.
+      final oldTime = DateTime.utc(2026, 12, 5, 10, 0, 0);
+      final freshTime = DateTime.utc(2026, 12, 5, 11, 30, 0);
+
+      final ctrlOld = WallpaperSyncController(
+        paths: pathsOld,
+        deviceId: 'peer-z-old',
+        deviceName: 'Old-PC',
+        assets: () => [assetOld],
+        currentDesktopAsset: () => assetOld,
+        lastManualApplyUtc: () => oldTime,
+        importFile: ({
+          required filePath,
+          required sha256,
+          required metadata,
+          required favorite,
+        }) async => assetOld,
+        applySyncedDesktop: (
+          asset, {
+          required eventId,
+          required sentAtUtc,
+          required checkAdmission,
+        }) async {},
+        setFavorite: (_, _) async {},
+        identityProvider: () async => idOld,
+        lanBindHost: '127.0.0.1',
+        enableLanDiscovery: false,
+      );
+      final ctrlFresh = WallpaperSyncController(
+        paths: pathsFresh,
+        deviceId: 'peer-a-fresh',
+        deviceName: 'Fresh-PC',
+        assets: () => [assetFresh],
+        currentDesktopAsset: () => assetFresh,
+        lastManualApplyUtc: () => freshTime,
+        importFile: ({
+          required filePath,
+          required sha256,
+          required metadata,
+          required favorite,
+        }) async => assetFresh,
+        applySyncedDesktop: (
+          asset, {
+          required eventId,
+          required sentAtUtc,
+          required checkAdmission,
+        }) async {},
+        setFavorite: (_, _) async {},
+        identityProvider: () async => idFresh,
+        lanBindHost: '127.0.0.1',
+        enableLanDiscovery: false,
+      );
+      final ctrlCold = WallpaperSyncController(
+        paths: pathsCold,
+        deviceId: 'cold-mac',
+        deviceName: 'Cold-Mac',
+        assets: () => assetsCold,
+        currentDesktopAsset: () => appliedCold,
+        importFile:
+            ({
+              required filePath,
+              required sha256,
+              required metadata,
+              required favorite,
+            }) async {
+              final copied = await File(filePath)
+                  .copy('${pathsCold.temporary}/$sha256.png');
+              final imported = _testAsset(
+                id: 'imported-$sha256',
+                title: metadata.title,
+                path: copied.path,
+                sha256: sha256,
+              );
+              assetsCold.add(imported);
+              return imported;
+            },
+        applySyncedDesktop:
+            (
+              asset, {
+              required eventId,
+              required sentAtUtc,
+              required checkAdmission,
+            }) async {
+              appliedCold = asset;
+            },
+        setFavorite: (_, _) async {},
+        identityProvider: () async => idCold,
+        lanBindHost: '127.0.0.1',
+        enableLanDiscovery: false,
+      );
+
+      await Future.wait([
+        ctrlOld.initialize(),
+        ctrlFresh.initialize(),
+        ctrlCold.initialize(),
+      ]);
+      await ctrlOld.setLanEnabled(true);
+      await ctrlFresh.setLanEnabled(true);
+      await ctrlCold.setLanEnabled(true);
+
+      // Pair ctrlCold with both ctrlOld and ctrlFresh.
+      final reqOld = await ctrlOld.createLanPairingRequest();
+      final invOld = await ctrlCold.acceptLanPairingRequest(reqOld);
+      await ctrlOld.completeLanPairing(invOld);
+
+      final reqFresh = await ctrlFresh.createLanPairingRequest();
+      final invFresh = await ctrlCold.acceptLanPairingRequest(reqFresh);
+      await ctrlFresh.completeLanPairing(invFresh);
+
+      await ctrlCold.probePairedPeers();
+      await ctrlCold.catchUpFromOnlinePeers();
+      expect(appliedCold?.contentHash, hashFresh);
+      expect(appliedCold?.title, 'Fresher Wallpaper');
+
+      ctrlOld.dispose();
+      ctrlFresh.dispose();
+      ctrlCold.dispose();
+    } finally {
+      await dirOld.delete(recursive: true);
+      await dirFresh.delete(recursive: true);
+      await dirCold.delete(recursive: true);
+    }
+  });
+
+  test(
+    'Cloud 5-minute standby poll wakes immediately when LAN is disabled',
+    () async {
+      final dirA = await Directory.systemTemp.createTemp('still-wake-a-');
+      final dirB = await Directory.systemTemp.createTemp('still-wake-b-');
+      try {
+        final pathsA = PortablePaths.discover(root: dirA.path);
+        final pathsB = PortablePaths.discover(root: dirB.path);
+        await pathsA.ensureLayout();
+        await pathsB.ensureLayout();
+        final idA = await testLanIdentity(pathsA, 'a');
+        final idB = await testLanIdentity(pathsB, 'b');
+
+        var pollCount = 0;
+        final firstPoll = Completer<void>();
+        final secondPoll = Completer<void>();
+        final cloud =
+            _CountingCloudAuth(
+                deviceId: 'dev-b',
+                devices: [
+                  SyncDevice(
+                    id: 'dev-a',
+                    name: 'Peer-A',
+                    platform: 'windows',
+                    clientVersion: '0.1.2',
+                    lastSeenAt: DateTime.utc(2026, 12, 5),
+                    revoked: false,
+                  ),
+                ],
+              )
+              ..onRequest = (req) {
+                if (req.startsWith('GET ') && req.contains('events')) {
+                  pollCount++;
+                  if (pollCount == 1 && !firstPoll.isCompleted)
+                    firstPoll.complete();
+                  if (pollCount >= 2 && !secondPoll.isCompleted)
+                    secondPoll.complete();
+                }
+              };
+
+        final ctrlA = WallpaperSyncController(
+          paths: pathsA,
+          deviceId: 'dev-a',
+          assets: () => const [],
+          currentDesktopAsset: () => null,
+          importFile: ({
+            required filePath,
+            required sha256,
+            required metadata,
+            required favorite,
+          }) async => throw UnimplementedError(),
+          applySyncedDesktop: (
+            asset, {
+            required eventId,
+            required sentAtUtc,
+            required checkAdmission,
+          }) async {},
+          setFavorite: (_, _) async {},
+          identityProvider: () async => idA,
+          lanBindHost: '127.0.0.1',
+          enableLanDiscovery: false,
+        );
+        final ctrlB = WallpaperSyncController(
+          paths: pathsB,
+          deviceId: 'dev-b',
+          assets: () => const [],
+          currentDesktopAsset: () => null,
+          importFile: ({
+            required filePath,
+            required sha256,
+            required metadata,
+            required favorite,
+          }) async => throw UnimplementedError(),
+          applySyncedDesktop: (
+            asset, {
+            required eventId,
+            required sentAtUtc,
+            required checkAdmission,
+          }) async {},
+          setFavorite: (_, _) async {},
+          cloudAuth: cloud,
+          identityProvider: () async => idB,
+          lanBindHost: '127.0.0.1',
+          enableLanDiscovery: false,
+          cloudPollInterval: const Duration(milliseconds: 100),
+          cloudStandbyPollInterval: const Duration(minutes: 5),
+          startCloudPollImmediately: true,
+        );
+
+        await ctrlA.initialize();
+        await ctrlB.initialize();
+        await ctrlA.setLanEnabled(true);
+        await ctrlB.setLanEnabled(true);
+
+        final req = await ctrlA.createLanPairingRequest();
+        final inv = await ctrlB.acceptLanPairingRequest(req);
+        await ctrlA.completeLanPairing(inv);
+        await ctrlB.probePairedPeers();
+
+        // Enable Cloud while LAN covers dev-a: first poll enters 5-min standby sleep.
+        await ctrlB.setCloudEnabled(true);
+        await firstPoll.future.timeout(const Duration(seconds: 3));
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        expect(pollCount, 1);
+
+        // Disabling LAN must immediately wake the sleeping 5-minute standby timer.
+        await ctrlB.setLanEnabled(false);
+        await secondPoll.future.timeout(const Duration(seconds: 2));
+        expect(pollCount, greaterThanOrEqualTo(2));
+
+        ctrlA.dispose();
+        ctrlB.dispose();
+      } finally {
+        await dirA.delete(recursive: true);
+        await dirB.delete(recursive: true);
+      }
+    },
+  );
+
   testWidgets(
-    'SyncTransferStatusSection caps visible rows, hides progress bar on completed transfers, and exposes auto-rotation switch',
+    'SyncTransferStatusSection caps visible rows, hides progress bar on completed transfers, and keeps auto-rotation switch enabled when autoSendDesktop is off',
     (tester) async {
       late final Directory dir;
       late final WallpaperSyncController controller;
@@ -486,9 +843,11 @@ void main() {
           enableLanDiscovery: false,
         );
         await controller.initialize();
+        await controller.setAutoSendDesktop(false);
       });
       try {
         expect(maxTransferHistoryEntries, 20);
+        expect(controller.autoSendDesktop, isFalse);
 
         await tester.pumpWidget(
           MaterialApp(
@@ -504,10 +863,17 @@ void main() {
         );
         await tester.pump();
 
-        expect(
-          find.byKey(const ValueKey('wallpaper-sync-auto-rotation-switch')),
-          findsOneWidget,
+        final autoRotFinder = find.byKey(
+          const ValueKey('wallpaper-sync-auto-rotation-switch'),
         );
+        expect(autoRotFinder, findsOneWidget);
+        final before = controller.syncAutomaticRotation;
+        await tester.tap(autoRotFinder);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+        expect(controller.syncAutomaticRotation, !before);
         expect(find.byType(LinearProgressIndicator), findsNothing);
       } finally {
         await tester.runAsync(() async {

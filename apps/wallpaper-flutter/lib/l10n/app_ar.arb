@@ -1009,5 +1009,12 @@
   "importLandscapeOnly": "تفضيل الخلفيات الأفقية",
   "importLandscapeOnlyHint": "تخطي الصور العمودية عند الاستيراد من المصادر عبر الإنترنت وأثناء التبديل التلقائي.",
   "settingsDedicationTitle": "إهداءً إلى Vespera",
-  "settingsDedicationEyebrow": "إهداءً إلى"
+  "settingsDedicationEyebrow": "إهداءً إلى",
+  "wallpaperSyncClearFinished": "مسح",
+  "wallpaperSyncShowAllTransfers": "عرض الكل ({count})",
+  "wallpaperSyncShowFewerTransfers": "عرض أقل",
+  "wallpaperSyncLeaderLocal": "التنسيق التلقائي: هذا الجهاز يقود التبديل",
+  "wallpaperSyncLeaderRemote": "التنسيق التلقائي: يتابع {device}",
+  "wallpaperSyncAutoRotationTitle": "مزامنة التبديل التلقائي",
+  "wallpaperSyncAutoRotationSubtitle": "السماح للجهاز القائد المنتخب تلقائيًا بدفع التبديلات المجدولة دون تعارض بين الأجهزة."
 }

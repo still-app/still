@@ -1009,5 +1009,12 @@
   "importLandscapeOnly": "僅使用橫向桌面桌布",
   "importLandscapeOnlyHint": "擷取線上來源及自動輪播時略過直向圖片，避免寬螢幕桌面裁切變形。",
   "settingsDedicationTitle": "獻給 Vespera",
-  "settingsDedicationEyebrow": "獻給"
+  "settingsDedicationEyebrow": "獻給",
+  "wallpaperSyncClearFinished": "清空",
+  "wallpaperSyncShowAllTransfers": "展開全部（{count}）",
+  "wallpaperSyncShowFewerTransfers": "收合",
+  "wallpaperSyncLeaderLocal": "自動主從協同：目前由本機主控輪換",
+  "wallpaperSyncLeaderRemote": "自動主從協同：目前跟隨 {device} 輪換",
+  "wallpaperSyncAutoRotationTitle": "同步自動輪換桌布",
+  "wallpaperSyncAutoRotationSubtitle": "由自動選出的主控裝置推送定時輪換，避免多端互相覆寫。"
 }

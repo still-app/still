@@ -1009,5 +1009,12 @@
   "importLandscapeOnly": "横向きの壁紙のみ使用",
   "importLandscapeOnlyHint": "オンラインソースからの取得や自動切り替え時に縦向きの画像をスキップします。",
   "settingsDedicationTitle": "Vespera へ",
-  "settingsDedicationEyebrow": "捧ぐ"
+  "settingsDedicationEyebrow": "捧ぐ",
+  "wallpaperSyncClearFinished": "クリア",
+  "wallpaperSyncShowAllTransfers": "すべて表示（{count}）",
+  "wallpaperSyncShowFewerTransfers": "折りたたむ",
+  "wallpaperSyncLeaderLocal": "自動連携：このデバイスがローテーションを主導",
+  "wallpaperSyncLeaderRemote": "自動連携：{device} に追従中",
+  "wallpaperSyncAutoRotationTitle": "自動ローテーションを同期",
+  "wallpaperSyncAutoRotationSubtitle": "自動選出されたリーダー端末から定期切り替えを配信し、端末同士の上書きを防ぎます。"
 }

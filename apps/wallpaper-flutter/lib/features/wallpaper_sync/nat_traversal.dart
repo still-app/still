@@ -164,6 +164,7 @@ class UdpNatTraversal {
   RawDatagramSocket? _socket;
   StreamSubscription<RawSocketEvent>? _sub;
   NatEndpoint? _reflexiveEndpoint;
+  int _handlerSeq = 0;
   final Map<String, void Function(Datagram)> _packetHandlers = {};
 
   bool get running => _socket != null;
@@ -222,7 +223,7 @@ class UdpNatTraversal {
         final target = addrs.first;
         final req = buildStunBindingRequest();
         final completer = Completer<({String host, int port})?>();
-        final handlerKey = 'stun-${_clock().microsecondsSinceEpoch}';
+        final handlerKey = 'stun-${++_handlerSeq}';
         _packetHandlers[handlerKey] = (datagram) {
           if (completer.isCompleted) return;
           final parsed = parseStunBindingResponse(
@@ -257,15 +258,32 @@ class UdpNatTraversal {
   }
 
   /// Actively sends periodic UDP hole-punch datagrams to [remote] until a
-  /// matching reciprocal punch or ACK arrives from [expectedPeerDeviceId].
+  /// matching reciprocal punch or ACK arrives from [expectedPeerDeviceId]
+  /// carrying [expectedPeerCertPinPrefix].
+  ///
+  /// Note: UDP punching verifies reflexive NAT reachability and opens cone
+  /// mappings; authenticated wallpaper data transfer continues over mTLS TCP
+  /// (probing the punched reflexive host on the peer's mTLS port).
   Future<NatPunchResult> punchPeer({
     required NatEndpoint remote,
     required String localDeviceId,
     required String expectedPeerDeviceId,
     required String certPinPrefix,
+    required String expectedPeerCertPinPrefix,
     Duration duration = const Duration(milliseconds: 2500),
     Duration interval = const Duration(milliseconds: 150),
   }) async {
+    final normalizedExpectedPin = expectedPeerCertPinPrefix
+        .trim()
+        .toLowerCase();
+    final normalizedLocalPin = certPinPrefix.trim().toLowerCase();
+    if (normalizedExpectedPin.isEmpty || normalizedLocalPin.isEmpty) {
+      return NatPunchResult(
+        succeeded: false,
+        remoteHost: remote.host,
+        remotePort: remote.port,
+      );
+    }
     if (_socket == null) {
       final port = await start();
       if (port == null) {
@@ -288,14 +306,13 @@ class UdpNatTraversal {
 
     final sw = Stopwatch()..start();
     final completer = Completer<NatPunchResult>();
-    final handlerKey =
-        'punch-$expectedPeerDeviceId-${_clock().microsecondsSinceEpoch}';
+    final handlerKey = 'punch-$expectedPeerDeviceId-${++_handlerSeq}';
     final punchBytes = utf8.encode(
       jsonEncode({
         'type': 'still-punch-v1',
         'from': localDeviceId,
         'to': expectedPeerDeviceId,
-        'pin': certPinPrefix,
+        'pin': normalizedLocalPin,
       }),
     );
     final ackBytes = utf8.encode(
@@ -303,7 +320,7 @@ class UdpNatTraversal {
         'type': 'still-punch-ack-v1',
         'from': localDeviceId,
         'to': expectedPeerDeviceId,
-        'pin': certPinPrefix,
+        'pin': normalizedLocalPin,
       }),
     );
 
@@ -316,6 +333,11 @@ class UdpNatTraversal {
         if (type != 'still-punch-v1' && type != 'still-punch-ack-v1') return;
         if (decoded['from'] != expectedPeerDeviceId) return;
         if (decoded['to'] != localDeviceId) return;
+        final incomingPin = decoded['pin'];
+        if (incomingPin is! String ||
+            incomingPin.trim().toLowerCase() != normalizedExpectedPin) {
+          return;
+        }
         if (type == 'still-punch-v1') {
           try {
             socket.send(ackBytes, datagram.address, datagram.port);

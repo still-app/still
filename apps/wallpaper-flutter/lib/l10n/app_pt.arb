@@ -1009,5 +1009,12 @@
   "importLandscapeOnly": "Preferir imagens em paisagem",
   "importLandscapeOnlyHint": "Ignorar imagens verticais ao importar de fontes online e na rotação da área de trabalho.",
   "settingsDedicationTitle": "Para Vespera",
-  "settingsDedicationEyebrow": "PARA"
+  "settingsDedicationEyebrow": "PARA",
+  "wallpaperSyncClearFinished": "Limpar",
+  "wallpaperSyncShowAllTransfers": "Mostrar todos ({count})",
+  "wallpaperSyncShowFewerTransfers": "Mostrar menos",
+  "wallpaperSyncLeaderLocal": "Coordenação automática: este dispositivo lidera a rotação",
+  "wallpaperSyncLeaderRemote": "Coordenação automática: seguindo {device}",
+  "wallpaperSyncAutoRotationTitle": "Sincronizar rotações automáticas",
+  "wallpaperSyncAutoRotationSubtitle": "Permitir que o dispositivo líder eleito automaticamente envie rotações agendadas sem sobrescrições mútuas."
 }

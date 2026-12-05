@@ -333,6 +333,8 @@ class StillAppState extends ChangeNotifier {
       wallpaperSync: wallpaperSync,
       syncService: resolvedSyncService,
     );
+    wallpaperSync.onP2pMetadataChanged = () =>
+        unawaited(_wallpaperSyncBridge.publishP2pPresenceIfNeeded());
     _snapshots = ApplicationSnapshots(
       library: library,
       wallpaper: wallpaperSession,
@@ -407,7 +409,10 @@ class StillAppState extends ChangeNotifier {
       selectionEffects: _selectionEffects,
       isDisposed: () => _disposed,
       isInitializationComplete: () => initializationComplete,
-      onManualDesktopApply: (utc) => _lastManualDesktopApplyUtc = utc,
+      onManualDesktopApply: (utc) {
+        _lastManualDesktopApplyUtc = utc;
+        runtime.deferNextRotation();
+      },
       recordError: _recordError,
       notifyHost: _notifyIfActive,
     )..bind();

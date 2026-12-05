@@ -154,9 +154,7 @@ class WallpaperSyncPanel extends StatelessWidget {
             title: Text(l10n.wallpaperSyncAutoRotationTitle),
             subtitle: Text(l10n.wallpaperSyncAutoRotationSubtitle),
             value: controller.syncAutomaticRotation,
-            onChanged: controller.autoSendDesktop
-                ? controller.setSyncAutomaticRotation
-                : null,
+            onChanged: controller.setSyncAutomaticRotation,
           ),
           StillGlassSwitchListTile(
             key: const ValueKey('wallpaper-sync-respect-manual-switch'),

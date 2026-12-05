@@ -67,6 +67,8 @@ class WallpaperSyncRuntime {
   }) : _deviceIdProvider = deviceIdProvider,
        _lanBindPortProvider = lanBindPortProvider,
        _activeDesktopAsset = activeDesktopAsset,
+       _lastManualApplyUtc = lastManualApplyUtc,
+       _lastAppliedSyncUtc = lastAppliedSyncUtc,
        _tempDirectory = paths.temporary,
        _clock = clock,
        _directory = directory {
@@ -110,6 +112,7 @@ class WallpaperSyncRuntime {
       onPeerUnpaired: (id) async {
         inbound.cancelPeer(id);
         await directory.unpairPeer(id);
+        wakeCloudPollLoop();
       },
       identityProvider: identityProvider,
       bindLocalIdentity: directory.bindLocalIdentity,
@@ -164,6 +167,8 @@ class WallpaperSyncRuntime {
   final String Function() _deviceIdProvider;
   final int Function() _lanBindPortProvider;
   final WallpaperAsset? Function() _activeDesktopAsset;
+  final DateTime? Function() _lastManualApplyUtc;
+  final DateTime? Function() _lastAppliedSyncUtc;
   final String _tempDirectory;
   String get deviceId => _deviceIdProvider();
   final String lanBindHost;
@@ -198,12 +203,22 @@ class WallpaperSyncRuntime {
   final Map<String, String> blobPathsBySha256 = {};
 
   int _lastConfiguredLanPort = 0;
+  int _tempFileSeq = 0;
+  DateTime? _lastDesktopEffectiveAtUtc;
   List<String> _cachedLanHosts = const [];
   List<String> get advertisedLanHosts => List.unmodifiable(_cachedLanHosts);
   bool _cloudLoopActive = false;
   int _cloudLoopEpoch = 0;
   Timer? _cloudDelayTimer;
   Completer<void>? _cloudDelayWake;
+
+  void noteLiveDesktopEffectiveAt(DateTime utc) {
+    final normalized = utc.toUtc();
+    if (_lastDesktopEffectiveAtUtc == null ||
+        normalized.isAfter(_lastDesktopEffectiveAtUtc!)) {
+      _lastDesktopEffectiveAtUtc = normalized;
+    }
+  }
 
   Future<List<String>> refreshLanHosts() async {
     _cachedLanHosts = await listUsableLanHosts();
@@ -376,12 +391,20 @@ class WallpaperSyncRuntime {
             hosts: _cachedLanHosts,
           ),
           onPeerSeen: _directory.mergeDiscoveredPeer,
-          onPeersStale: _directory.markPeersOffline,
+          onPeersStale: (ids) {
+            _directory.markPeersOffline(ids);
+            wakeCloudPollLoop();
+          },
         );
+      }
+      if (!cloudEnabled) {
+        await natTraversal.stop();
       }
     } else {
       await discovery.stop();
       await lanTransport.stop();
+      await natTraversal.stop();
+      wakeCloudPollLoop();
     }
 
     final shouldPollCloud = cloudEnabled && cloudTransport?.available == true;
@@ -524,6 +547,28 @@ class WallpaperSyncRuntime {
     activeTokens.clear();
   }
 
+  Future<DateTime> _resolveLiveDesktopEffectiveAtUtc(
+    WallpaperAsset asset,
+    File file,
+  ) async {
+    DateTime? latest = _lastDesktopEffectiveAtUtc;
+    void consider(DateTime? candidate) {
+      if (candidate == null) return;
+      final utc = candidate.toUtc();
+      if (latest == null || utc.isAfter(latest!)) latest = utc;
+    }
+
+    consider(_lastManualApplyUtc());
+    consider(_lastAppliedSyncUtc());
+    if (latest != null) return latest!;
+    if (asset.createdAt != null) return asset.createdAt!.toUtc();
+    try {
+      return (await file.lastModified()).toUtc();
+    } on Object {
+      return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    }
+  }
+
   Future<Map<String, Object?>?> _handleDesktopSnapshotRequest() async {
     final asset = _activeDesktopAsset();
     if (asset == null) return null;
@@ -531,7 +576,11 @@ class WallpaperSyncRuntime {
     if (!await file.exists()) return null;
     final item = await buildSyncItemFromAsset(asset, favorite: asset.favorite);
     rememberBlobPath(item.sha256, asset.assetPath);
-    return {'sentAtUtc': serverNowUtc.toIso8601String(), 'item': item.toJson()};
+    final effectiveAtUtc = await _resolveLiveDesktopEffectiveAtUtc(asset, file);
+    return {
+      'sentAtUtc': effectiveAtUtc.toIso8601String(),
+      'item': item.toJson(),
+    };
   }
 
   /// Torrent-style multi-peer blob fetch: tries online paired peers sorted by
@@ -562,7 +611,7 @@ class WallpaperSyncRuntime {
       final stagingDir = Directory(_tempDirectory);
       await stagingDir.create(recursive: true);
       final part = File(
-        '$_tempDirectory${Platform.pathSeparator}peer-mesh-$expected-${_clock().microsecondsSinceEpoch}.part',
+        '$_tempDirectory${Platform.pathSeparator}peer-mesh-$expected-${++_tempFileSeq}.part',
       );
       IOSink? partSink;
       try {

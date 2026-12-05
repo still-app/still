@@ -298,6 +298,8 @@ final class WallpaperSyncStateBridge {
     }());
   }
 
+  Future<void> publishP2pPresenceIfNeeded() => _syncCloudP2pPresence();
+
   Future<void> _syncCloudP2pPresence() async {
     if (!account.signedIn ||
         !wallpaperSync.pluginEnabled ||

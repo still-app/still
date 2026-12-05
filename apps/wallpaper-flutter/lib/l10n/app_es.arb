@@ -1009,5 +1009,12 @@
   "importLandscapeOnly": "Preferir fondos horizontales",
   "importLandscapeOnlyHint": "Omitir imágenes verticales al importar desde fuentes en línea y durante la rotación del escritorio.",
   "settingsDedicationTitle": "Para Vespera",
-  "settingsDedicationEyebrow": "PARA"
+  "settingsDedicationEyebrow": "PARA",
+  "wallpaperSyncClearFinished": "Limpiar",
+  "wallpaperSyncShowAllTransfers": "Mostrar todo ({count})",
+  "wallpaperSyncShowFewerTransfers": "Mostrar menos",
+  "wallpaperSyncLeaderLocal": "Coordinación automática: Este dispositivo dirige la rotación",
+  "wallpaperSyncLeaderRemote": "Coordinación automática: Siguiendo a {device}",
+  "wallpaperSyncAutoRotationTitle": "Sincronizar rotaciones automáticas",
+  "wallpaperSyncAutoRotationSubtitle": "Permite que el dispositivo líder elegido automáticamente envíe las rotaciones programadas sin que los dispositivos se sobrescriban entre sí."
 }

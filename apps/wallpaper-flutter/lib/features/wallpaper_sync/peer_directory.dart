@@ -12,11 +12,13 @@ class WallpaperSyncPeerDirectory {
     required this.store,
     required this.onChanged,
     this.onPairedPeerOnline,
+    this.onPairedPeerOffline,
   });
 
   final WallpaperSyncPeerStore store;
   final void Function() onChanged;
   final void Function(LanPeer peer)? onPairedPeerOnline;
+  final void Function(Set<String> offlineDeviceIds)? onPairedPeerOffline;
 
   final Map<String, LanPeer> _peersById = {};
   final List<DeviceGroup> _groups = [];
@@ -220,11 +222,20 @@ class WallpaperSyncPeerDirectory {
   }
 
   void markPeersOffline(Set<String> ids) {
+    final transitionedPaired = <String>{};
     for (final id in ids) {
       final existing = _peersById[id];
-      if (existing != null) _peersById[id] = existing.copyWith(online: false);
+      if (existing != null) {
+        if (existing.paired && existing.online) {
+          transitionedPaired.add(id);
+        }
+        _peersById[id] = existing.copyWith(online: false);
+      }
     }
     onChanged();
+    if (transitionedPaired.isNotEmpty) {
+      onPairedPeerOffline?.call(transitionedPaired);
+    }
   }
 
   Future<void> syncGroupsFromCloud(
