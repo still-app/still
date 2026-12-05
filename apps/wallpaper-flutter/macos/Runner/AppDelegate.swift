@@ -50,7 +50,6 @@ class AppDelegate: FlutterAppDelegate {
   private var trayLanguage: String?
 
   override func applicationDidFinishLaunching(_ notification: Notification) {
-    super.applicationDidFinishLaunching(notification)
     // NSApplication may treat a second terminate() while terminateLater is
     // pending as an immediate termination. Route menu/Cmd-Q through our guard.
     if let menu = NSApp.mainMenu { routeQuitActions(in: menu) }
@@ -118,7 +117,12 @@ class AppDelegate: FlutterAppDelegate {
     _ sender: NSApplication,
     hasVisibleWindows flag: Bool
   ) -> Bool {
-    if !flag { showMainWindow() }
+    guard let window = sender.windows.first(where: { $0 is MainFlutterWindow }) as? MainFlutterWindow else {
+      return true
+    }
+    if !flag || !window.isVisible || window.isMiniaturized || !window.occlusionState.contains(.visible) {
+      window.showWindow()
+    }
     return true
   }
 
