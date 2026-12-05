@@ -1009,5 +1009,12 @@
   "importLandscapeOnly": "Только альбомные обои",
   "importLandscapeOnlyHint": "Пропускать вертикальные изображения при загрузке из онлайн-источников и во время автосмены.",
   "settingsDedicationTitle": "Для Vespera",
-  "settingsDedicationEyebrow": "ДЛЯ"
+  "settingsDedicationEyebrow": "ДЛЯ",
+  "wallpaperSyncClearFinished": "Очистить",
+  "wallpaperSyncShowAllTransfers": "Показать все ({count})",
+  "wallpaperSyncShowFewerTransfers": "Свернуть",
+  "wallpaperSyncLeaderLocal": "Автокоординация: это устройство управляет сменой",
+  "wallpaperSyncLeaderRemote": "Автокоординация: следует за {device}",
+  "wallpaperSyncAutoRotationTitle": "Синхронизировать автосмену",
+  "wallpaperSyncAutoRotationSubtitle": "Позволяет автоматически выбранному ведущему устройству отправлять плановые смены без взаимных перезаписей."
 }

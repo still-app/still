@@ -5,24 +5,52 @@ import '../../../widgets/pages/page_components.dart';
 import '../controller.dart';
 import '../models.dart';
 
-class SyncTransferStatusSection extends StatelessWidget {
+const _defaultVisibleTransferCount = 5;
+
+class SyncTransferStatusSection extends StatefulWidget {
   const SyncTransferStatusSection({super.key, required this.controller});
 
   final WallpaperSyncController controller;
 
   @override
+  State<SyncTransferStatusSection> createState() =>
+      _SyncTransferStatusSectionState();
+}
+
+class _SyncTransferStatusSectionState extends State<SyncTransferStatusSection> {
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final transfers = controller.transfers;
+    final transfers = widget.controller.transfers;
     final colorScheme = Theme.of(context).colorScheme;
+    final hasFinished = transfers.any((t) => !t.canCancel);
+    final visible =
+        _expanded || transfers.length <= _defaultVisibleTransferCount
+        ? transfers
+        : transfers.sublist(0, _defaultVisibleTransferCount);
+
     return TonalSection(
       key: const ValueKey('wallpaper-sync-transfers'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            l10n.wallpaperSyncTransfersTitle,
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.wallpaperSyncTransfersTitle,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              if (hasFinished)
+                TextButton(
+                  key: const ValueKey('clear-finished-transfers'),
+                  onPressed: widget.controller.clearFinishedTransfers,
+                  child: Text(l10n.wallpaperSyncClearFinished),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           if (transfers.isEmpty)
@@ -31,11 +59,27 @@ class SyncTransferStatusSection extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(color: colorScheme.onSurfaceVariant),
             )
-          else
-            for (var i = 0; i < transfers.length; i++) ...[
-              _TransferRow(controller: controller, record: transfers[i]),
-              if (i != transfers.length - 1) const Divider(height: 16),
+          else ...[
+            for (var i = 0; i < visible.length; i++) ...[
+              _TransferRow(controller: widget.controller, record: visible[i]),
+              if (i != visible.length - 1) const Divider(height: 16),
             ],
+            if (transfers.length > _defaultVisibleTransferCount) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: const ValueKey('toggle-all-transfers'),
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  child: Text(
+                    _expanded
+                        ? l10n.wallpaperSyncShowFewerTransfers
+                        : l10n.wallpaperSyncShowAllTransfers(transfers.length),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     );
@@ -108,7 +152,7 @@ class _TransferRow extends StatelessWidget {
               ),
           ],
         ),
-        if (record.canCancel || record.progress != null) ...[
+        if (record.canCancel) ...[
           const SizedBox(height: 6),
           LinearProgressIndicator(value: record.progress),
         ],

@@ -1216,5 +1216,26 @@
     "description": "Settings label for importLandscapeOnlyHint"
   },
   "settingsDedicationTitle": "For Vespera",
-  "settingsDedicationEyebrow": "FOR"
+  "settingsDedicationEyebrow": "FOR",
+  "wallpaperSyncClearFinished": "Clear",
+  "wallpaperSyncShowAllTransfers": "Show all ({count})",
+  "@wallpaperSyncShowAllTransfers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wallpaperSyncShowFewerTransfers": "Show less",
+  "wallpaperSyncLeaderLocal": "Auto coordination: This device leads rotation",
+  "wallpaperSyncLeaderRemote": "Auto coordination: Following {device}",
+  "@wallpaperSyncLeaderRemote": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "wallpaperSyncAutoRotationTitle": "Sync automatic rotations",
+  "wallpaperSyncAutoRotationSubtitle": "Let the automatically elected leader push scheduled rotations without devices overwriting each other."
 }

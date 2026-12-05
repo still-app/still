@@ -1009,5 +1009,12 @@
   "importLandscapeOnly": "Querformat-Hintergrundbilder bevorzugen",
   "importLandscapeOnlyHint": "Hochformatbilder beim Import aus Online-Quellen und beim Desktop-Wechsel überspringen.",
   "settingsDedicationTitle": "Für Vespera",
-  "settingsDedicationEyebrow": "FÜR"
+  "settingsDedicationEyebrow": "FÜR",
+  "wallpaperSyncClearFinished": "Leeren",
+  "wallpaperSyncShowAllTransfers": "Alle anzeigen ({count})",
+  "wallpaperSyncShowFewerTransfers": "Weniger anzeigen",
+  "wallpaperSyncLeaderLocal": "Automatische Koordination: Dieses Gerät steuert den Wechsel",
+  "wallpaperSyncLeaderRemote": "Automatische Koordination: Folgt {device}",
+  "wallpaperSyncAutoRotationTitle": "Automatische Wechsel synchronisieren",
+  "wallpaperSyncAutoRotationSubtitle": "Lässt das automatisch gewählte Hauptgerät geplante Wechsel senden, ohne dass sich Geräte gegenseitig überschreiben."
 }

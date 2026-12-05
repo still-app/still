@@ -15,8 +15,14 @@ class LanHttpClient {
   final LanTlsIdentity Function() identity;
   final Map<HttpClient, String> _active = {};
   final Map<String, String> _preferredHosts = {};
+  final Map<String, Duration> _peerRtt = {};
+
+  Duration? lastRttForPeer(String peerId) => _peerRtt[peerId];
+  String? preferredHostForPeer(String peerId) => _preferredHosts[peerId];
+
   void abortPeer(String peerId) {
     _preferredHosts.remove(peerId);
+    _peerRtt.remove(peerId);
     for (final entry in _active.entries.toList()) {
       if (entry.value == peerId) {
         entry.key.close(force: true);
@@ -27,6 +33,7 @@ class LanHttpClient {
 
   void abortAll() {
     _preferredHosts.clear();
+    _peerRtt.clear();
     for (final client in _active.keys.toList()) {
       client.close(force: true);
     }
@@ -198,22 +205,85 @@ class LanHttpClient {
     }
   }
 
+  /// Races all candidate hosts concurrently (Happy-Eyeballs) over mTLS and
+  /// pins the fastest verified endpoint + measured RTT for [peer].
   Future<bool> probePeer(
     LanPeer peer, {
     SyncCancelToken? cancelToken,
     Duration timeout = const Duration(seconds: 4),
   }) async {
+    final hosts = peer.candidateHosts;
+    if (hosts.isEmpty) return false;
+    final raceToken = SyncCancelToken();
+    cancelToken?.onCancel(raceToken.cancel);
+    final winner = Completer<({String host, Duration rtt})?>();
+    var remaining = hosts.length;
+
+    Future<void> probeHost(String host) async {
+      final sw = Stopwatch()..start();
+      HttpClient? client;
+      try {
+        raceToken.throwIfCancelled();
+        client = _open(peer, raceToken)..connectionTimeout = timeout;
+        final response = await _sendToHost(
+          client,
+          host,
+          peer,
+          'GET',
+          '/v2/lan/pair/status',
+          timeout: timeout,
+        );
+        final bytes = await _readBounded(response, 64 * 1024, raceToken);
+        if (response.statusCode == HttpStatus.ok && bytes.isNotEmpty) {
+          final decoded = jsonDecode(utf8.decode(bytes));
+          if (decoded is Map &&
+              decoded['paired'] == true &&
+              decoded['deviceId'] == peer.deviceId &&
+              !winner.isCompleted) {
+            winner.complete((host: host, rtt: sw.elapsed));
+            raceToken.cancel();
+            return;
+          }
+        }
+      } on Object {
+        // Individual candidate path failed or lost the race.
+      } finally {
+        if (client != null) _close(client);
+        remaining--;
+        if (remaining == 0 && !winner.isCompleted) {
+          winner.complete(null);
+        }
+      }
+    }
+
+    for (final host in hosts) {
+      unawaited(probeHost(host));
+    }
+    final result = await winner.future;
+    if (result == null) return false;
+    _preferredHosts[peer.deviceId] = result.host;
+    _peerRtt[peer.deviceId] = result.rtt;
+    return true;
+  }
+
+  Future<Map<String, Object?>?> fetchLiveDesktop({
+    required LanPeer peer,
+    SyncCancelToken? cancelToken,
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
     try {
-      final status = await jsonRequest(
+      final decoded = await jsonRequest(
         peer: peer,
         method: 'GET',
-        path: '/v2/lan/pair/status',
+        path: '/v2/lan/desktop',
         timeout: timeout,
         cancelToken: cancelToken,
       );
-      return status['paired'] == true && status['deviceId'] == peer.deviceId;
-    } on Object {
-      return false;
+      if (decoded['hasDesktop'] != true) return null;
+      return decoded;
+    } on LanTransportException catch (e) {
+      if (e.statusCode == HttpStatus.notFound) return null;
+      rethrow;
     }
   }
 

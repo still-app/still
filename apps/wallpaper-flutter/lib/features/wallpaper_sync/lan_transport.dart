@@ -34,6 +34,7 @@ class LanTransport {
     required this.bindLocalIdentity,
     this.onAckReceived,
     this.onFeedManifestRequested,
+    this.onDesktopSnapshotRequested,
     this.tempDirectory,
     DateTime Function()? clock,
   }) : assert(localDeviceId != null || localDeviceIdProvider != null),
@@ -65,6 +66,7 @@ class LanTransport {
     required int limit,
   })?
   onFeedManifestRequested;
+  final Future<Map<String, Object?>?> Function()? onDesktopSnapshotRequested;
   final String? tempDirectory;
   final DateTime Function() _clock;
   late final LanHttpClient _client;
@@ -287,11 +289,25 @@ class LanTransport {
     if (running) await _refreshListener();
   }
 
+  Duration? lastRttForPeer(String deviceId) => _client.lastRttForPeer(deviceId);
+  String? preferredHostForPeer(String deviceId) =>
+      _client.preferredHostForPeer(deviceId);
+
   Future<bool> probePeer(
     LanPeer peer, {
     SyncCancelToken? cancelToken,
     Duration timeout = const Duration(seconds: 4),
   }) => _client.probePeer(peer, cancelToken: cancelToken, timeout: timeout);
+
+  Future<Map<String, Object?>?> fetchLiveDesktop({
+    required LanPeer peer,
+    SyncCancelToken? cancelToken,
+    Duration timeout = const Duration(seconds: 6),
+  }) => _client.fetchLiveDesktop(
+    peer: peer,
+    cancelToken: cancelToken,
+    timeout: timeout,
+  );
 
   Future<bool> pushBlob({
     required LanPeer peer,
@@ -390,6 +406,22 @@ class LanTransport {
       }
       if (path == '/v2/lan/pair/status' && method == 'GET') {
         await _json(request, 200, {'paired': true, 'deviceId': localDeviceId});
+        return;
+      }
+      if (path == '/v2/lan/desktop' && method == 'GET') {
+        final snapshot = await onDesktopSnapshotRequested?.call();
+        if (snapshot == null) {
+          await _json(request, 200, {
+            'hasDesktop': false,
+            'deviceId': localDeviceId,
+          });
+        } else {
+          await _json(request, 200, {
+            'hasDesktop': true,
+            'deviceId': localDeviceId,
+            ...snapshot,
+          });
+        }
         return;
       }
       if (path == '/v2/lan/unpair' && method == 'POST') {

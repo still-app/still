@@ -1009,5 +1009,12 @@
   "importLandscapeOnly": "Preferisci sfondi orizzontali",
   "importLandscapeOnlyHint": "Salta le immagini verticali durante l'importazione da fonti online e la rotazione del desktop.",
   "settingsDedicationTitle": "Per Vespera",
-  "settingsDedicationEyebrow": "PER"
+  "settingsDedicationEyebrow": "PER",
+  "wallpaperSyncClearFinished": "Pulisci",
+  "wallpaperSyncShowAllTransfers": "Mostra tutti ({count})",
+  "wallpaperSyncShowFewerTransfers": "Mostra meno",
+  "wallpaperSyncLeaderLocal": "Coordinamento automatico: questo dispositivo guida la rotazione",
+  "wallpaperSyncLeaderRemote": "Coordinamento automatico: segue {device}",
+  "wallpaperSyncAutoRotationTitle": "Sincronizza rotazioni automatiche",
+  "wallpaperSyncAutoRotationSubtitle": "Consenti al dispositivo leader eletto automaticamente di inviare le rotazioni programmate senza sovrascritture reciproche."
 }

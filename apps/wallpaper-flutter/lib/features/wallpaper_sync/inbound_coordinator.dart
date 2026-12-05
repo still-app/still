@@ -47,6 +47,7 @@ class WallpaperSyncInboundCoordinator {
     this.onWifiPaused,
     this.markEventProcessed,
     this.byosConfigProvider,
+    this.tryDownloadFromPeers,
     this.tempDirectory,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -63,6 +64,18 @@ class WallpaperSyncInboundCoordinator {
   final void Function(bool paused)? onWifiPaused;
   final Future<void> Function(String eventId)? markEventProcessed;
   final ByosStorageConfig Function()? byosConfigProvider;
+
+  /// Optional Torrent-style P2P blob fetcher tried BEFORE hitting public CDNs,
+  /// BYOS, or the official Still Cloud relay. Must return `true` only when
+  /// verified bytes were written to `sink`, and `false` (leaving `sink` clean)
+  /// when no online peer has the blob.
+  final Future<bool> Function(
+    SyncWallpaperItem item,
+    IOSink sink,
+    void Function(int receivedBytes, int totalBytes) onProgress,
+    SyncCancelToken cancelToken,
+  )?
+  tryDownloadFromPeers;
   final String? tempDirectory;
   final DateTime Function() _clock;
   final Map<String, Set<SyncCancelToken>> _peerTokens = {};
@@ -371,6 +384,17 @@ class WallpaperSyncInboundCoordinator {
             cancelToken: token,
             checkAdmission: checkpoint,
             downloadBlob: (item, sink, progress, ct) async {
+              // Tier 1 (Torrent-style): try online P2P peers before touching
+              // external CDNs, BYOS, or official Still Cloud relay.
+              if (tryDownloadFromPeers != null) {
+                final fetchedFromPeer = await tryDownloadFromPeers!(
+                  item,
+                  sink,
+                  progress,
+                  ct,
+                );
+                if (fetchedFromPeer) return;
+              }
               await checkCloudDownloadPolicy?.call();
               onWifiPaused?.call(false);
               if (!item.blobUploaded) {

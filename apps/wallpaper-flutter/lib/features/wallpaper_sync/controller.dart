@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -14,7 +13,9 @@ import 'cloud_transport.dart';
 import 'inbound_coordinator.dart';
 import 'lan_identity.dart';
 import 'lan_transport.dart';
+import 'mesh_coordinator.dart';
 import 'models.dart';
+import 'nat_traversal.dart';
 import 'outbound_outbox.dart';
 import 'peer_directory.dart';
 import 'peer_store.dart';
@@ -46,6 +47,7 @@ class WallpaperSyncController extends ChangeNotifier {
     int lanDiscoveryPort = defaultLanDiscoveryPort,
     Duration cloudPollInterval = const Duration(seconds: 20),
     Duration cloudLongPollWait = const Duration(seconds: 20),
+    Duration cloudStandbyPollInterval = defaultCloudStandbyPollInterval,
     bool startCloudPollImmediately = false,
     Duration autoSendDebounce = const Duration(milliseconds: 1500),
     List<Duration> outboxBackoffSchedule = defaultOutboxBackoffSchedule,
@@ -71,6 +73,7 @@ class WallpaperSyncController extends ChangeNotifier {
       store: store,
       onChanged: _safeNotify,
       onPairedPeerOnline: _handlePairedPeerOnline,
+      onPairedPeerOffline: (_) => _runtime.wakeCloudPollLoop(),
     );
     _outbox = WallpaperSyncOutboundOutbox(
       autoSendDebounce: autoSendDebounce,
@@ -113,6 +116,7 @@ class WallpaperSyncController extends ChangeNotifier {
       lanDiscoveryPort: lanDiscoveryPort,
       cloudPollInterval: cloudPollInterval,
       cloudLongPollWait: cloudLongPollWait,
+      cloudStandbyPollInterval: cloudStandbyPollInterval,
       startCloudPollImmediately: startCloudPollImmediately,
       cloudAuth: cloudAuth,
       directory: _directory,
@@ -141,8 +145,23 @@ class WallpaperSyncController extends ChangeNotifier {
       onWifiPaused: _setWifiPaused,
       checkCloudDownloadPolicy: _downloadPolicy?.check,
       onDesktopAppliedSha256: _outbox.noteSyncedSha256,
+      isLanMeshCoveringCloud: () => _mesh.isLanMeshCoveringCloud(),
       byosConfigProvider: () => _byosConfig,
       onChanged: _safeNotify,
+      clock: _clock,
+    );
+    _mesh = WallpaperSyncMeshCoordinator(
+      deviceId: () => this.deviceId,
+      isActive: () => _pluginEnabled && !_suspended,
+      isDisposed: () => _disposed,
+      state: () => _state,
+      runtime: _runtime,
+      directory: _directory,
+      outbox: _outbox,
+      currentDesktopAsset: _currentDesktopAsset,
+      cloudDevices: () => cloudDevices,
+      onChanged: _safeNotify,
+      onP2pMetadataChanged: () => onP2pMetadataChanged?.call(),
       clock: _clock,
     );
   }
@@ -164,6 +183,8 @@ class WallpaperSyncController extends ChangeNotifier {
   late final WallpaperSyncPeerDirectory _directory;
   late final WallpaperSyncOutboundOutbox _outbox;
   late final WallpaperSyncRuntime _runtime;
+  late final WallpaperSyncMeshCoordinator _mesh;
+  VoidCallback? onP2pMetadataChanged;
 
   WallpaperSyncPersistedState _state = const WallpaperSyncPersistedState();
   ByosStorageConfig _byosConfig = const ByosStorageConfig();
@@ -217,6 +238,12 @@ class WallpaperSyncController extends ChangeNotifier {
   String? get lastError => _lastError;
   List<WallpaperAsset> get currentAssets => _assets();
   WallpaperAsset? get currentDesktop => _currentDesktopAsset();
+  NatEndpoint? get localNatEndpoint => _runtime.natTraversal.reflexiveEndpoint;
+
+  String get activeRotationLeaderId => _mesh.activeRotationLeaderId;
+  bool get isRotationLeader => activeRotationLeaderId == deviceId;
+  String? get activeRotationLeaderName => _mesh.activeRotationLeaderName;
+  void clearFinishedTransfers() => _runtime.clearFinishedTransfers();
 
   DateTime? get effectiveLastManualApplyUtc {
     final persisted = _state.lastManualApplyAtUtc;
@@ -248,6 +275,11 @@ class WallpaperSyncController extends ChangeNotifier {
       }
       if (_pluginEnabled && !_suspended && _state.lanEnabled) {
         unawaited(probePairedPeers());
+        if (_runtime.enableLanDiscovery &&
+            _state.cloudEnabled &&
+            _runtime.cloudTransport?.available == true) {
+          unawaited(discoverNatEndpoint());
+        }
       }
     } catch (_) {
       _initFuture = null;
@@ -312,6 +344,9 @@ class WallpaperSyncController extends ChangeNotifier {
         _runtime.wakeCloudPollLoop();
         unawaited(_directory.syncGroupsFromCloud(_runtime.cloudTransport!));
         unawaited(pollCloudNow());
+        if (_state.lanEnabled && _runtime.enableLanDiscovery) {
+          unawaited(discoverNatEndpoint());
+        }
         if (_state.pendingLiveDesktop != null) unawaited(flushPendingOutbox());
       }
     } else if (!signedIn) {
@@ -336,6 +371,7 @@ class WallpaperSyncController extends ChangeNotifier {
   Future<void> recordManualDesktopApply(DateTime localAppliedAtUtc) async {
     if (_disposed) return;
     final adjusted = localAppliedAtUtc.toUtc().add(_runtime.serverClockOffset);
+    _runtime.noteLiveDesktopEffectiveAt(adjusted);
     final current = _state.lastManualApplyAtUtc;
     if (current != null && !adjusted.isAfter(current)) return;
     _state = _state.copyWith(lastManualApplyAtUtc: adjusted);
@@ -356,84 +392,21 @@ class WallpaperSyncController extends ChangeNotifier {
     if (_state.cloudEnabled && _runtime.cloudTransport?.available == true) {
       _runtime.wakeCloudPollLoop();
       unawaited(pollCloudNow());
+      if (_state.lanEnabled && _runtime.enableLanDiscovery) {
+        unawaited(discoverNatEndpoint());
+      }
     }
     if (_state.pendingLiveDesktop != null) unawaited(flushPendingOutbox());
   }
 
-  bool _probingPeers = false;
-
-  Future<void> probePairedPeers() async {
-    if (_disposed ||
-        !_pluginEnabled ||
-        _suspended ||
-        !_state.lanEnabled ||
-        !_runtime.lanTransport.running ||
-        _probingPeers) {
-      return;
-    }
-    final peers = _directory.lanPeers
-        .where((p) => p.paired && p.candidateHosts.isNotEmpty)
-        .toList(growable: false);
-    if (peers.isEmpty) return;
-    _probingPeers = true;
-    try {
-      await Future.wait(
-        peers.map((peer) async {
-          final reachable = await _runtime.lanTransport.probePeer(peer);
-          if (_disposed || !_pluginEnabled || _suspended || !reachable) return;
-          _directory.mergeDiscoveredPeer(
-            peer.copyWith(online: true, lastSeenUtc: _clock().toUtc()),
-          );
-        }),
-      );
-    } finally {
-      _probingPeers = false;
-    }
-  }
-
-  Map<String, Object?>? buildLocalP2pMetadata() {
-    if (!_runtime.lanTransport.running) return null;
-    final port = _runtime.lanTransport.boundPort;
-    final pem = _runtime.lanTransport.localCertificatePem;
-    final pin = _runtime.lanTransport.localCertificateSha256;
-    if (port == null || port <= 0 || pem == null || pin == null) return null;
-    final hosts = List<String>.of(_runtime.advertisedLanHosts);
-    Map<String, Object?> payload(List<String> hostSlice) => {
-      'protocolVersion': 2,
-      'lanPort': port,
-      'hosts': hostSlice,
-      'certificatePem': pem,
-      'certificateSha256': pin,
-      'receiveEnabled': _state.receiveEnabled,
-    };
-    while (hosts.length > 1 &&
-        utf8.encode(jsonEncode(payload(hosts))).length > 4000) {
-      hosts.removeLast();
-    }
-    final candidate = payload(hosts);
-    if (utf8.encode(jsonEncode(candidate)).length > 4096) return null;
-    return candidate;
-  }
-
-  Future<void> ingestCloudDevices(List<SyncDevice> devices) async {
-    if (_disposed || devices.isEmpty) return;
-    final trustChanged = await _directory.upsertCloudP2pPeers(
-      localDeviceId: deviceId,
-      devices: devices,
-      nowUtc: _clock().toUtc(),
-    );
-    if (_disposed) return;
-    if (trustChanged && _pluginEnabled && !_suspended && _state.lanEnabled) {
-      await _runtime.lanTransport.refreshTrustedPeers();
-      unawaited(probePairedPeers());
-    }
-  }
-
-  List<LanPeer> get onlinePairedLanPeers => List.unmodifiable(
-    _directory.lanPeers.where(
-      (p) => p.paired && p.online && p.deviceId != deviceId,
-    ),
-  );
+  Future<void> probePairedPeers() => _mesh.probePairedPeers();
+  Future<NatEndpoint?> discoverNatEndpoint() => _mesh.discoverNatEndpoint();
+  Future<bool> catchUpFromOnlinePeers() => _mesh.catchUpFromOnlinePeers();
+  Map<String, Object?>? buildLocalP2pMetadata() =>
+      _mesh.buildLocalP2pMetadata();
+  Future<void> ingestCloudDevices(List<SyncDevice> devices) =>
+      _mesh.ingestCloudDevices(devices);
+  List<LanPeer> get onlinePairedLanPeers => _mesh.onlinePairedLanPeers;
 
   Future<List<Map<String, Object?>>> requestPeerFeedManifest({
     required LanPeer peer,
@@ -476,8 +449,17 @@ class WallpaperSyncController extends ChangeNotifier {
     if (_state.pendingLiveDesktop != null) unawaited(flushPendingOutbox());
   }
 
-  Future<void> setLanEnabled(bool enabled) =>
-      _updateState(_state.copyWith(lanEnabled: enabled), reconcile: true);
+  Future<void> setLanEnabled(bool enabled) async {
+    await _updateState(_state.copyWith(lanEnabled: enabled), reconcile: true);
+    if (enabled &&
+        _pluginEnabled &&
+        !_suspended &&
+        _state.cloudEnabled &&
+        _runtime.enableLanDiscovery &&
+        _runtime.cloudTransport?.available == true) {
+      unawaited(discoverNatEndpoint());
+    }
+  }
 
   Future<void> setCloudEnabled(bool enabled) async {
     if (!enabled) _runtime.inboundTasks.cancelCurrent();
@@ -488,6 +470,14 @@ class WallpaperSyncController extends ChangeNotifier {
       ),
       reconcile: true,
     );
+    if (enabled &&
+        _pluginEnabled &&
+        !_suspended &&
+        _state.lanEnabled &&
+        _runtime.enableLanDiscovery &&
+        _runtime.cloudTransport?.available == true) {
+      unawaited(discoverNatEndpoint());
+    }
   }
 
   Future<void> setReceiveEnabled(bool enabled) async {
@@ -543,56 +533,15 @@ class WallpaperSyncController extends ChangeNotifier {
     syncCloud: _pluginEnabled && _state.cloudEnabled,
   );
 
-  void _requireLan() {
-    if (!_pluginEnabled || _suspended || !_state.lanEnabled) {
-      throw const LanTransportException('lan_sync_disabled');
-    }
-  }
-
-  Future<String> createLanPairingRequest() {
-    _requireLan();
-    return _runtime.tasks.run((token) async {
-      final request = await _runtime.lanTransport.createPairingRequest();
-      token.throwIfCancelled();
-      return request;
-    });
-  }
-
-  Future<String> acceptLanPairingRequest(String text) {
-    _requireLan();
-    return _runtime.tasks.run((token) async {
-      final invitation = await _runtime.lanTransport.acceptPairingRequest(text);
-      token.throwIfCancelled();
-      return invitation;
-    });
-  }
-
-  Future<LanPeer> completeLanPairing(String text) {
-    _requireLan();
-    return _runtime.tasks.run((token) async {
-      final peer = await _runtime.lanTransport.completePairing(text);
-      token.throwIfCancelled();
-      _safeNotify();
-      return peer;
-    });
-  }
-
-  Future<void> unpairLanPeer(String peerDeviceId) async {
-    final peer = _directory.lookupPeer(peerDeviceId);
-    if (peer == null) return;
-    if (!_runtime.lanTransport.running || !peer.paired) {
-      await _directory.unpairPeer(peerDeviceId);
-      return;
-    }
-    await _runtime.tasks.run((_) => _runtime.lanTransport.revokePeer(peer));
-  }
-
-  Future<void> cancelLanPairing(String requestId) async {
-    if (!_runtime.lanTransport.running) return;
-    await _runtime.tasks.run(
-      (_) => _runtime.lanTransport.cancelPairing(requestId),
-    );
-  }
+  Future<String> createLanPairingRequest() => _mesh.createLanPairingRequest();
+  Future<String> acceptLanPairingRequest(String text) =>
+      _mesh.acceptLanPairingRequest(text);
+  Future<LanPeer> completeLanPairing(String text) =>
+      _mesh.completeLanPairing(text);
+  Future<void> unpairLanPeer(String peerDeviceId) =>
+      _mesh.unpairLanPeer(peerDeviceId);
+  Future<void> cancelLanPairing(String requestId) =>
+      _mesh.cancelLanPairing(requestId);
 
   void scheduleAutoLiveDesktopSync(
     WallpaperAsset asset, {
@@ -644,6 +593,7 @@ class WallpaperSyncController extends ChangeNotifier {
   Future<void> flushPendingOutbox() => _outbox.flush();
 
   Future<void> pollCloudNow({int waitSeconds = 0}) async {
+    _runtime.wakeCloudPollLoop();
     await _pollCloudInternal(waitSeconds: waitSeconds);
   }
 
@@ -707,97 +657,24 @@ class WallpaperSyncController extends ChangeNotifier {
     SyncCancelToken? cancelToken,
     bool persistFailureToOutbox = false,
     int existingOutboxAttempts = 0,
-  }) async {
-    if (!_pluginEnabled || _suspended) {
-      throw StateError('Wallpaper sync is disabled');
-    }
-    final event = await _runtime.dispatcher.buildEvent(
-      assets: assets,
-      intent: intent,
-      targetMode: targetMode,
-      targetDeviceIds: targetDeviceIds,
-      targetGroupIds: targetGroupIds,
-    );
-    cancelToken?.throwIfCancelled();
-
-    final results = <SyncTransferRecord>[];
-    final lanPeers = _state.lanEnabled
-        ? _directory
-              .resolveLanTargets(
-                localDeviceId: deviceId,
-                mode: targetMode,
-                selectedDeviceIds: targetDeviceIds,
-                selectedGroupIds: targetGroupIds,
-              )
-              .toList(growable: false)
-        : const <LanPeer>[];
-    if (lanPeers.isNotEmpty) {
-      results.addAll(
-        await Future.wait(
-          lanPeers.map(
-            (peer) => _runtime.dispatcher.dispatchLan(
-              peer,
-              event,
-              cancelToken: cancelToken,
-            ),
-          ),
-        ),
-      );
-    }
-
-    final lanAckedIds = <String>{
-      for (final r in results)
-        if (r.transport == SyncTransportKind.lan &&
-            (r.transferPhase == SyncTransferPhase.receivedVerified ||
-                r.transferPhase == SyncTransferPhase.reusedLocal))
-          r.targetDeviceId,
-    };
-    final targetCloudIds = _directory.resolveAuthorizedTargetIds(
-      localDeviceId: deviceId,
-      mode: targetMode,
-      selectedDeviceIds: targetDeviceIds,
-      selectedGroupIds: targetGroupIds,
-      authorizedIds: cloudDevices.map((d) => d.id),
-    );
-    final allTargetsAckedOverLan =
-        lanAckedIds.isNotEmpty &&
-        targetCloudIds.isNotEmpty &&
-        targetCloudIds.every(lanAckedIds.contains);
-
-    if (_state.cloudEnabled &&
-        _runtime.cloudTransport?.available == true &&
-        !allTargetsAckedOverLan) {
-      cancelToken?.throwIfCancelled();
-      results.add(
-        await _runtime.dispatcher.dispatchCloud(
-          event,
-          cancelToken: cancelToken,
-        ),
-      );
-    }
-
-    if (intent == WallpaperSyncIntent.liveDesktop &&
-        persistFailureToOutbox &&
-        !(cancelToken?.isCancelled ?? false)) {
-      await _outbox.reconcileAfterDispatch(
-        asset: assets.first,
-        sha256: event.items.first.sha256,
-        targetMode: targetMode,
-        targetDeviceIds: targetDeviceIds,
-        targetGroupIds: targetGroupIds,
-        results: results,
-        hasOfflinePairedLan:
-            _state.lanEnabled &&
-            _directory.lanPeers.any((p) => p.paired && !p.online),
-        existingAttempts: existingOutboxAttempts,
-      );
-    }
-    return results;
-  }
+  }) => _mesh.sendAssets(
+    assets: assets,
+    intent: intent,
+    targetMode: targetMode,
+    targetDeviceIds: targetDeviceIds,
+    targetGroupIds: targetGroupIds,
+    cancelToken: cancelToken,
+    persistFailureToOutbox: persistFailureToOutbox,
+    existingOutboxAttempts: existingOutboxAttempts,
+  );
 
   void _handlePairedPeerOnline(LanPeer peer) {
-    if (!_disposed && _pluginEnabled && !_suspended && hasPendingOutbox) {
+    if (_disposed || !_pluginEnabled || _suspended) return;
+    if (hasPendingOutbox) {
       unawaited(flushPendingOutbox());
+    }
+    if (_state.receiveEnabled && _state.autoApplyLive) {
+      unawaited(catchUpFromOnlinePeers());
     }
   }
 
@@ -857,9 +734,14 @@ class WallpaperSyncController extends ChangeNotifier {
   Future<void> _recordProcessedEvent(
     String eventId, {
     DateTime? appliedSyncAtUtc,
-  }) => _updateState(
-    _state.recordProcessedEvent(eventId, appliedSyncAtUtc: appliedSyncAtUtc),
-  );
+  }) {
+    if (appliedSyncAtUtc != null) {
+      _runtime.noteLiveDesktopEffectiveAt(appliedSyncAtUtc);
+    }
+    return _updateState(
+      _state.recordProcessedEvent(eventId, appliedSyncAtUtc: appliedSyncAtUtc),
+    );
+  }
 
   Future<void> _persistCloudInbox({
     required String scope,

@@ -59,7 +59,7 @@ final class AccountReplication extends ChangeNotifier {
 
   /// Coalesces routine background changes (e.g., automatic 30s rotation history)
   /// without resetting an already pending sync timer or rewriting sync state every tick.
-  void scheduleRoutine({Duration cooldown = const Duration(minutes: 2)}) {
+  void scheduleRoutine({Duration cooldown = const Duration(minutes: 5)}) {
     if (_disposed ||
         !_started ||
         !session.accepting ||

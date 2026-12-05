@@ -26,6 +26,12 @@ class AutomationController extends ChangeNotifier {
   final List<String> Function() displayIds;
   final Future<void> Function(CoreRuleAction, WallpaperExecutionLease)
   applyAction;
+
+  /// Optional gate consulted on periodic timer ticks (e.g. multi-device
+  /// automatic leader/follower coordination). Returning `false` skips local
+  /// rotation and re-arms a fallback check timer so takeover is seamless if
+  /// the active leader goes offline.
+  bool Function()? shouldRunAutomaticRotation;
   late final WallpaperExecutionQueue execution;
   AutomationDocument? _document;
   Future<void> _configurationTail = Future.value();
@@ -293,6 +299,11 @@ class AutomationController extends ChangeNotifier {
   Future<void> event(String event, {bool scheduleNext = true}) async {
     if (_disposed || _maintenance || !enabled || !_pendingEvents.add(event))
       return;
+    if (event == 'timer' && shouldRunAutomaticRotation?.call() == false) {
+      _pendingEvents.remove(event);
+      if (scheduleNext) _schedule(const Duration(seconds: 30));
+      return;
+    }
     try {
       await execution.run(WallpaperExecutionKind.automatic, (lease) async {
         await _configurationTail;
@@ -359,6 +370,13 @@ class AutomationController extends ChangeNotifier {
     } finally {
       _notify();
     }
+  }
+
+  /// Defers the next automatic timer check (for example after applying a
+  /// remote wallpaper synced from another device so timers never collide).
+  void deferNextRotation([Duration delay = const Duration(seconds: 30)]) {
+    if (_disposed || _maintenance || !enabled) return;
+    _schedule(delay);
   }
 
   void _schedule(Duration delay) {

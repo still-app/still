@@ -148,6 +148,15 @@ class WallpaperSyncPanel extends StatelessWidget {
             onChanged: controller.setAutoSendDesktop,
           ),
           StillGlassSwitchListTile(
+            key: const ValueKey('wallpaper-sync-auto-rotation-switch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.autorenew_outlined),
+            title: Text(l10n.wallpaperSyncAutoRotationTitle),
+            subtitle: Text(l10n.wallpaperSyncAutoRotationSubtitle),
+            value: controller.syncAutomaticRotation,
+            onChanged: controller.setSyncAutomaticRotation,
+          ),
+          StillGlassSwitchListTile(
             key: const ValueKey('wallpaper-sync-respect-manual-switch'),
             contentPadding: EdgeInsets.zero,
             secondary: const Icon(Icons.touch_app_outlined),
@@ -156,6 +165,34 @@ class WallpaperSyncPanel extends StatelessWidget {
             value: controller.respectManualOverride,
             onChanged: controller.setRespectManualOverride,
           ),
+          if (controller.onlinePairedLanPeers.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              key: const ValueKey('wallpaper-sync-leader-status'),
+              children: [
+                Icon(
+                  controller.isRotationLeader
+                      ? Icons.star_outline
+                      : Icons.sync_alt_outlined,
+                  size: 16,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    controller.activeRotationLeaderName == null
+                        ? l10n.wallpaperSyncLeaderLocal
+                        : l10n.wallpaperSyncLeaderRemote(
+                            controller.activeRotationLeaderName!,
+                          ),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

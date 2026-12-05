@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show VoidCallback;
+
 import '../features/account_workspace/controller.dart';
 import '../features/library_workspace/controller.dart';
 import '../features/wallpaper_session/controller.dart';
@@ -44,6 +46,7 @@ WallpaperSyncController buildWallpaperSyncController({
   required LibraryWorkspaceController library,
   required WallpaperSession wallpaperSession,
   required DateTime? Function() lastManualApplyUtc,
+  VoidCallback? onSyncedDesktopApplied,
   DownloadPolicy? downloadPolicy,
 }) {
   final fallbackDeviceId = 'local-${newAppUuid().substring(0, 8)}';
@@ -79,10 +82,13 @@ WallpaperSyncController buildWallpaperSyncController({
           required eventId,
           required sentAtUtc,
           required checkAdmission,
-        }) => wallpaperSession.applySyncedDesktop(
-          asset,
-          checkAdmission: checkAdmission,
-        ),
+        }) async {
+          await wallpaperSession.applySyncedDesktop(
+            asset,
+            checkAdmission: checkAdmission,
+          );
+          onSyncedDesktopApplied?.call();
+        },
     setFavorite: (asset, favorite) async {
       await library.setFavorite(asset.id, favorite);
     },
@@ -291,6 +297,8 @@ final class WallpaperSyncStateBridge {
       await _syncCloudP2pPresence();
     }());
   }
+
+  Future<void> publishP2pPresenceIfNeeded() => _syncCloudP2pPresence();
 
   Future<void> _syncCloudP2pPresence() async {
     if (!account.signedIn ||
