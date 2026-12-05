@@ -85,7 +85,7 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
       : DateTime.tryParse(rawCreatedAt);
   final rawTitle = sanitizeWallpaperTitle(
     json['title'] as String?,
-    fallback: File(path).uri.pathSegments.last,
+    fallback: fallbackFilenameFromPath(path),
   );
   return WallpaperAsset(
     id: json['id']! as String,

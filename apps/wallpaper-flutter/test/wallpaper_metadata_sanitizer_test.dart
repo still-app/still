@@ -40,6 +40,15 @@ void main() {
     expect(asset.title, 'alpine_lake.jpg');
     expect(asset.description, 'A crisp alpine lake at dawn.');
 
+    final unixAsset = coreAsset({
+      'id': 'core:test-unix',
+      'title': 'SIMPLE = T\nBITPIX = 16\nNAXIS = 2\nTELESCOP = JWST',
+      'local_path': '/Users/alice/Pictures/fjord.png',
+      'width': 3840,
+      'height': 2160,
+    }, 'Unsplash');
+    expect(unixAsset.title, 'fjord.png');
+
     final duplicateAsset = coreAsset({
       'id': 'core:test-2',
       'title': 'Crimson Ridge',

@@ -692,7 +692,7 @@ fn launch_installer(stage_id: &str, relaunch_args: Vec<String>) -> Result<Value,
         let script_path = script_dir.join(format!("apply-update-{}.sh", Uuid::new_v4()));
         let script = build_unix_updater_script(
             pid,
-            &inspection.install_kind,
+            inspection.install_kind,
             &staged.staged_path,
             &inspection.install_dir,
             &inspection.executable_path,

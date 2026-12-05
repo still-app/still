@@ -11,6 +11,7 @@ use wallpaper_core::{
     automation::{AutomationConfig, LegacyRotationPreferences},
 };
 
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub(super) enum NativeDesktopCommand {

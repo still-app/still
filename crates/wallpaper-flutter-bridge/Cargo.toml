@@ -22,7 +22,6 @@ uuid.workspace = true
 wallpaper-core = { path = "../wallpaper-core" }
 wallpaper-host-support = { path = "../wallpaper-host-support" }
 wallpaper-imaging = { path = "../wallpaper-imaging" }
-wallpaper-platform = { path = "../wallpaper-platform" }
 wallpaper-plugin-registry = { path = "../wallpaper-plugin-registry" }
 wallpaper-plugin-sdk = { path = "../wallpaper-plugin-sdk" }
 wallpaper-source-host = { path = "../wallpaper-source-host" }
@@ -31,6 +30,9 @@ wallpaper-storage = { path = "../wallpaper-storage" }
 wallpaper-widgets = { path = "../wallpaper-widgets" }
 x509-parser = { version = "0.18.1", features = ["verify"] }
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+wallpaper-platform = { path = "../wallpaper-platform" }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'wallpaper_asset.dart';
+import 'wallpaper_metadata_sanitizer.dart';
 
 enum LibraryMetadataField {
   title,
@@ -45,7 +46,7 @@ class LibraryMetadataValues {
     return asset.copyWith(
       title:
           this[LibraryMetadataField.title] ??
-          File(asset.assetPath).uri.pathSegments.last,
+          fallbackFilenameFromPath(asset.assetPath),
       sourceUri:
           this[LibraryMetadataField.sourceUri] ??
           File(asset.assetPath).uri.toString(),

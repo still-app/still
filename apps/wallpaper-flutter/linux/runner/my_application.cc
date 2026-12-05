@@ -923,7 +923,7 @@ static void my_application_dispose(GObject* object) {
   if (self->system_bus && self->sleep_subscription) { g_dbus_connection_signal_unsubscribe(self->system_bus, self->sleep_subscription); self->sleep_subscription = 0; }
   g_clear_object(&self->system_bus);
   if (self->status_icon) { g_signal_handlers_disconnect_by_data(self->status_icon, self); gtk_status_icon_set_visible(self->status_icon, FALSE); g_clear_object(&self->status_icon); }
-  if (self->status_menu) { gtk_widget_destroy(self->status_menu); self->status_menu = self->status_show_item = self->status_next_item = self->status_toggle_item = self->status_favorite_item = self->status_quit_item = nullptr; }
+  if (self->status_menu) { gtk_widget_destroy(self->status_menu); self->status_menu = nullptr; }
   self->window = nullptr; g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }

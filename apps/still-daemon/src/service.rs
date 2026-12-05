@@ -143,6 +143,7 @@ impl DesktopBackend {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn current_desktop_wallpapers(&self) -> Option<BTreeMap<String, String>> {
         match self {
             #[cfg(windows)]
@@ -170,6 +171,7 @@ impl DesktopBackend {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub struct TrayMenuPrefs {
     pub show_current_wallpaper: bool,
@@ -196,6 +198,7 @@ impl Default for TrayMenuPrefs {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn load_tray_menu_prefs(paths: &PortablePaths) -> TrayMenuPrefs {
     let mut prefs = TrayMenuPrefs::default();
     let settings_path = paths.layout.config.join("settings.json");

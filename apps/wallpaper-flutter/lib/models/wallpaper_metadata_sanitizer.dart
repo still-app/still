@@ -52,6 +52,11 @@ bool isDuplicateMetadataText(String a, String b) {
   return left.isNotEmpty && left == right;
 }
 
+String fallbackFilenameFromPath(String path) {
+  final parts = path.split(RegExp(r'[/\\]+')).where((s) => s.isNotEmpty);
+  return parts.isEmpty ? path : parts.last;
+}
+
 String sanitizeWallpaperTitle(String? raw, {required String fallback}) {
   final trimmed = raw?.trim() ?? '';
   if (trimmed.isEmpty || isTechnicalMetadataDump(trimmed)) {
