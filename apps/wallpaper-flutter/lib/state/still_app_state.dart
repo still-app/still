@@ -323,8 +323,10 @@ class StillAppState extends ChangeNotifier {
       library: library,
       wallpaperSession: wallpaperSession,
       lastManualApplyUtc: () => _lastManualDesktopApplyUtc,
+      onSyncedDesktopApplied: runtime.deferNextRotation,
       downloadPolicy: _downloadPolicy,
     );
+    runtime.shouldRunAutomaticRotation = () => wallpaperSync.isRotationLeader;
     _wallpaperSyncBridge = WallpaperSyncStateBridge(
       account: accountWorkspace,
       pluginUi: pluginUi,

@@ -39,10 +39,53 @@ const _virtualInterfaceMarkers = <String>[
   'sing-box',
 ];
 
+const _routableTunnelInterfaceMarkers = <String>[
+  'tailscale',
+  'netbird',
+  'wireguard',
+  'zerotier',
+  'utun',
+  'tun',
+  'tap',
+  'wg',
+  'wt',
+];
+
 bool isVirtualLanInterfaceName(String name) {
   final lower = name.toLowerCase();
   for (final marker in _virtualInterfaceMarkers) {
     if (lower.contains(marker)) return true;
+  }
+  return false;
+}
+
+/// Identifies active point-to-point / overlay VPN tunnel interfaces (WireGuard,
+/// Tailscale, NetBird, ZeroTier, utun/wt) that can carry direct peer-to-peer
+/// traffic across subnets. Local-only/proxy/container virtual adapters are
+/// excluded so host-only junk is never advertised.
+bool isRoutableTunnelInterfaceName(String name) {
+  final lower = name.toLowerCase();
+  if (lower.contains('clash') ||
+      lower.contains('mihomo') ||
+      lower.contains('sing-box') ||
+      lower.contains('docker') ||
+      lower.contains('veth') ||
+      lower.contains('vmnet') ||
+      lower.contains('vbox') ||
+      lower.contains('wsl') ||
+      lower.contains('hyper-v') ||
+      lower.contains('awdl') ||
+      lower.contains('llw') ||
+      lower.contains('anpi')) {
+    return false;
+  }
+  for (final marker in _routableTunnelInterfaceMarkers) {
+    if (lower == marker ||
+        lower.startsWith(marker) ||
+        lower.contains('$marker-') ||
+        lower.contains('_$marker')) {
+      return true;
+    }
   }
   return false;
 }
@@ -83,11 +126,14 @@ listUsableLanIpv4Interfaces() async {
       <({NetworkInterface interface, InternetAddress address})>[];
   final physicalOther =
       <({NetworkInterface interface, InternetAddress address})>[];
+  final routableTunnel =
+      <({NetworkInterface interface, InternetAddress address})>[];
   final fallbackOther =
       <({NetworkInterface interface, InternetAddress address})>[];
 
   for (final iface in interfaces) {
     final virtual = isVirtualLanInterfaceName(iface.name);
+    final tunnel = isRoutableTunnelInterfaceName(iface.name);
     for (final addr in iface.addresses) {
       if (!isUsableLanIpv4(addr)) continue;
       final entry = (interface: iface, address: addr);
@@ -95,13 +141,17 @@ listUsableLanIpv4Interfaces() async {
         physicalPrivate.add(entry);
       } else if (!virtual) {
         physicalOther.add(entry);
+      } else if (tunnel) {
+        routableTunnel.add(entry);
       } else {
         fallbackOther.add(entry);
       }
     }
   }
-  if (physicalPrivate.isNotEmpty || physicalOther.isNotEmpty) {
-    return [...physicalPrivate, ...physicalOther];
+  if (physicalPrivate.isNotEmpty ||
+      physicalOther.isNotEmpty ||
+      routableTunnel.isNotEmpty) {
+    return [...physicalPrivate, ...physicalOther, ...routableTunnel];
   }
   return fallbackOther;
 }
@@ -226,6 +276,7 @@ class LanDiscoveryService {
       await _refreshMulticastInterfaces();
       _subscription = socket.listen(_handleEvent, onError: (_) {});
       announceNow();
+      solicitNow();
       var ticks = 0;
       _timer = Timer.periodic(announceInterval, (_) {
         ticks++;
@@ -297,6 +348,53 @@ class LanDiscoveryService {
     }
   }
 
+  /// Actively solicits immediate unicast announcements from LAN peers and
+  /// optionally known peer hosts (active sniffing without waiting for timers).
+  void solicitNow({Iterable<String> unicastHosts = const []}) {
+    final socket = _socket;
+    final builder = _announcementBuilder;
+    if (!_running || socket == null || builder == null) return;
+    final local = builder();
+    final payload = utf8.encode(
+      jsonEncode({
+        'protocolVersion': 2,
+        'kind': 'solicit',
+        'deviceId': local.deviceId,
+      }),
+    );
+    for (final target in [
+      multicastAddress,
+      '255.255.255.255',
+      ..._subnetBroadcasts,
+      ...unicastHosts,
+    ]) {
+      final addr = InternetAddress.tryParse(target);
+      if (addr == null || addr.type != InternetAddressType.IPv4) continue;
+      try {
+        socket.send(payload, addr, port);
+      } on Object {
+        // Ignore unreachable solicitation targets.
+      }
+    }
+  }
+
+  void _replyUnicast(InternetAddress target, int targetPort) {
+    final socket = _socket;
+    final builder = _announcementBuilder;
+    if (!_running || socket == null || builder == null) return;
+    final announcement = builder();
+    if (announcement.httpPort <= 0) return;
+    try {
+      socket.send(
+        utf8.encode(jsonEncode(announcement.toJson())),
+        target,
+        targetPort,
+      );
+    } on Object {
+      // Ignore transient unicast reply failures.
+    }
+  }
+
   void pruneStalePeers() {
     if (_lastSeenByDevice.isEmpty) return;
     final cutoff = _clock().toUtc().subtract(staleTimeout);
@@ -344,6 +442,14 @@ class LanDiscoveryService {
       if (decoded is! Map) return;
       final map = decoded.cast<String, Object?>();
       if (map['protocolVersion'] != 2) return;
+      final localId = _announcementBuilder?.call().deviceId;
+      if (map['kind'] == 'solicit') {
+        final fromId = map['deviceId'];
+        if (fromId is String && fromId.isNotEmpty && fromId != localId) {
+          _replyUnicast(datagram.address, datagram.port);
+        }
+        return;
+      }
       final deviceId = map['deviceId'];
       final name = map['name'];
       final httpPort = map['httpPort'];
@@ -360,7 +466,6 @@ class LanDiscoveryService {
           datagram.address.address == '0.0.0.0') {
         return;
       }
-      final localId = _announcementBuilder?.call().deviceId;
       if (deviceId == localId) return;
       final sourceIp = datagram.address.address;
       final hosts = <String>[sourceIp];

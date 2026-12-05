@@ -1580,5 +1580,26 @@
   "importLandscapeOnly": "仅使用横屏桌面壁纸",
   "importLandscapeOnlyHint": "拉取在线来源及自动轮播时跳过竖屏比例图片，避免宽屏桌面裁剪失真。",
   "settingsDedicationTitle": "献给 Vespera",
-  "settingsDedicationEyebrow": "献给"
+  "settingsDedicationEyebrow": "献给",
+  "wallpaperSyncClearFinished": "清空",
+  "wallpaperSyncShowAllTransfers": "展开全部（{count}）",
+  "@wallpaperSyncShowAllTransfers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "wallpaperSyncShowFewerTransfers": "收起",
+  "wallpaperSyncLeaderLocal": "自动主从协同：当前由本机主控轮换",
+  "wallpaperSyncLeaderRemote": "自动主从协同：当前跟随 {device} 轮换",
+  "@wallpaperSyncLeaderRemote": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "wallpaperSyncAutoRotationTitle": "同步自动轮换壁纸",
+  "wallpaperSyncAutoRotationSubtitle": "由自动选出的主控设备推送定时轮换，避免多端互相覆盖。"
 }

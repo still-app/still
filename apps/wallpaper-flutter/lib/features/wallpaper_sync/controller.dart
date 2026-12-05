@@ -14,7 +14,9 @@ import 'cloud_transport.dart';
 import 'inbound_coordinator.dart';
 import 'lan_identity.dart';
 import 'lan_transport.dart';
+import 'mesh_coordinator.dart';
 import 'models.dart';
+import 'nat_traversal.dart';
 import 'outbound_outbox.dart';
 import 'peer_directory.dart';
 import 'peer_store.dart';
@@ -141,6 +143,7 @@ class WallpaperSyncController extends ChangeNotifier {
       onWifiPaused: _setWifiPaused,
       checkCloudDownloadPolicy: _downloadPolicy?.check,
       onDesktopAppliedSha256: _outbox.noteSyncedSha256,
+      isLanMeshCoveringCloud: _isLanMeshCoveringCloud,
       byosConfigProvider: () => _byosConfig,
       onChanged: _safeNotify,
       clock: _clock,
@@ -174,6 +177,8 @@ class WallpaperSyncController extends ChangeNotifier {
   bool _disposed = false;
   bool _pollingCloud = false;
   bool _pausedForWifi = false;
+  bool _catchingUpFromPeers = false;
+  final Map<String, NatEndpoint> _peerNatEndpoints = {};
   String? _lastError;
 
   String get deviceId =>
@@ -217,6 +222,45 @@ class WallpaperSyncController extends ChangeNotifier {
   String? get lastError => _lastError;
   List<WallpaperAsset> get currentAssets => _assets();
   WallpaperAsset? get currentDesktop => _currentDesktopAsset();
+  NatEndpoint? get localNatEndpoint => _runtime.natTraversal.reflexiveEndpoint;
+
+  /// Deterministic automatic leader ID among online paired peers.
+  String get activeRotationLeaderId {
+    if (!_pluginEnabled ||
+        _suspended ||
+        !_state.receiveEnabled ||
+        !_state.autoApplyLive ||
+        !_state.syncAutomaticRotation) {
+      return deviceId;
+    }
+    return electRotationLeader(
+      localDeviceId: deviceId,
+      onlinePeers: onlinePairedLanPeers,
+      lastManualApplyUtc: effectiveLastManualApplyUtc,
+      lastAppliedSyncUtc: _state.lastAppliedSyncAtUtc,
+    );
+  }
+
+  bool get isRotationLeader => activeRotationLeaderId == deviceId;
+
+  String? get activeRotationLeaderName {
+    final leaderId = activeRotationLeaderId;
+    if (leaderId == deviceId) return null;
+    for (final peer in onlinePairedLanPeers) {
+      if (peer.deviceId == leaderId) return peer.name;
+    }
+    return null;
+  }
+
+  void clearFinishedTransfers() => _runtime.clearFinishedTransfers();
+
+  bool _isLanMeshCoveringCloud() => isCloudCoveredByLanMesh(
+    lanEnabled: _state.lanEnabled,
+    lanRunning: _runtime.lanTransport.running,
+    localDeviceId: deviceId,
+    authorizedRemoteCloudDeviceIds: cloudDevices.map((d) => d.id),
+    onlinePairedLanPeers: onlinePairedLanPeers,
+  );
 
   DateTime? get effectiveLastManualApplyUtc {
     final persisted = _state.lastManualApplyAtUtc;
@@ -248,6 +292,9 @@ class WallpaperSyncController extends ChangeNotifier {
       }
       if (_pluginEnabled && !_suspended && _state.lanEnabled) {
         unawaited(probePairedPeers());
+        if (_runtime.enableLanDiscovery) {
+          unawaited(discoverNatEndpoint());
+        }
       }
     } catch (_) {
       _initFuture = null;
@@ -374,20 +421,84 @@ class WallpaperSyncController extends ChangeNotifier {
     final peers = _directory.lanPeers
         .where((p) => p.paired && p.candidateHosts.isNotEmpty)
         .toList(growable: false);
-    if (peers.isEmpty) return;
+    if (peers.isEmpty) {
+      _runtime.discovery.solicitNow();
+      return;
+    }
+    _runtime.discovery.solicitNow(
+      unicastHosts: peers.expand((p) => p.candidateHosts),
+    );
     _probingPeers = true;
+    var anyBecameOnline = false;
     try {
       await Future.wait(
         peers.map((peer) async {
           final reachable = await _runtime.lanTransport.probePeer(peer);
-          if (_disposed || !_pluginEnabled || _suspended || !reachable) return;
-          _directory.mergeDiscoveredPeer(
-            peer.copyWith(online: true, lastSeenUtc: _clock().toUtc()),
-          );
+          if (_disposed || !_pluginEnabled || _suspended) return;
+          if (reachable) {
+            if (!peer.online) anyBecameOnline = true;
+            _directory.mergeDiscoveredPeer(
+              peer.copyWith(online: true, lastSeenUtc: _clock().toUtc()),
+            );
+          } else {
+            final peerNat = _peerNatEndpoints[peer.deviceId];
+            final pin = _runtime.lanTransport.localCertificateSha256;
+            if (peerNat != null && pin != null) {
+              unawaited(
+                attemptActiveNatPunch(
+                  natTraversal: _runtime.natTraversal,
+                  localDeviceId: deviceId,
+                  localCertPin: pin,
+                  peerDeviceId: peer.deviceId,
+                  peerNatEndpoint: peerNat,
+                ),
+              );
+            }
+          }
         }),
       );
+      if (anyBecameOnline && !_disposed && _pluginEnabled && !_suspended) {
+        unawaited(catchUpFromOnlinePeers());
+      }
     } finally {
       _probingPeers = false;
+    }
+  }
+
+  Future<NatEndpoint?> discoverNatEndpoint() async {
+    if (_disposed || !_pluginEnabled || _suspended || !_state.lanEnabled) {
+      return null;
+    }
+    final ep = await _runtime.natTraversal.discoverReflexiveEndpoint();
+    if (ep != null && !_disposed) _safeNotify();
+    return ep;
+  }
+
+  Future<bool> catchUpFromOnlinePeers() async {
+    if (_disposed ||
+        !_pluginEnabled ||
+        _suspended ||
+        !_state.lanEnabled ||
+        !_state.receiveEnabled ||
+        !_state.autoApplyLive ||
+        !_runtime.lanTransport.running ||
+        _catchingUpFromPeers) {
+      return false;
+    }
+    final peers = onlinePairedLanPeers;
+    if (peers.isEmpty) return false;
+    _catchingUpFromPeers = true;
+    try {
+      return await catchUpLiveDesktopFromOnlinePeers(
+        localDeviceId: deviceId,
+        onlinePeers: peers,
+        lanTransport: _runtime.lanTransport,
+        currentDesktopAsset: _currentDesktopAsset,
+        receiveEvent: _runtime.receiveLanEvent,
+        clock: _clock,
+      );
+    } finally {
+      _catchingUpFromPeers = false;
     }
   }
 
@@ -398,6 +509,7 @@ class WallpaperSyncController extends ChangeNotifier {
     final pin = _runtime.lanTransport.localCertificateSha256;
     if (port == null || port <= 0 || pem == null || pin == null) return null;
     final hosts = List<String>.of(_runtime.advertisedLanHosts);
+    final natEp = _runtime.natTraversal.reflexiveEndpoint;
     Map<String, Object?> payload(List<String> hostSlice) => {
       'protocolVersion': 2,
       'lanPort': port,
@@ -405,6 +517,7 @@ class WallpaperSyncController extends ChangeNotifier {
       'certificatePem': pem,
       'certificateSha256': pin,
       'receiveEnabled': _state.receiveEnabled,
+      if (natEp != null) 'natEndpoint': natEp.toJson(),
     };
     while (hosts.length > 1 &&
         utf8.encode(jsonEncode(payload(hosts))).length > 4000) {
@@ -417,6 +530,11 @@ class WallpaperSyncController extends ChangeNotifier {
 
   Future<void> ingestCloudDevices(List<SyncDevice> devices) async {
     if (_disposed || devices.isEmpty) return;
+    for (final d in devices) {
+      if (d.revoked || d.id == deviceId) continue;
+      final ep = NatEndpoint.tryFromJson(d.p2pMetadata?['natEndpoint']);
+      if (ep != null) _peerNatEndpoints[d.id] = ep;
+    }
     final trustChanged = await _directory.upsertCloudP2pPeers(
       localDeviceId: deviceId,
       devices: devices,
@@ -763,10 +881,19 @@ class WallpaperSyncController extends ChangeNotifier {
         lanAckedIds.isNotEmpty &&
         targetCloudIds.isNotEmpty &&
         targetCloudIds.every(lanAckedIds.contains);
+    final hasEmptyExplicitSelection =
+        (targetMode == WallpaperSyncTargetMode.selectedDevices &&
+            targetDeviceIds.isEmpty) ||
+        (targetMode == WallpaperSyncTargetMode.deviceGroups &&
+            targetGroupIds.isEmpty);
+    final hasNoAuthorizedCloudTargets =
+        cloudDevices.isNotEmpty && targetCloudIds.isEmpty;
 
     if (_state.cloudEnabled &&
         _runtime.cloudTransport?.available == true &&
-        !allTargetsAckedOverLan) {
+        !allTargetsAckedOverLan &&
+        !hasEmptyExplicitSelection &&
+        !hasNoAuthorizedCloudTargets) {
       cancelToken?.throwIfCancelled();
       results.add(
         await _runtime.dispatcher.dispatchCloud(
@@ -796,8 +923,12 @@ class WallpaperSyncController extends ChangeNotifier {
   }
 
   void _handlePairedPeerOnline(LanPeer peer) {
-    if (!_disposed && _pluginEnabled && !_suspended && hasPendingOutbox) {
+    if (_disposed || !_pluginEnabled || _suspended) return;
+    if (hasPendingOutbox) {
       unawaited(flushPendingOutbox());
+    }
+    if (_state.receiveEnabled && _state.autoApplyLive) {
+      unawaited(catchUpFromOnlinePeers());
     }
   }
 
