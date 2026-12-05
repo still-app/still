@@ -208,7 +208,7 @@ jobs:
             --dmg "release-artifacts/still-${TAG}-macos-universal.dmg" \
             --tarball "release-artifacts/still-${TAG}-macos-universal.tar.xz" \
             "${EXTRA_FLAGS[@]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.target }}
           path: release-artifacts/*
