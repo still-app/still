@@ -34,6 +34,15 @@ class LibraryFeedCoordinator {
   bool _accepting = true, _loaded = false, _searchActive = false;
   int? get shuffleSeed => _feed.shuffleSeed;
   void setShuffleSeed(int? seed) => _feed.setShuffleSeed(seed);
+  void setPersistedOrder(Iterable<String> ids) => _feed.setPersistedOrder(ids);
+  bool get hasPersistedOrder => _feed.hasPersistedOrder;
+  bool get shouldReinterleaveInitialFeed => _feed.shouldReinterleaveInitialFeed;
+  void lockSequence({bool interleaveFavorites = true}) =>
+      _feed.lockSequence(interleaveFavorites: interleaveFavorites);
+  void promoteFavoriteInSequence(String id, {int afterSlot = -1}) =>
+      _feed.promoteFavoriteInSequence(id, afterSlot: afterSlot);
+  bool ensureAssetVisible(String id, {int? preferredSlot}) =>
+      _feed.ensureAssetVisible(id, preferredSlot: preferredSlot);
   bool get loading => _appending != null || _fetching != null;
   bool get loadingEarlier => _appendingEarlier != null;
   bool get hasBuffered => _feed.hasBuffered;
@@ -99,6 +108,7 @@ class LibraryFeedCoordinator {
     LibraryQuery query,
     Iterable<WallpaperSource> sourceCatalog, {
     bool reset = false,
+    bool clearPersistedOrder = false,
     Set<String> bannedIds = const {},
     int minDisplayWidth = 0,
     int minDisplayHeight = 0,
@@ -121,13 +131,13 @@ class LibraryFeedCoordinator {
     if (reset) {
       _retainedVisible = null;
       _loaded = false;
-      _feed.reset();
+      _feed.reset(clearPersistedOrder: clearPersistedOrder);
     } else if (_feed.shouldReinterleaveInitialFeed) {
       if (_feed.visible.isNotEmpty) {
         _retainedVisible = List.unmodifiable(_feed.visible);
       }
       _loaded = false;
-      _feed.reset();
+      _feed.reset(clearPersistedOrder: false);
     }
   }
 
@@ -191,14 +201,13 @@ class LibraryFeedCoordinator {
     final canFetchForIntent = switch (intent) {
       _LoadIntent.saved => false,
       _LoadIntent.discover =>
-        hasEnoughCachedForStartup
-            ? sources?.hasUnfetchedFolders(_sourceIds) ?? false
-            : sources?.hasUnfetched(_sourceIds) ?? false,
+        !hasEnoughCachedForStartup &&
+            (sources?.hasUnfetched(_sourceIds) ?? false),
       _LoadIntent.page =>
         totalCached < _feed.pageSize &&
             (sources?.hasUnfetched(_sourceIds) ?? false),
       _LoadIntent.nearEnd =>
-        _feed.bufferedCount < _feed.pageSize * 2 &&
+        _feed.bufferedCount < _feed.pageSize &&
             ((sources?.hasUnfetched(_sourceIds) ?? false) ||
                 (sources?.hasMore(_sourceIds) ?? false)),
     };
@@ -226,23 +235,21 @@ class LibraryFeedCoordinator {
     // already holds a full unseen page ahead. On startup discovery, never burn
     // online API quota if the local cache already has at least a full page.
     final shouldFetchAfterAppend =
-        intent == _LoadIntent.discover ||
+        intent == _LoadIntent.discover && !hasEnoughCachedForStartup ||
         !canAppend ||
         (intent == _LoadIntent.page && totalCached < _feed.pageSize) ||
-        (nearEnd && _feed.bufferedCount < _feed.pageSize * 2);
+        (nearEnd && _feed.bufferedCount < _feed.pageSize);
     if (!shouldFetchAfterAppend) return appendTask;
 
     final fetchTask = () async {
       if (canAppend) await appendTask;
       if (!_accepting) return;
       final cachedNow = _feed.visible.length + _feed.bufferedCount;
-      final foldersOnly =
-          intent == _LoadIntent.discover && cachedNow >= _feed.pageSize;
       final stillNeedsFetch = switch (intent) {
         _LoadIntent.saved => false,
-        _LoadIntent.discover => true,
+        _LoadIntent.discover => cachedNow < _feed.pageSize,
         _LoadIntent.page => cachedNow < _feed.pageSize,
-        _LoadIntent.nearEnd => _feed.bufferedCount < _feed.pageSize * 2,
+        _LoadIntent.nearEnd => _feed.bufferedCount < _feed.pageSize,
       };
       if (!stillNeedsFetch) {
         return;
@@ -252,9 +259,6 @@ class LibraryFeedCoordinator {
           currentSources.busy ||
           currentSources.waitingForWifi ||
           currentSources.globalError != null) {
-        return;
-      }
-      if (foldersOnly && !currentSources.hasUnfetchedFolders(_sourceIds)) {
         return;
       }
       final initial = currentSources.hasUnfetched(_sourceIds);
@@ -268,7 +272,7 @@ class LibraryFeedCoordinator {
         _sourceIds,
         more: !initial,
         onlyUnfetched: initial,
-        foldersOnly: foldersOnly,
+        foldersOnly: false,
       );
       if (_accepting && _feed.hasBuffered) {
         await _appendBuffered();

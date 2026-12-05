@@ -1,17 +1,16 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:still_desktop/features/library_workspace/feed_coordinator.dart';
 import 'package:still_desktop/features/library_workspace/view_state.dart';
 import 'package:still_desktop/models/persisted_app_data.dart';
 import 'package:still_desktop/models/rotation_rule.dart';
+import 'package:still_desktop/models/source_instance.dart';
 import 'package:still_desktop/models/wallpaper_asset.dart';
 import 'package:still_desktop/services/automation_controller.dart';
 import 'package:still_desktop/services/content_policy_controller.dart';
 import 'package:still_desktop/services/core_bridge.dart';
 import 'package:still_desktop/services/gallery_feed.dart';
+import 'package:still_desktop/services/source_manager.dart';
 
 WallpaperAsset _asset(
   String id,
@@ -138,75 +137,57 @@ void main() {
     expect(settings.rotationShuffle, isFalse);
   });
 
-  test('AutomationController steps sequentially along gallery order without jumping', () async {
-    final tempDir = await Directory.systemTemp.createTemp(
-      'still-seq-playback-',
-    );
-    addTearDown(() async {
-      if (await tempDir.exists()) await tempDir.delete(recursive: true);
-    });
+  test(
+    'AutomationController forwards Rust planner sequential action directly',
+    () async {
+      final bridge = _AvailableBridge({
+        'schemaVersion': 1,
+        'enabled': true,
+        'defaultPolicyId': 'default-policy',
+        'rules': [
+          {
+            'id': 'default-policy',
+            'name': 'Default rotation',
+            'enabled': true,
+            'priority': -2147483648,
+            'target_display_ids': <String>[],
+            'triggers': [
+              {'type': 'interval_seconds', 'value': 30},
+            ],
+            'sources': [
+              {'type': 'local_library'},
+            ],
+            'selection_mode': 'sequential',
+            'avoid_recent_count': 0,
+            'placement': 'fill',
+            'updated_at': '2026-11-23T00:00:00.000Z',
+            'deleted_at': null,
+          },
+        ],
+      });
+      // Rotation selection is owned by the Rust core planner (`plan_rules`).
+      bridge.plannedRandomId = 'm_third';
 
-    final ordered = <WallpaperAsset>[];
-    for (final name in ['a_first', 'z_second', 'm_third']) {
-      final file = File('${tempDir.path}/$name.jpg');
-      await file.writeAsBytes(utf8.encode(name));
-      ordered.add(_asset(name, 'source-$name', path: file.path));
-    }
-
-    String? currentDesktopId;
-    final bridge = _AvailableBridge({
-      'schemaVersion': 1,
-      'enabled': true,
-      'defaultPolicyId': 'default-policy',
-      'rules': [
-        {
-          'id': 'default-policy',
-          'name': 'Default rotation',
-          'enabled': true,
-          'priority': -2147483648,
-          'target_display_ids': <String>[],
-          'triggers': [
-            {'type': 'interval_seconds', 'value': 30},
-          ],
-          'sources': [
-            {'type': 'local_library'},
-          ],
-          'selection_mode': 'sequential',
-          'avoid_recent_count': 0,
-          'placement': 'fill',
-          'updated_at': '2026-11-23T00:00:00.000Z',
-          'deleted_at': null,
+      final applied = <String>[];
+      final controller = AutomationController(
+        core: bridge,
+        configurationPath: 'automation.json',
+        displayIds: () => const ['screen-1'],
+        applyAction: (action, lease) async {
+          applied.add(action.assetId);
         },
-      ],
-    });
-    // Even if Rust's fallback ID jumped out of order, gallery sequence wins.
-    bridge.plannedRandomId = 'm_third';
+      );
+      await controller.initialize({'enabled': true, 'shuffle': false});
+      expect(
+        controller.config?.defaultPolicy?.rule.selectionMode,
+        RotationSelectionMode.sequential,
+      );
 
-    final applied = <String>[];
-    final controller = AutomationController(
-      core: bridge,
-      configurationPath: '${tempDir.path}/automation.json',
-      displayIds: () => const ['screen-1'],
-      galleryOrder: () => ordered,
-      currentAssetId: () => currentDesktopId,
-      applyAction: (action, lease) async {
-        currentDesktopId = action.assetId;
-        applied.add(action.assetId);
-      },
-    );
-    await controller.initialize({'enabled': true, 'shuffle': false});
-    expect(
-      controller.config?.defaultPolicy?.rule.selectionMode,
-      RotationSelectionMode.sequential,
-    );
-
-    await controller.rotateNow();
-    await controller.rotateNow();
-    await controller.rotateNow();
-    await controller.rotateNow();
-    expect(applied, ['a_first', 'z_second', 'm_third', 'a_first']);
-    controller.dispose();
-  });
+      await controller.rotateNow();
+      expect(applied, ['m_third']);
+      controller.dispose();
+    },
+  );
 
   test('LibraryFeedCoordinator retains visible items without blanking during late-source re-interleave', () async {
     final policy = ContentPolicyController(_AvailableBridge(const {}));
@@ -252,4 +233,128 @@ void main() {
     coordinator.dispose();
     policy.dispose();
   });
+
+  test('GalleryFeed lockSequence freezes prefix, deduplicates non-favorites, repeats favorites non-adjacently, and appends strictly to tail', () {
+    final policy = ContentPolicyController(_AvailableBridge(const {}));
+    final feed = GalleryFeed(policy, pageSize: 24, shuffleSeed: 17);
+    addTearDown(policy.dispose);
+
+    final initial = [
+      for (var i = 0; i < 12; i++) _asset('b$i', 'bing', favorite: i == 0),
+      for (var i = 0; i < 6; i++) _asset('u$i', 'unsplash'),
+    ];
+    // Feed an explicit persisted sequence containing a duplicate non-favorite
+    // and consecutive favorites to verify sequence normalization, then lock.
+    feed.setPersistedOrder(['b0', 'b0', 'u0', 'u0', 'b1', 'b2', 'u1', 'b0']);
+    feed.reconcile(initial);
+    feed.lockSequence();
+
+    final lockedIds = feed.allMatched.map((a) => a.id).toList();
+    // Non-favorite u0 appears only once.
+    expect(lockedIds.where((id) => id == 'u0'), hasLength(1));
+    // No adjacent duplicates even for favorites.
+    for (var i = 1; i < lockedIds.length; i++) {
+      expect(lockedIds[i], isNot(equals(lockedIds[i - 1])));
+    }
+    // Every item present is in the locked sequence.
+    expect(lockedIds.toSet(), hasLength(initial.length));
+
+    // Now append 3 brand-new wallpapers and reconcile again: earlier slots stay identical!
+    final expanded = [
+      ...initial,
+      _asset('n1', 'nasa-apod'),
+      _asset('n2', 'nasa-apod'),
+      _asset('n3', 'nasa-apod'),
+    ];
+    feed.reconcile(expanded);
+    final afterAppendIds = feed.allMatched.map((a) => a.id).toList();
+    expect(afterAppendIds.take(lockedIds.length).toList(), equals(lockedIds));
+    expect(afterAppendIds.skip(lockedIds.length).toSet(), {'n1', 'n2', 'n3'});
+  });
+
+  test('LibraryFeedCoordinator skips cold-start remote fetch when >= pageSize cached, and fetches near end when buffer shrinks', () async {
+    final bridge = _RecordingSourceBridge();
+    final policy = ContentPolicyController(bridge);
+    final sources = SourceManager(bridge)
+      ..instances = [
+        const SourceInstance(
+          id: 'bing-inst',
+          pluginId: 'bing',
+          name: 'Bing',
+          enabled: true,
+          pluginEnabled: true,
+          useProxy: false,
+          config: {},
+          configuredSecrets: {},
+          folders: [],
+          contents: [
+            SourceContent(
+              id: 'daily',
+              name: 'Daily',
+              enabled: true,
+              config: {},
+            ),
+          ],
+        ),
+      ];
+    final coordinator = LibraryFeedCoordinator(
+      policy: policy,
+      onChanged: () {},
+      shuffleSeed: 42,
+    )..attach(sources);
+    addTearDown(() {
+      coordinator.dispose();
+      sources.dispose();
+      policy.dispose();
+    });
+
+    const query = LibraryQuery();
+    const catalog = [WallpaperSource('bing', 'Bing')];
+    // 26 cached items (>= pageSize 24): initial startup discovery must NOT hit remote source.
+    coordinator.reconcile(
+      [for (var i = 0; i < 26; i++) _asset('b$i', 'bing')],
+      query,
+      catalog,
+    );
+    await coordinator.startDiscovery();
+    await coordinator.pending;
+
+    expect(coordinator.visible, hasLength(24));
+    expect(bridge.sourceCommands, isEmpty);
+
+    // Scrolling near end leaves only 2 buffered items (< 24), so remote fetch triggers.
+    await coordinator.ensureMore(nearEnd: true);
+    await coordinator.pending;
+    expect(bridge.sourceCommands, isNotEmpty);
+    expect(bridge.sourceCommands, contains('preview'));
+  });
+}
+
+class _RecordingSourceBridge extends _AvailableBridge {
+  _RecordingSourceBridge() : super(const {});
+  final sourceCommands = <String>[];
+
+  @override
+  Future<Object?> request(
+    String operation, [
+    Map<String, Object?> arguments = const {},
+  ]) async {
+    if (operation == 'sources') {
+      final cmd = arguments['command'] as String? ?? '';
+      sourceCommands.add(cmd);
+      if (cmd == 'preview') {
+        return {
+          'items': [
+            {'id': 'remote-1'},
+          ],
+          'preview_token': 'tok-1',
+          'next_cursor': null,
+        };
+      }
+      if (cmd == 'import') {
+        return {'imported': 1, 'reused': 0, 'failed': <String>[]};
+      }
+    }
+    return super.request(operation, arguments);
+  }
 }

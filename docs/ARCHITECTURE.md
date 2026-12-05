@@ -8,7 +8,7 @@ Flutter features follow a strict unidirectional layering:
 Window Shell -> Page Contributions -> Domain Controllers / Capabilities -> Services, Platform Interfaces & Rust FFI
 ```
 
-`StillAppState` coordinates cross-domain composition, snapshot projection, and `ApplicationDataSession` draining without duplicating domain-owned state. The CLI (`apps/wallpaper-cli`) reuses the same Rust crates directly. Still Cloud deploys independently and is not coupled to the local desktop workflow.
+`StillAppState` delegates startup lifecycle, selection side-effects, and cross-domain listeners to dedicated application coordinators (`AppLifecycleCoordinator`, `SelectionEffectsCoordinator`, `CrossDomainWiring`) alongside `ApplicationSnapshots` and `ApplicationDataSession` without duplicating domain-owned state. The CLI (`apps/wallpaper-cli`) and tray daemon (`apps/still-daemon`) reuse the same Rust crates directly. Still Cloud deploys independently and is not coupled to the local desktop workflow.
 
 The desktop client uses the standalone `material_ui` package with registered localization delegates. Localization source strings live in ARB files (`apps/wallpaper-flutter/lib/l10n/`) and generate Dart bindings via `flutter gen-l10n`.
 
@@ -20,8 +20,11 @@ The desktop client uses the standalone `material_ui` package with registered loc
 | `wallpaper-platform` | Platform driver protocol client, trust fingerprints, and native desktop snapshots |
 | `wallpaper-plugin-sdk` | Typed source, image-processor, widget, and declarative UI contracts + Wasm ABI |
 | `wallpaper-plugin-registry` | Plugin discovery, package verification, installation, and sandbox execution |
-| `wallpaper-source-host` | Scoped HTTPS transport, credential injection, download validation, and caching |
-| `wallpaper-flutter-bridge` | Narrow JSON FFI bridge for the desktop client |
+| `wallpaper-host-support` | Scoped HTTP client, SHA-256 streaming helpers, thumbnail cache, and image dimension guards |
+| `wallpaper-imaging` | Image resizing/cropping, FSR/Lanczos enhancement pipeline, and fast-path desktop rendering |
+| `wallpaper-widgets` | Host-side widget runtime, scheduling, and layout projection |
+| `wallpaper-sources` | Source runtime orchestration, credential injection, download validation, and feed fetching |
+| `wallpaper-flutter-bridge` | Narrow JSON FFI bridge (`TrimMemory`, `AppUpdate`, domain dispatch) for the desktop client |
 
 Source, image-processing, policy, translation, and widget plugins are isolated WebAssembly packages without direct database, shell, or network access. Platform drivers are user-authorized native executables operating under a separate trust boundary.
 

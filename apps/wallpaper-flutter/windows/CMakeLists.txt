@@ -69,15 +69,6 @@ add_custom_target(still_core_bridge ALL
   VERBATIM)
 add_dependencies(${BINARY_NAME} still_core_bridge)
 
-set(STILL_DAEMON_EXE
-  "${STILL_WORKSPACE_ROOT}/target/$<IF:$<CONFIG:Debug>,debug,release>/still_daemon.exe")
-add_custom_target(still_daemon ALL
-  COMMAND "${CARGO_EXECUTABLE}" build --locked -p still-daemon
-          --profile "$<IF:$<CONFIG:Debug>,dev,release>"
-  WORKING_DIRECTORY "${STILL_WORKSPACE_ROOT}"
-  VERBATIM)
-add_dependencies(${BINARY_NAME} still_daemon)
-
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
@@ -116,9 +107,6 @@ install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
 install(FILES "${STILL_CORE_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-  COMPONENT Runtime)
-
-install(FILES "${STILL_DAEMON_EXE}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
 if(PLUGIN_BUNDLED_LIBRARIES)

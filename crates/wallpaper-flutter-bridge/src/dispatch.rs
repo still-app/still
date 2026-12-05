@@ -1,24 +1,16 @@
 use super::{
-    BridgeRequest, CoreSnapshot, ScanResult, backups, content_policy, enhancement, has_automation,
-    image_processing, leases, library_metadata, load_existing_automation, local_tls_identity,
-    open_database, plan_rules, plan_rules_in_database, plugin_ui, record_wallpaper_result, sources,
-    story_translation, validate_rule, validate_setting_key, wallpaper_transactions, widgets,
+    BridgeRequest, CoreSnapshot, ScanResult, app_update, backfill, backups, content_policy,
+    enhancement, has_automation, image_processing, leases, library_metadata,
+    load_existing_automation, local_tls_identity, open_database, plan_rules,
+    plan_rules_in_database, plugin_ui, record_wallpaper_result, request::NativeDesktopCommand,
+    sources, story_translation, validate_rule, validate_setting_key, wallpaper_transactions,
+    widgets,
 };
-use image::ImageReader;
 use serde_json::Value;
 use std::collections::HashSet;
-use std::path::Path;
-use std::sync::{
-    Mutex,
-    atomic::{AtomicUsize, Ordering},
-};
-use uuid::Uuid;
-use wallpaper_core::{PortablePaths, extract_palette, scan_path_with_existing};
+use wallpaper_core::{PortablePaths, scan_path_with_existing};
 use wallpaper_plugin_registry::PluginRegistry;
 use wallpaper_storage::Database;
-
-const MAX_BACKFILL_BATCH: usize = 500;
-const MAX_BACKFILL_WORKERS: usize = 2;
 
 pub(super) fn execute(request: BridgeRequest) -> Result<Value, String> {
     execute_with_lease(request, None)
@@ -41,10 +33,12 @@ pub(super) fn execute_with_lease(
         return leases::release(root, lease_token);
     }
     let root = match &request {
-        BridgeRequest::ValidateAutomation { .. } | BridgeRequest::ResolveStoragePaths { .. } => {
-            None
-        }
+        BridgeRequest::ValidateAutomation { .. }
+        | BridgeRequest::ResolveStoragePaths { .. }
+        | BridgeRequest::NativeDesktop { .. }
+        | BridgeRequest::TrimMemory => None,
         BridgeRequest::AcquireRootLease { root, .. }
+        | BridgeRequest::AppUpdate { root, .. }
         | BridgeRequest::LocalTlsIdentity { root }
         | BridgeRequest::PrepareStorageProfile { root, .. }
         | BridgeRequest::ContentPolicy { root, .. }
@@ -450,7 +444,7 @@ fn execute_unlocked(request: BridgeRequest) -> Result<Value, String> {
         }
         BridgeRequest::BackfillPalettes { root, limit } => {
             let database = open_database(root)?;
-            backfill_palettes(&database, limit)
+            backfill::palettes(&database, limit)
         }
         BridgeRequest::BackfillThumbnails { root, limit } => {
             if !root.is_absolute() {
@@ -462,7 +456,7 @@ fn execute_unlocked(request: BridgeRequest) -> Result<Value, String> {
             database
                 .bind_portable_root(&paths.root)
                 .map_err(|error| error.to_string())?;
-            backfill_thumbnails(&paths, &database, limit)
+            backfill::thumbnails(&paths, &database, limit)
         }
         BridgeRequest::UpsertRule { root, rule } => {
             validate_rule(&rule)?;
@@ -529,196 +523,70 @@ fn execute_unlocked(request: BridgeRequest) -> Result<Value, String> {
                 .map_err(|error| error.to_string())?;
             Ok(Value::Null)
         }
+        BridgeRequest::AppUpdate { root, command } => app_update::execute(root, command),
+        BridgeRequest::NativeDesktop { command } => execute_native_desktop(command),
+        BridgeRequest::TrimMemory => {
+            wallpaper_plugin_registry::trim_caches();
+            Ok(serde_json::json!({ "trimmed": true }))
+        }
     }
 }
 
-fn backfill_palettes(database: &Database, limit: usize) -> Result<Value, String> {
-    let batch = database
-        .list_assets_missing_palette(limit.min(MAX_BACKFILL_BATCH))
-        .map_err(|error| error.to_string())?;
-    let processed = batch.len();
-    let mut updated = 0usize;
-    if !batch.is_empty() {
-        let cursor = AtomicUsize::new(0);
-        let workers = batch.len().min(MAX_BACKFILL_WORKERS);
-        let extracted: Mutex<Vec<(Uuid, Option<Vec<String>>)>> =
-            Mutex::new(Vec::with_capacity(batch.len()));
-        std::thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| {
-                    loop {
-                        let index = cursor.fetch_add(1, Ordering::Relaxed);
-                        let Some(asset) = batch.get(index) else {
-                            break;
-                        };
-                        let palette = asset
-                            .metadata
-                            .get("thumbnail_path")
-                            .and_then(Value::as_str)
-                            .map(Path::new)
-                            .filter(|thumb| thumb.is_file())
-                            .and_then(extract_palette_from_path)
-                            .or_else(|| {
-                                asset
-                                    .local_path
-                                    .as_deref()
-                                    .and_then(extract_palette_from_path)
-                            });
-                        extracted
-                            .lock()
-                            .expect("palette backfill results poisoned")
-                            .push((asset.id, palette));
-                    }
-                });
+fn execute_native_desktop(command: NativeDesktopCommand) -> Result<Value, String> {
+    #[cfg(windows)]
+    {
+        use wallpaper_platform::DesktopSnapshot;
+        use wallpaper_platform::windows_native::NativeWindowsDesktop;
+        match command {
+            NativeDesktopCommand::Capabilities => NativeWindowsDesktop::capabilities()
+                .map_err(|error| error.to_string())
+                .and_then(|caps| serde_json::to_value(caps).map_err(|e| e.to_string())),
+            NativeDesktopCommand::ListDisplays => NativeWindowsDesktop::list_displays()
+                .map_err(|error| error.to_string())
+                .and_then(|displays| serde_json::to_value(displays).map_err(|e| e.to_string())),
+            NativeDesktopCommand::CurrentDesktopWallpapers => {
+                NativeWindowsDesktop::current_desktop_wallpapers()
+                    .map_err(|error| error.to_string())
+                    .and_then(|map| serde_json::to_value(map).map_err(|e| e.to_string()))
             }
-        });
-        let results = extracted
-            .into_inner()
-            .expect("palette backfill results poisoned");
-        database
-            .with_transaction(|db| {
-                for (id, palette) in &results {
-                    let changed = db.set_asset_palette(*id, palette.as_deref())?;
-                    if changed && palette.is_some() {
-                        updated += 1;
-                    }
+            NativeDesktopCommand::CaptureDesktopState => {
+                match NativeWindowsDesktop::capture_desktop_state()
+                    .map_err(|error| error.to_string())?
+                {
+                    Some(snapshot) => serde_json::to_value(snapshot).map_err(|e| e.to_string()),
+                    None => Ok(Value::Null),
                 }
-                Ok(())
-            })
-            .map_err(|error| error.to_string())?;
-    }
-    let remaining = database
-        .count_assets_missing_palette()
-        .map_err(|error| error.to_string())?;
-    Ok(serde_json::json!({
-        "processed": processed,
-        "updated": updated,
-        "remaining": remaining,
-    }))
-}
-
-fn backfill_thumbnails(
-    paths: &PortablePaths,
-    database: &Database,
-    limit: usize,
-) -> Result<Value, String> {
-    let candidates: Vec<_> = database
-        .list_assets()
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .filter(|asset| {
-            asset.deleted_at.is_none()
-                && asset
-                    .metadata
-                    .get("thumbnail_unavailable")
-                    .and_then(Value::as_bool)
-                    != Some(true)
-                && !super::thumbnails::has_valid_thumbnail(asset)
-                && asset.local_path.as_deref().is_some_and(Path::is_file)
-        })
-        .collect();
-    let total_candidates = candidates.len();
-    let batch_limit = limit.clamp(1, 32);
-    let batch: Vec<_> = candidates.into_iter().take(batch_limit).collect();
-    let processed = batch.len();
-    let remaining = total_candidates.saturating_sub(processed);
-    let mut updated = 0usize;
-    if !batch.is_empty() {
-        let cursor = AtomicUsize::new(0);
-        let workers = batch.len().min(MAX_BACKFILL_WORKERS);
-        let results: Mutex<Vec<wallpaper_core::Asset>> =
-            Mutex::new(Vec::with_capacity(batch.len()));
-        std::thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| {
-                    loop {
-                        let index = cursor.fetch_add(1, Ordering::Relaxed);
-                        let Some(mut asset) = batch.get(index).cloned() else {
-                            break;
-                        };
-                        let Some(local_path) = asset.local_path.clone() else {
-                            continue;
-                        };
-                        let key = asset
-                            .content_hash
-                            .as_deref()
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| asset.id.to_string());
-                        let need_palette = !asset.metadata.contains_key("palette");
-                        let (thumb, palette) = super::thumbnails::ensure_thumbnail_and_palette(
-                            &paths.thumbnail_cache,
-                            &local_path,
-                            &key,
-                            extract_palette,
-                            need_palette,
-                        );
-                        if let Some(thumb) = thumb {
-                            asset.metadata.insert(
-                                "thumbnail_path".into(),
-                                serde_json::json!(thumb.to_string_lossy().to_string()),
-                            );
-                            asset.metadata.remove("thumbnail_unavailable");
-                            if let Some(palette) = palette {
-                                asset
-                                    .metadata
-                                    .insert("palette".into(), serde_json::json!(palette));
-                            }
-                        } else {
-                            asset
-                                .metadata
-                                .insert("thumbnail_unavailable".into(), Value::Bool(true));
-                        }
-                        results
-                            .lock()
-                            .expect("thumbnail backfill results poisoned")
-                            .push(asset);
-                    }
-                });
             }
-        });
-        let updated_assets = results
-            .into_inner()
-            .expect("thumbnail backfill results poisoned");
-        database
-            .with_transaction(|db| {
-                for asset in &updated_assets {
-                    db.upsert_asset(asset)?;
-                }
-                Ok(())
-            })
-            .map_err(|error| error.to_string())?;
-        updated = updated_assets
-            .iter()
-            .filter(|asset| {
-                asset
-                    .metadata
-                    .get("thumbnail_unavailable")
-                    .and_then(Value::as_bool)
-                    != Some(true)
-            })
-            .count();
+            NativeDesktopCommand::RestoreDesktopState { snapshot } => {
+                let decoded: DesktopSnapshot =
+                    serde_json::from_value(snapshot).map_err(|error| error.to_string())?;
+                NativeWindowsDesktop::restore_desktop_state(&decoded)
+                    .map_err(|error| error.to_string())?;
+                Ok(Value::Null)
+            }
+            NativeDesktopCommand::SetDesktop {
+                image,
+                placement,
+                display,
+            } => {
+                let resolved =
+                    NativeWindowsDesktop::set_desktop(&image, placement, display.as_deref())
+                        .map_err(|error| error.to_string())?;
+                serde_json::to_value(resolved).map_err(|error| error.to_string())
+            }
+        }
     }
-    Ok(serde_json::json!({
-        "processed": processed,
-        "updated": updated,
-        "remaining": remaining,
-    }))
-}
-
-fn extract_palette_from_path(path: &Path) -> Option<Vec<String>> {
-    let decoded = ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .decode()
-        .ok()?;
-    let palette = extract_palette(&decoded);
-    (!palette.is_empty()).then_some(palette)
+    #[cfg(not(windows))]
+    {
+        let _ = command;
+        Err("Native in-process desktop control is only supported on Windows".into())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use uuid::Uuid;
 
     use image::{ImageBuffer, Rgb};
     use serde_json::json;

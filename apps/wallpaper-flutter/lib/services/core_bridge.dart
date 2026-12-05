@@ -58,6 +58,72 @@ extension CoreBridgeSourceCommands on CoreBridge {
   }
 }
 
+extension CoreBridgeAppUpdateCommands on CoreBridge {
+  Future<Map<String, Object?>> inspectAppInstall(String rootPath) async {
+    if (!available) return const {};
+    final response = await request('app_update', {
+      'root': rootPath,
+      'command': 'inspect',
+    });
+    return response is Map ? response.cast<String, Object?>() : const {};
+  }
+
+  Future<Map<String, Object?>> downloadAndStageAppUpdate({
+    required String rootPath,
+    required String url,
+    required String sha256,
+    required String packageType,
+    required String version,
+  }) async {
+    final response = await request('app_update', {
+      'root': rootPath,
+      'command': 'download_and_stage',
+      'url': url,
+      'sha256': sha256,
+      'package_type': packageType,
+      'version': version,
+    });
+    return response is Map ? response.cast<String, Object?>() : const {};
+  }
+
+  Future<Map<String, Object?>> appUpdateStatus(String rootPath) async {
+    if (!available) return const {};
+    final response = await request('app_update', {
+      'root': rootPath,
+      'command': 'status',
+    });
+    return response is Map ? response.cast<String, Object?>() : const {};
+  }
+
+  Future<Map<String, Object?>> cancelAppUpdate(String rootPath) async {
+    if (!available) return const {};
+    final response = await request('app_update', {
+      'root': rootPath,
+      'command': 'cancel',
+    });
+    return response is Map ? response.cast<String, Object?>() : const {};
+  }
+
+  Future<Map<String, Object?>> launchAppUpdateInstaller({
+    required String rootPath,
+    required String stageId,
+    List<String> relaunchArgs = const [],
+  }) async {
+    final response = await request('app_update', {
+      'root': rootPath,
+      'command': 'launch_installer',
+      'stage_id': stageId,
+      'relaunch_args': relaunchArgs,
+    });
+    return response is Map ? response.cast<String, Object?>() : const {};
+  }
+
+  Future<void> trimMemory() async {
+    if (!available) return;
+    await request('trim_memory');
+  }
+}
+
 abstract interface class RootLeaseBridge {
   Future<T> withExclusiveRootLease<T>(Future<T> Function() action);
 }
@@ -127,8 +193,38 @@ class NativeCoreBridge
 
   final PortablePaths paths;
   final String libraryPath;
-  late final _NativeCoreWorkerPool _pool = _NativeCoreWorkerPool(libraryPath);
+  late final _NativeCoreWorkerPool _interactivePool = _NativeCoreWorkerPool(
+    libraryPath,
+    maxWorkers: 2,
+  );
+  late final _NativeCoreWorkerPool _renderPool = _NativeCoreWorkerPool(
+    libraryPath,
+    maxWorkers: 2,
+  );
+  late final _NativeCoreWorkerPool _backgroundPool = _NativeCoreWorkerPool(
+    libraryPath,
+    maxWorkers: 3,
+  );
   late final RootLeaseSession _session = RootLeaseSession(_send);
+
+  _NativeCoreWorkerPool _poolForAction(String operation) =>
+      switch (coreBridgeLaneForAction(operation)) {
+        'render' => _renderPool,
+        'background' => _backgroundPool,
+        _ => _interactivePool,
+      };
+
+  Future<void> _disposePools() => Future.wait([
+    _interactivePool.dispose(),
+    _renderPool.dispose(),
+    _backgroundPool.dispose(),
+  ]);
+
+  void trimIdleWorkers() {
+    _interactivePool.trimIdleWorkers();
+    _renderPool.trimIdleWorkers();
+    _backgroundPool.trimIdleWorkers();
+  }
 
   @override
   bool get profileLeaseReady => _session.profileReady;
@@ -143,8 +239,8 @@ class NativeCoreBridge
   Future<void> openProfileLease() => _session.openProfile();
 
   Future<void> closeUnusedProfileLease() async {
-    if (_pool.isDisposed) {
-      await _pool.dispose();
+    if (_interactivePool.isDisposed) {
+      await _disposePools();
       final token = _session.takeProfileLeaseToken();
       if (token != null) {
         final lib = libraryPath;
@@ -160,7 +256,7 @@ class NativeCoreBridge
     try {
       await _session.closeUnusedProfile();
     } finally {
-      await _pool.dispose();
+      await _disposePools();
     }
   }
 
@@ -173,7 +269,7 @@ class NativeCoreBridge
     try {
       await _session.seal();
     } finally {
-      await _pool.dispose();
+      await _disposePools();
     }
   }
 
@@ -199,7 +295,7 @@ class NativeCoreBridge
       'root': paths.root,
       ...arguments,
     });
-    return _pool.run(requestJson);
+    return _poolForAction(operation).run(requestJson);
   }
 
   /// Startup path resolution is read-only and precedes the profile session.
@@ -278,6 +374,21 @@ class NativeCoreBridge
   }
 }
 
+/// Routes FFI actions to dedicated worker pools so slow network or bulk
+/// background operations never starve interactive desktop/database requests.
+String coreBridgeLaneForAction(String operation) => switch (operation) {
+  'render_image' || 'image_enhancement' => 'render',
+  'sources' ||
+  'story_translation' ||
+  'backfill_palettes' ||
+  'backfill_thumbnails' ||
+  'scan_path' ||
+  'hash_files' ||
+  'app_update' ||
+  'backup' => 'background',
+  _ => 'interactive',
+};
+
 // Keep worker closures in top-level functions. Capturing a bridge instance
 // also captures its live session Futures, which cannot cross isolate boundaries.
 final class _QueuedCoreRequest {
@@ -337,15 +448,16 @@ final class _NativeCoreWorker {
 }
 
 final class _NativeCoreWorkerPool {
-  _NativeCoreWorkerPool(this.libraryPath);
+  _NativeCoreWorkerPool(this.libraryPath, {required this.maxWorkers});
 
-  static const int maxWorkers = 3;
   static const Duration idleTimeout = Duration(seconds: 3);
 
   final String libraryPath;
+  final int maxWorkers;
   final List<_NativeCoreWorker> _idleWorkers = [];
   final Set<_NativeCoreWorker> _busyWorkers = {};
   final Set<_NativeCoreWorker> _allWorkers = {};
+  final Set<Completer<void>> _startingWorkers = {};
   final List<_QueuedCoreRequest> _queue = [];
   int _startingCount = 0;
   bool _disposed = false;
@@ -391,6 +503,12 @@ final class _NativeCoreWorkerPool {
     final exitPort = ReceivePort();
     var handshakeSettled = false;
     _NativeCoreWorker? created;
+    final startSettled = Completer<void>();
+    _startingWorkers.add(startSettled);
+    void settleStart() {
+      _startingWorkers.remove(startSettled);
+      if (!startSettled.isCompleted) startSettled.complete();
+    }
 
     handshakePort.listen((dynamic message) {
       handshakePort.close();
@@ -410,13 +528,18 @@ final class _NativeCoreWorkerPool {
         if (_disposed) {
           worker.shutdown();
           _failAllQueued(StateError('Core bridge is closed'));
-        } else if (_queue.isNotEmpty) {
-          final next = _queue.removeAt(0);
-          _dispatch(worker, next.requestJson, next.completer);
+          unawaited(worker.exited.future.whenComplete(settleStart));
         } else {
-          _parkIdle(worker);
+          settleStart();
+          if (_queue.isNotEmpty) {
+            final next = _queue.removeAt(0);
+            _dispatch(worker, next.requestJson, next.completer);
+          } else {
+            _parkIdle(worker);
+          }
         }
       } else {
+        settleStart();
         responsePort.close();
         errorPort.close();
         exitPort.close();
@@ -440,6 +563,7 @@ final class _NativeCoreWorkerPool {
         errorPort.close();
         exitPort.close();
         _startingCount--;
+        settleStart();
         _handleWorkerStartFailure(failure);
       }
     });
@@ -459,6 +583,7 @@ final class _NativeCoreWorkerPool {
         errorPort.close();
         exitPort.close();
         _startingCount--;
+        settleStart();
         _handleWorkerStartFailure(
           StateError('Core worker isolate exited before initialization'),
         );
@@ -480,6 +605,7 @@ final class _NativeCoreWorkerPool {
           errorPort.close();
           exitPort.close();
           _startingCount--;
+          settleStart();
           _handleWorkerStartFailure(error, stack);
         }
         return Isolate.current;
@@ -572,11 +698,20 @@ final class _NativeCoreWorkerPool {
     }
   }
 
+  void trimIdleWorkers() {
+    for (final worker in _idleWorkers.toList()) {
+      worker.shutdown();
+    }
+    _idleWorkers.clear();
+  }
+
   Future<void> dispose() {
     if (_disposeFuture case final pending?) return pending;
     _disposed = true;
     _failAllQueued(StateError('Core bridge is closed'));
-    final exiting = <Future<void>>[];
+    final exiting = <Future<void>>[
+      for (final pending in _startingWorkers.toList()) pending.future,
+    ];
     for (final worker in _allWorkers.toList()) {
       exiting.add(worker.exited.future);
       worker.shutdown();

@@ -289,4 +289,114 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'background sync spins only sync-now-button and keeps account tools interactive',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      late _GatedPullAccountService service;
+      late AccountWorkspaceController localOwner;
+      await tester.runAsync(() async {
+        service = _GatedPullAccountService();
+        localOwner = AccountWorkspaceController(
+          paths: PortablePaths.discover(root: root.path),
+          service: service,
+          data: data,
+          onPreferencesChanged: persisted.add,
+          onError: (_, __) {},
+        );
+        await localOwner.initialize();
+        await localOwner.signIn();
+      });
+
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(body: AccountWorkspacePage(controller: localOwner)),
+          ),
+        );
+        await tester.pump();
+
+        late Completer<void> pullGate;
+        late Completer<void> enteredPull;
+        late Future<void> syncFuture;
+        await tester.runAsync(() async {
+          pullGate = Completer<void>();
+          enteredPull = Completer<void>();
+          service.pullGate = pullGate;
+          service.enteredPull = enteredPull;
+          syncFuture = localOwner.synchronizeNow();
+          await enteredPull.future;
+        });
+        await tester.pump();
+
+        expect(localOwner.syncing, isTrue);
+        expect(localOwner.authBusy, isFalse);
+
+        // Sync button spins inside sync-now-button, NOT inside Hero actions.
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('sync-now-button')),
+            matching: find.byType(CircularProgressIndicator),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Sign out'), findsOneWidget);
+
+        // Export & Delete buttons remain enabled during background sync.
+        final exportBtn = tester.widget<ButtonStyleButton>(
+          find.byKey(const ValueKey('export-account-data')),
+        );
+        final deleteBtn = tester.widget<ButtonStyleButton>(
+          find.byKey(const ValueKey('delete-cloud-account')),
+        );
+        expect(exportBtn.onPressed, isNotNull);
+        expect(deleteBtn.onPressed, isNotNull);
+
+        await tester.runAsync(() async {
+          pullGate.complete();
+          await syncFuture;
+        });
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+      } finally {
+        final gate = service.pullGate;
+        if (gate != null && !gate.isCompleted) gate.complete();
+        await tester.runAsync(() async {
+          await localOwner.suspend();
+          localOwner.dispose();
+        });
+      }
+    },
+  );
+}
+
+class _GatedPullAccountService extends FakeSyncService
+    implements AccountDataSyncService {
+  Completer<void>? pullGate;
+  Completer<void>? enteredPull;
+  final _accountData = FakeAccountDataSyncService();
+
+  @override
+  Future<SyncPullResult> pullChanges({
+    required int cursor,
+    int limit = 200,
+  }) async {
+    final entered = enteredPull;
+    if (entered != null && !entered.isCompleted) entered.complete();
+    await pullGate?.future;
+    return super.pullChanges(cursor: cursor, limit: limit);
+  }
+
+  @override
+  Future<SyncAccountExportInfo> exportAccountData() =>
+      _accountData.exportAccountData();
+
+  @override
+  Future<void> deleteCloudAccount() => _accountData.deleteCloudAccount();
 }

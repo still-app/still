@@ -111,6 +111,29 @@ final class WorkspaceSyncData implements AccountSyncData {
   final PluginsWorkspaceController? plugins;
   final StoryTranslationService? storyTranslation;
   final Future<void> Function() _persist;
+  final Set<String> _deduplicatedRemoteInstanceIds = {};
+
+  static bool _deepConfigEquals(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final entry in a.entries) {
+        if (!b.containsKey(entry.key) ||
+            !_deepConfigEquals(entry.value, b[entry.key])) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_deepConfigEquals(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
 
   @override
   Future<void> persistRemote() => _persist();
@@ -299,6 +322,8 @@ final class WorkspaceSyncData implements AccountSyncData {
         payload: {
           'wifiOnly': settings.wifiOnly,
           'downloadQuality': settings.downloadQuality,
+          'importLandscapeOnly': settings.importLandscapeOnly,
+          'importMinResolution': settings.importMinResolution,
           'locale': settings.localePreference,
           'rotationIntervalSeconds': automation.view.interval.inSeconds,
           'rotationFavoritesOnly': automation.view.favoritesOnly,
@@ -480,12 +505,27 @@ final class WorkspaceSyncData implements AccountSyncData {
     final rawConfig = payload['config'] is Map
         ? (payload['config']! as Map).cast<String, Object?>()
         : const <String, Object?>{};
+    final sanitizedConfig = _sanitizePluginConfig(rawConfig, plugin);
+    if (sources.instanceById(change.entityId) == null) {
+      final matchingLocal = sources.instances.where((existing) {
+        return existing.pluginId == pluginId &&
+            existing.name.trim() == name.trim() &&
+            _deepConfigEquals(
+              _sanitizePluginConfig(existing.config, plugin),
+              sanitizedConfig,
+            );
+      }).firstOrNull;
+      if (matchingLocal != null) {
+        _deduplicatedRemoteInstanceIds.add(change.entityId);
+        return;
+      }
+    }
     await sources.applyRemoteInstance(
       id: change.entityId,
       pluginId: pluginId,
       name: name,
       enabled: payload['enabled'] != false,
-      config: _sanitizePluginConfig(rawConfig, plugin),
+      config: sanitizedConfig,
     );
   }
 
@@ -504,6 +544,9 @@ final class WorkspaceSyncData implements AccountSyncData {
     final name = payload?['name'];
     if (payload == null || instanceId is! String || name is! String) {
       throw const FormatException('Invalid source content payload');
+    }
+    if (_deduplicatedRemoteInstanceIds.contains(instanceId)) {
+      return;
     }
     final instance = sources.instanceById(instanceId);
     if (instance == null) {
@@ -635,6 +678,13 @@ final class WorkspaceSyncData implements AccountSyncData {
           ? payload['wifiOnly']! as bool
           : null,
       downloadQuality: switch (payload['downloadQuality']) {
+        final String value => value,
+        _ => null,
+      },
+      importLandscapeOnly: payload['importLandscapeOnly'] is bool
+          ? payload['importLandscapeOnly']! as bool
+          : null,
+      importMinResolution: switch (payload['importMinResolution']) {
         final String value => value,
         _ => null,
       },

@@ -1,20 +1,20 @@
+mod app_update;
+mod backfill;
 mod backups;
 mod content_policy;
 mod dispatch;
-mod enhancement;
-mod file_hashes;
-mod http_client;
-mod image_processing;
 mod leases;
 mod library_metadata;
 mod local_tls_identity;
 mod plugin_ui;
 mod request;
-mod sources;
 mod story_translation;
-mod thumbnails;
 mod wallpaper_transactions;
-mod widgets;
+
+pub(crate) use wallpaper_host_support::{file_hashes, open_portable_database as open_database};
+pub(crate) use wallpaper_imaging::{enhancement, image_processing};
+pub(crate) use wallpaper_sources as sources;
+pub(crate) use wallpaper_widgets as widgets;
 
 #[cfg(test)]
 use std::collections::BTreeMap;
@@ -78,19 +78,6 @@ struct BridgeEnvelope {
 
 fn default_history_limit() -> usize {
     500
-}
-
-fn open_database(root: PathBuf) -> Result<Database, String> {
-    if !root.is_absolute() {
-        return Err("Portable root must be an absolute path".into());
-    }
-    let paths = PortablePaths::open_root(root).map_err(|error| error.to_string())?;
-    paths.ensure_layout().map_err(|error| error.to_string())?;
-    let database = Database::open(&paths.database).map_err(|error| error.to_string())?;
-    database
-        .bind_portable_root(&paths.root)
-        .map_err(|error| error.to_string())?;
-    Ok(database)
 }
 
 fn record_wallpaper_result(root: PathBuf, result: WallpaperResult) -> Result<Uuid, String> {

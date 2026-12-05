@@ -2179,9 +2179,12 @@ name = "still-daemon"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "serde",
+ "serde_json",
  "tempfile",
  "uuid",
  "wallpaper-core",
+ "wallpaper-imaging",
  "wallpaper-platform",
  "wallpaper-storage",
 ]
@@ -2583,13 +2586,35 @@ name = "wallpaper-flutter-bridge"
 version = "0.1.0"
 dependencies = [
  "age",
- "base64 0.22.1",
  "chrono",
  "image",
- "libc",
- "quick-xml",
  "rcgen",
  "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "url",
+ "uuid",
+ "wallpaper-core",
+ "wallpaper-host-support",
+ "wallpaper-imaging",
+ "wallpaper-platform",
+ "wallpaper-plugin-registry",
+ "wallpaper-plugin-sdk",
+ "wallpaper-source-host",
+ "wallpaper-sources",
+ "wallpaper-storage",
+ "wallpaper-widgets",
+ "wat",
+ "x509-parser",
+ "zip",
+]
+
+[[package]]
+name = "wallpaper-host-support"
+version = "0.1.0"
+dependencies = [
+ "image",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -2597,13 +2622,29 @@ dependencies = [
  "url",
  "uuid",
  "wallpaper-core",
+ "wallpaper-storage",
+]
+
+[[package]]
+name = "wallpaper-imaging"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "url",
+ "uuid",
+ "wallpaper-core",
+ "wallpaper-host-support",
  "wallpaper-plugin-image-fit",
  "wallpaper-plugin-registry",
  "wallpaper-plugin-sdk",
- "wallpaper-source-host",
  "wallpaper-storage",
  "wat",
- "x509-parser",
  "zip",
 ]
 
@@ -2769,7 +2810,7 @@ dependencies = [
 
 [[package]]
 name = "wallpaper-plugin-unsplash"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "chrono",
  "percent-encoding",
@@ -2800,7 +2841,7 @@ dependencies = [
 
 [[package]]
 name = "wallpaper-plugin-wallpaper-sync"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2849,6 +2890,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "wallpaper-sources"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "image",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "url",
+ "uuid",
+ "wallpaper-core",
+ "wallpaper-host-support",
+ "wallpaper-plugin-image-fit",
+ "wallpaper-plugin-registry",
+ "wallpaper-plugin-sdk",
+ "wallpaper-source-host",
+ "wallpaper-storage",
+ "wat",
+]
+
+[[package]]
 name = "wallpaper-storage"
 version = "0.1.0"
 dependencies = [
@@ -2862,6 +2925,25 @@ dependencies = [
  "url",
  "uuid",
  "wallpaper-core",
+]
+
+[[package]]
+name = "wallpaper-widgets"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "ureq",
+ "url",
+ "wallpaper-core",
+ "wallpaper-host-support",
+ "wallpaper-plugin-registry",
+ "wallpaper-plugin-sdk",
+ "wallpaper-storage",
+ "wat",
 ]
 
 [[package]]

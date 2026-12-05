@@ -1,10 +1,33 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show immutable;
+
 import '../../services/core_bridge.dart';
 import '../../services/core_favorites.dart';
 import '../../services/core_hidden_assets.dart';
 import '../../services/local_library_repository.dart';
 import 'catalog.dart';
+
+/// Immutable raw row from the SQLite `history_events` table, spanning both
+/// main-window transactions and background daemon applies.
+@immutable
+final class CoreHistoryEvent {
+  const CoreHistoryEvent({
+    required this.id,
+    required this.assetId,
+    this.displayId,
+    this.ruleId,
+    required this.appliedAt,
+    required this.succeeded,
+  });
+
+  final String id;
+  final String assetId;
+  final String? displayId;
+  final String? ruleId;
+  final DateTime appliedAt;
+  final bool succeeded;
+}
 
 /// A read result stays detached until the controller commits its projection.
 /// Reconcile against intent versions at that boundary, after all awaited work.
@@ -50,12 +73,50 @@ final class LibraryCoreSync {
 
   bool _backfillingPalettes = false;
   bool _backfillingThumbnails = false;
+  List<CoreHistoryEvent> _recentCoreHistory = const [];
+  List<CoreHistoryEvent> get recentCoreHistory => _recentCoreHistory;
 
   Future<void> readSources({Set<String> knownExistingPaths = const {}}) async {
     if (!core.available) return;
-    final snapshot = await core.request('snapshot');
+    final snapshot = await core.request('snapshot', const {
+      'history_limit': 500,
+    });
     if (snapshot is! Map || snapshot['assets'] is! List) {
       throw const FormatException('Invalid core library');
+    }
+    if (snapshot['history'] case final List rawHistory) {
+      final parsed = <CoreHistoryEvent>[];
+      for (final item in rawHistory) {
+        if (item is! Map) continue;
+        final id = item['id'];
+        final assetId = item['asset_id'];
+        final appliedAtRaw = item['applied_at'];
+        final appliedAt = appliedAtRaw is String
+            ? DateTime.tryParse(appliedAtRaw)
+            : null;
+        if (id is! String ||
+            id.isEmpty ||
+            assetId is! String ||
+            assetId.isEmpty ||
+            appliedAt == null) {
+          continue;
+        }
+        parsed.add(
+          CoreHistoryEvent(
+            id: id,
+            assetId: assetId,
+            displayId: item['display_id'] as String?,
+            ruleId: item['rule_id'] as String?,
+            appliedAt: appliedAt.toUtc(),
+            succeeded: item['succeeded'] != false,
+          ),
+        );
+      }
+      parsed.sort((a, b) {
+        final cmp = b.appliedAt.compareTo(a.appliedAt);
+        return cmp != 0 ? cmp : b.id.compareTo(a.id);
+      });
+      _recentCoreHistory = List.unmodifiable(parsed);
     }
     final candidates = <({Map<String, Object?> row, String path})>[];
     for (final raw in snapshot['assets'] as List) {

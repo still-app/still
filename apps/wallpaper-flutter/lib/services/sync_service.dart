@@ -78,7 +78,7 @@ final class PortableOidcSyncService
   static const configurationSchemaVersion =
       SyncPortableStore.configurationSchemaVersion;
   static const sessionSchemaVersion = SyncPortableStore.sessionSchemaVersion;
-  static const _clientVersion = '0.1.1';
+  static const _clientVersion = '0.1.2';
 
   final PortablePaths paths;
   final ExternalUriLauncher _openExternal;
@@ -112,6 +112,8 @@ final class PortableOidcSyncService
   SyncServerInfo? get serverInfo => _serverInfo;
 
   Duration get serverClockOffset => _transport.serverClockOffset;
+
+  void close({bool force = false}) => _transport.close(force: force);
 
   Future<({Uri baseUrl, String accessToken})> resolveAuthorizedEndpoint({
     bool forceRefresh = false,
@@ -502,7 +504,7 @@ final class PortableOidcSyncService
     String path, {
     Map<String, String>? query,
     Map<String, Object?>? body,
-    Duration timeout = const Duration(seconds: 20),
+    Duration timeout = const Duration(seconds: 15),
     void Function(void Function())? registerAbort,
   }) async {
     final uri = await _cloudEndpoint(path, query: query);

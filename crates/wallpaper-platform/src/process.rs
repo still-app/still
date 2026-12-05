@@ -1,4 +1,4 @@
-use crate::{DriverManifest, DriverOperation, Result, invalid};
+use crate::{DriverManifest, DriverOperation, Result, invalid, manifest::is_link};
 use std::{
     collections::BTreeMap,
     io::Read,
@@ -190,6 +190,13 @@ where
     env
 }
 
+fn ensure_driver_dir(path: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() && !is_link(&meta) => Ok(()),
+        _ => Ok(ensure_private_directory(path, true)?),
+    }
+}
+
 pub(crate) fn run(
     manifest: &DriverManifest,
     root: &Path,
@@ -201,10 +208,10 @@ pub(crate) fn run(
         .get(&operation)
         .ok_or_else(|| invalid(format!("Unsupported driver operation: {operation:?}")))?;
     let data = root.join("driver-data").join(&manifest.id);
-    ensure_private_directory(&root.join("driver-data"), true)?;
-    ensure_private_directory(&data, true)?;
+    ensure_driver_dir(&root.join("driver-data"))?;
+    ensure_driver_dir(&data)?;
     for sub in ["home", "tmp", "config", "cache", "share"] {
-        ensure_private_directory(&data.join(sub), true)?;
+        ensure_driver_dir(&data.join(sub))?;
     }
     let env = build_driver_env(
         std::env::vars_os(),

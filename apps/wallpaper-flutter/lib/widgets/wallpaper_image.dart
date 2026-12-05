@@ -86,8 +86,8 @@ class WallpaperImage extends StatelessWidget {
     // Guard GPU texture allocation against ultra-high-resolution originals
     // (e.g. 14,000px+ NASA/Unsplash images) that can exhaust D3D11/ANGLE
     // driver buffers (nvwgf2umx.dll) when fed into BackdropFilter shaders.
-    final safeCacheWidth = (cacheWidth ?? 1920).clamp(1, 3840);
-    final safeCacheHeight = cacheHeight?.clamp(1, 3840);
+    final safeCacheWidth = (cacheWidth ?? 960).clamp(1, 2560);
+    final safeCacheHeight = cacheHeight?.clamp(1, 2560);
     return Image(
       image: ResizeImage.resizeIfNeeded(
         safeCacheWidth,

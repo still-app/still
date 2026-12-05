@@ -796,4 +796,31 @@ void main() {
     );
     expect(manualCalls, 1);
   });
+
+  test(
+    'rotateNow forwards planned core actions directly through plan_rules',
+    () async {
+      final core = _FakeCore(_config());
+      core.onPlan = (_) async => _plan([_action('planned-by-core')]);
+      final applied = <String>[];
+      final controller = AutomationController(
+        core: core,
+        configurationPath: 'automation.json',
+        displayIds: () => ['screen-1'],
+        applyAction: (action, lease) async {
+          applied.add(action.assetId);
+          lease.commit();
+        },
+      );
+      addTearDown(() async {
+        await controller.suspend();
+        controller.dispose();
+      });
+      await controller.initialize(const {'intervalSeconds': 30});
+
+      await controller.rotateNow();
+      expect(applied, ['planned-by-core']);
+      expect(core.operation('plan_rules'), hasLength(1));
+    },
+  );
 }

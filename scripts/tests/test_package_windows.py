@@ -134,7 +134,7 @@ class WindowsPackageTests(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     package_windows.collect_release_entries(bundle, include_plugins=False)
 
-    def test_release_includes_still_daemon_when_present(self):
+    def test_release_omits_still_daemon(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             bundle = root / "bundle"
@@ -161,11 +161,11 @@ class WindowsPackageTests(unittest.TestCase):
                     patch.object(package_windows, "verify_bundled_plugins"), \
                     patch.object(sys, "argv", ["package_windows", "--bundle", str(bundle), "--output", str(output)]):
                 signables = package_windows.collect_signable_files(bundle)
-                self.assertIn(bundle / "still_daemon.exe", signables)
+                self.assertNotIn(bundle / "still_daemon.exe", signables)
                 package_windows.main()
 
             with zipfile.ZipFile(output) as archive:
-                self.assertIn("still_daemon.exe", archive.namelist())
+                self.assertNotIn("still_daemon.exe", archive.namelist())
 
 
 if __name__ == "__main__":

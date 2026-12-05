@@ -606,10 +606,10 @@
       }
     }
   },
-  "cloudSubscription": "Still Cloud 永久买断",
-  "subscriptionHint": "一次性买断，用于跨设备元数据同步与有限临时壁纸中继（50 MB / 72 小时，非永久图床）。付款后返回此处刷新权限或查看收据。",
-  "subscriptionUnavailable": "Still Cloud 买断暂未开放。",
-  "purchaseSubscription": "永久买断",
+  "cloudSubscription": "Still Cloud",
+  "subscriptionHint": "一次解锁，支持跨设备元数据同步与临时壁纸中继（50 MB / 72 小时，非永久图床）。完成后返回此处刷新状态或查看账单。",
+  "subscriptionUnavailable": "Still Cloud 暂未开放。",
+  "purchaseSubscription": "解锁 Still Cloud",
   "manageSubscription": "查看收据与账单",
   "refreshSubscription": "刷新权益",
   "subscriptionFailed": "账单服务暂时不可用，请稍后重试。",
@@ -1505,5 +1505,80 @@
         "type": "int"
       }
     }
-  }
+  },
+  "pluginManageInAccountSync": "在“账户与同步”页面管理",
+  "saveAction": "保存",
+  "wallpaperSyncDeviceAliasLabel": "当前设备在同步网络中的名称",
+  "wallpaperSyncDeviceAliasHint": "留空则使用默认设备名称",
+  "wallpaperSyncAutoSendDesktopTitle": "自动推送本地桌面变更",
+  "wallpaperSyncAutoSendDesktopSubtitle": "在本机切换桌面壁纸时自动同步给目标设备。",
+  "wallpaperSyncRespectManualTitle": "保护本机手动选择",
+  "wallpaperSyncRespectManualSubtitle": "若本机刚手动切换了更新的壁纸，则跳过较早的远端推送。",
+  "accountPlanLifetime": "Still Cloud · 终身版",
+  "accountPlanFree": "免费本地账户（未开通云同步）",
+  "accountPlanPreview": "Still Cloud 预览体验",
+  "accountPlanSelfHosted": "自托管服务器",
+  "billingLifetimeActiveSummary": "此账户已启用 Still Cloud 终身版（元数据、偏好与壁纸记录映射跨设备同步）。",
+  "billingCheckoutConfirming": "正在确认付款状态，完成后将自动开启云同步…",
+  "trayNoWallpaperSelected": "尚未选择桌面壁纸",
+  "trayPauseRotation": "暂停轮换",
+  "trayResumeRotation": "继续轮换",
+  "trayNextWallpaper": "下一张壁纸",
+  "trayFavoriteCurrent": "收藏当前壁纸",
+  "trayRemoveFavorite": "取消收藏当前壁纸",
+  "trayWidgetsSubmenu": "桌面小组件",
+  "trayPluginsSubmenu": "插件页面",
+  "trayQuickNavigationSubmenu": "快速跳转",
+  "trayOpenStill": "打开 Still",
+  "trayQuit": "退出 Still",
+  "trayCustomizationTitle": "系统托盘菜单与底部状态栏",
+  "trayCustomizationSubtitle": "自定义系统托盘右键菜单与主窗口底部状态栏展示的内容。",
+  "trayResetDefaults": "恢复默认",
+  "trayMenuItemsHeading": "托盘菜单显示项",
+  "trayItemCurrentWallpaper": "当前壁纸标题",
+  "trayItemPlayback": "轮换开关与状态",
+  "statusBarShowTitle": "显示底部状态栏",
+  "statusBarShowSubtitle": "在窗口底部紧凑展示轮换、当前壁纸、小组件与同步状态。",
+  "statusBarLibraryCountLabel": "图库数量",
+  "statusBarSyncStatusLabel": "同步状态",
+  "downloadingUpdateStatus": "正在下载 {version} 并校验哈希…",
+  "verifyingUpdateStatus": "正在校验安装包完整性并准备就绪…",
+  "updateReadyToInstallStatus": "{version} 已完成 SHA-256 校验并就绪，重启后将原地替换更新。",
+  "installingUpdateStatus": "正在启动更新程序并关闭当前实例…",
+  "downloadAndInstallUpdate": "下载并更新",
+  "restartToInstallUpdate": "重启并完成更新",
+  "openInBrowser": "在浏览器中打开",
+  "updateManagedByFlatpak": "当前版本由 Flatpak 管理，请使用 flatpak update 更新 Still。",
+  "updateManagedBySnap": "当前版本由 Snap 管理，请使用 snap refresh 更新 Still。",
+  "updateManagedByDeb": "当前版本以系统包方式安装，请使用 apt/dpkg 或下载最新 .deb 包更新。",
+  "updateManagedByPackageManager": "当前安装目录只读或由包管理器托管，请通过包管理器或手动下载更新。",
+  "@downloadingUpdateStatus": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@updateReadyToInstallStatus": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "trayRotationActive": "轮换中",
+  "trayRotationPaused": "轮换已暂停",
+  "statusBarRotating": "轮换中",
+  "statusBarPaused": "已暂停",
+  "importMinResolution": "壁纸最低分辨率要求",
+  "importMinResolutionHint": "应用于新获取壁纸的准入过滤与桌面自动轮播筛选（收藏和本地文件夹壁纸不受影响）。",
+  "resolutionMatchDisplay": "适配主显示器分辨率（≥80%）",
+  "resolutionFhd": "1080p 高清（1920×1080+）",
+  "resolutionQhd": "2K 超清（2560×1440+）",
+  "resolutionUhd": "4K 超高清（3840×2160+）",
+  "resolutionAny": "不限分辨率",
+  "importLandscapeOnly": "仅使用横屏桌面壁纸",
+  "importLandscapeOnlyHint": "拉取在线来源及自动轮播时跳过竖屏比例图片，避免宽屏桌面裁剪失真。",
+  "settingsDedicationTitle": "献给 Vespera",
+  "settingsDedicationEyebrow": "献给"
 }

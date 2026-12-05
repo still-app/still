@@ -17,6 +17,15 @@
     "identifier": {
       "label": "토픽, 검색어 또는 URL"
     },
+    "order_by": {
+      "label": "정렬 순서",
+      "description": "토픽 및 피드 모드에 적용되며, 인기순은 엄선된 작품을 먼저 표시합니다.",
+      "options": {
+        "popular": "인기순(엄선)",
+        "latest": "최신순",
+        "oldest": "오래된순"
+      }
+    },
     "content_filter": {
       "label": "콘텐츠 필터",
       "options": {

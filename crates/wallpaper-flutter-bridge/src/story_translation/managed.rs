@@ -101,7 +101,7 @@ fn directory_bytes(dir: &Path) -> u64 {
 /// Reports hardware recommendation, discovered local runtime & models, and disk usage.
 pub(super) fn status(root: &Path) -> Result<Value, String> {
     let data = data_root(root)?;
-    let hw = crate::enhancement::hardware::detect();
+    let hw = wallpaper_imaging::enhancement::hardware::detect();
     let binary = find_server_binary(&data);
     let models = list_gguf_models(&data);
     let recommended_threads = hw.cpu.logical_cores.clamp(2, 8);
@@ -160,7 +160,7 @@ pub(super) fn start_ephemeral(
             "No offline GGUF translation model is installed in StillData/models/story-translation/",
         )?;
 
-    let hw = crate::enhancement::hardware::detect();
+    let hw = wallpaper_imaging::enhancement::hardware::detect();
     let threads = hw.cpu.logical_cores.clamp(2, 8).to_string();
     let gpu_layers = if hw.gpus.is_empty() { "0" } else { "99" };
     let port = reserve_loopback_port()?;

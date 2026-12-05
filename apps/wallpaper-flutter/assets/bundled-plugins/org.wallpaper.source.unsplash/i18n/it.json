@@ -17,6 +17,15 @@
     "identifier": {
       "label": "Tema, query o URL"
     },
+    "order_by": {
+      "label": "Ordine",
+      "description": "Si applica alle modalità Argomento e Feed; Popolare mostra prima i preferiti curati.",
+      "options": {
+        "popular": "Popolare (Curati)",
+        "latest": "Più recenti",
+        "oldest": "Meno recenti"
+      }
+    },
     "content_filter": {
       "label": "Filtro contenuti",
       "options": {

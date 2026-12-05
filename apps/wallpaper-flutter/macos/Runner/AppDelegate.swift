@@ -46,11 +46,6 @@ class AppDelegate: FlutterAppDelegate {
     return .terminateLater
   }
   private var statusItem: NSStatusItem?
-  private var statusOpenItem: NSMenuItem?
-  private var statusNextWallpaperItem: NSMenuItem?
-  private var statusTogglePlaybackItem: NSMenuItem?
-  private var statusFavoriteCurrentItem: NSMenuItem?
-  private var statusQuitItem: NSMenuItem?
   private var externalCommandAlert: NSAlert?
   private var trayLanguage: String?
 
@@ -73,7 +68,6 @@ class AppDelegate: FlutterAppDelegate {
       action: #selector(showMainWindow),
       keyEquivalent: "")
     openItem.target = self
-    statusOpenItem = openItem
     menu.addItem(openItem)
     menu.addItem(.separator())
 
@@ -82,15 +76,13 @@ class AppDelegate: FlutterAppDelegate {
       action: #selector(trayNextWallpaper),
       keyEquivalent: "")
     nextItem.target = self
-    statusNextWallpaperItem = nextItem
     menu.addItem(nextItem)
 
     let toggleItem = NSMenuItem(
-      title: chinese ? "播放 / 暂停轮换" : "Play / Pause Rotation",
+      title: chinese ? "开始 / 暂停轮换" : "Start / Pause Rotation",
       action: #selector(trayTogglePlayback),
       keyEquivalent: "")
     toggleItem.target = self
-    statusTogglePlaybackItem = toggleItem
     menu.addItem(toggleItem)
 
     let favoriteItem = NSMenuItem(
@@ -98,7 +90,6 @@ class AppDelegate: FlutterAppDelegate {
       action: #selector(trayFavoriteCurrent),
       keyEquivalent: "")
     favoriteItem.target = self
-    statusFavoriteCurrentItem = favoriteItem
     menu.addItem(favoriteItem)
 
     menu.addItem(.separator())
@@ -107,7 +98,6 @@ class AppDelegate: FlutterAppDelegate {
       action: #selector(quitApplication),
       keyEquivalent: "q")
     quitItem.target = self
-    statusQuitItem = quitItem
     menu.addItem(quitItem)
     item.menu = menu
     statusItem = item
@@ -239,13 +229,98 @@ class AppDelegate: FlutterAppDelegate {
 
   func setTrayLanguage(_ language: String?) {
     trayLanguage = language
-    let chinese = language?.hasPrefix("zh")
-      ?? (Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true)
-    statusOpenItem?.title = chinese ? "打开 Still" : "Open Still"
-    statusNextWallpaperItem?.title = chinese ? "下一张壁纸" : "Next Wallpaper"
-    statusTogglePlaybackItem?.title = chinese ? "播放 / 暂停轮换" : "Play / Pause Rotation"
-    statusFavoriteCurrentItem?.title = chinese ? "收藏当前壁纸" : "Favorite Current"
-    statusQuitItem?.title = chinese ? "退出 Still" : "Quit Still"
+  }
+
+  func updateTrayMenu(_ rawItems: [[String: Any]]) {
+    guard let menu = statusItem?.menu else { return }
+    menu.removeAllItems()
+    populateMenu(menu, with: rawItems)
+  }
+
+  private func traySymbolImage(for iconName: String?) -> NSImage? {
+    guard #available(macOS 11.0, *), let iconName, !iconName.isEmpty else {
+      return nil
+    }
+    let symbol: String? = switch iconName {
+    case "open": "macwindow"
+    case "wallpaper": "photo"
+    case "status_active": "square.fill"
+    case "status_paused": "square"
+    case "next": "forward.end"
+    case "play": "play"
+    case "pause": "pause"
+    case "star_outline": "star"
+    case "star_filled": "star.fill"
+    case "source_link": "arrow.up.right.square"
+    case "widgets": "square.grid.2x2"
+    case "plugins": "puzzlepiece.extension"
+    case "navigation": "safari"
+    case "quit": "power"
+    default: nil
+    }
+    guard let symbol,
+          let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) else {
+      return nil
+    }
+    image.isTemplate = true
+    return image
+  }
+
+  private func populateMenu(_ menu: NSMenu, with rawItems: [[String: Any]]) {
+    for raw in rawItems {
+      let kind = raw["kind"] as? String ?? "item"
+      if kind == "separator" {
+        menu.addItem(.separator())
+        continue
+      }
+      let title = raw["label"] as? String ?? ""
+      let actionId = raw["id"] as? String ?? ""
+      let icon = raw["icon"] as? String
+      let enabled = (raw["enabled"] as? Bool) ?? true
+      let checked = (raw["checked"] as? Bool) ?? false
+      let isDefault = (raw["default"] as? Bool) ?? false
+      if kind == "submenu", let subItems = raw["items"] as? [[String: Any]], !subItems.isEmpty {
+        let parentItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        parentItem.isEnabled = enabled
+        parentItem.image = traySymbolImage(for: icon)
+        let subMenu = NSMenu()
+        populateMenu(subMenu, with: subItems)
+        parentItem.submenu = subMenu
+        menu.addItem(parentItem)
+        continue
+      }
+      let item = NSMenuItem(
+        title: title,
+        action: (kind == "header" || !enabled) ? nil : #selector(handleDynamicTrayItem(_:)),
+        keyEquivalent: "")
+      item.target = self
+      item.representedObject = actionId
+      item.isEnabled = enabled && kind != "header"
+      item.image = traySymbolImage(for: icon)
+      item.state = checked ? .on : .off
+      if isDefault {
+        let boldFont = NSFontManager.shared.convert(
+          NSFont.menuFont(ofSize: 0),
+          toHaveTrait: .boldFontMask)
+        item.attributedTitle = NSAttributedString(
+          string: title,
+          attributes: [.font: boldFont])
+      }
+      menu.addItem(item)
+    }
+  }
+
+  @objc private func handleDynamicTrayItem(_ sender: NSMenuItem) {
+    guard let actionId = sender.representedObject as? String else { return }
+    if actionId == "open_window" {
+      showMainWindow()
+      return
+    }
+    if actionId == "quit" {
+      requestQuit()
+      return
+    }
+    (NSApp.windows.first { $0 is MainFlutterWindow } as? MainFlutterWindow)?.invokeTrayAction(actionId)
   }
 
   func updateTrayTooltip(_ tooltip: String) {

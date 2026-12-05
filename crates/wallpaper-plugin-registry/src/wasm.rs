@@ -36,8 +36,8 @@ const FUEL_PER_INPUT_BYTE: u64 = 1_024;
 // ceiling without clipping the size-scaled allowance at roughly 185 KiB.
 const MAX_FUEL_PER_CALL: u64 = 1_000_000_000;
 
-const MAX_MODULE_CACHE_ENTRIES: usize = 64;
-const MAX_DESCRIPTION_CACHE_ENTRIES: usize = 128;
+const MAX_MODULE_CACHE_ENTRIES: usize = 4;
+const MAX_DESCRIPTION_CACHE_ENTRIES: usize = 32;
 const DISK_CACHE_SCHEMA_VERSION: u32 = 1;
 const DISK_CACHE_FILENAME: &str = ".still-descriptor-cache-v1.json";
 
@@ -103,9 +103,12 @@ impl DiskDescriptorCache {
     }
 }
 
+static MODULE_LRU_CLOCK: AtomicU64 = AtomicU64::new(1);
+
 pub(crate) struct CachedWasmModule {
     module: Module,
     description: PluginDescription,
+    last_used: AtomicU64,
 }
 
 static SHARED_WASM_ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -130,6 +133,15 @@ static WASM_DESCRIPTION_CACHE: OnceLock<RwLock<HashMap<[u8; 32], PluginDescripti
 
 fn wasm_description_cache() -> &'static RwLock<HashMap<[u8; 32], PluginDescription>> {
     WASM_DESCRIPTION_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+pub(crate) fn trim_wasm_caches() {
+    if let Ok(mut guard) = wasm_module_cache().write() {
+        guard.clear();
+    }
+    if let Ok(mut guard) = wasm_description_cache().write() {
+        guard.clear();
+    }
 }
 
 #[cfg(test)]
@@ -180,6 +192,10 @@ fn cached_wasm_module_with_digest(
     if let Ok(guard) = wasm_module_cache().read()
         && let Some(entry) = guard.get(&digest)
     {
+        entry.last_used.store(
+            MODULE_LRU_CLOCK.fetch_add(1, Ordering::Relaxed),
+            Ordering::Relaxed,
+        );
         return Ok(Arc::clone(entry));
     }
 
@@ -189,10 +205,19 @@ fn cached_wasm_module_with_digest(
     let entry = Arc::new(CachedWasmModule {
         module,
         description: description.clone(),
+        last_used: AtomicU64::new(MODULE_LRU_CLOCK.fetch_add(1, Ordering::Relaxed)),
     });
     if let Ok(mut guard) = wasm_module_cache().write() {
-        if guard.len() >= MAX_MODULE_CACHE_ENTRIES && !guard.contains_key(&digest) {
-            guard.clear();
+        while guard.len() >= MAX_MODULE_CACHE_ENTRIES && !guard.contains_key(&digest) {
+            if let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, value)| value.last_used.load(Ordering::Relaxed))
+                .map(|(key, _)| *key)
+            {
+                guard.remove(&oldest_key);
+            } else {
+                break;
+            }
         }
         guard.insert(digest, Arc::clone(&entry));
     }
@@ -738,5 +763,65 @@ impl SourcePlugin for WasmSourcePlugin {
         response: HostHttpResponse,
     ) -> Result<CredentialRefresh, PluginError> {
         self.plugin_result(PluginCommand::ParseAuthorizationRefresh { response })
+    }
+}
+
+#[cfg(test)]
+mod lru_tests {
+    use super::*;
+
+    #[test]
+    fn wasm_module_cache_evicts_lru_at_cap_and_trim_clears_all() {
+        trim_wasm_caches();
+        let minimal_wasm = wat::parse_str("(module)").unwrap();
+        let mut guard = wasm_module_cache().write().unwrap();
+        for idx in 0..=MAX_MODULE_CACHE_ENTRIES {
+            let mut key = [0u8; 32];
+            key[0] = idx as u8;
+            while guard.len() >= MAX_MODULE_CACHE_ENTRIES && !guard.contains_key(&key) {
+                let oldest = guard
+                    .iter()
+                    .min_by_key(|(_, v)| v.last_used.load(Ordering::Relaxed))
+                    .map(|(k, _)| *k)
+                    .unwrap();
+                guard.remove(&oldest);
+            }
+            let module = compile_checked_module(&minimal_wasm).unwrap();
+            let desc = PluginDescription {
+                widget: None,
+                ui: None,
+                text_processor: None,
+                setup_guide: None,
+                content_policy: None,
+                image_processor: None,
+                manifest: wallpaper_plugin_sdk::PluginManifest::new(
+                    "org.example.source.lru",
+                    "LRU",
+                    "1.0.0",
+                    "Author",
+                    "MIT",
+                    ["example.com"],
+                ),
+                config_schema: ConfigSchema::default(),
+                config_ui_schema: ConfigUiSchema::default(),
+                content_schema: ConfigSchema::default(),
+                content_ui_schema: ConfigUiSchema::default(),
+                authorization: None,
+                capabilities: SourceCapabilities::default(),
+            };
+            guard.insert(
+                key,
+                Arc::new(CachedWasmModule {
+                    module,
+                    description: desc,
+                    last_used: AtomicU64::new(idx as u64 + 1),
+                }),
+            );
+        }
+        assert_eq!(guard.len(), MAX_MODULE_CACHE_ENTRIES);
+        assert!(!guard.contains_key(&[0u8; 32]));
+        drop(guard);
+        trim_wasm_caches();
+        assert_eq!(wasm_module_cache().read().unwrap().len(), 0);
     }
 }

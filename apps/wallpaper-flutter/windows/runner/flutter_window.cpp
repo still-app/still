@@ -6,6 +6,7 @@
 #include <flutter_windows.h>
 #include <shellapi.h>
 #include <shobjidl.h>
+#include <windowsx.h>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -22,11 +23,8 @@ namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kFinishQuitMessage = WM_APP + 2;
 constexpr UINT kQuitFailedMessage = WM_APP + 3;
-constexpr UINT kTrayShowCommand = 41001;
-constexpr UINT kTrayQuitCommand = 41002;
-constexpr UINT kTrayNextWallpaperCommand = 41003;
-constexpr UINT kTrayTogglePlaybackCommand = 41004;
-constexpr UINT kTrayFavoriteCurrentCommand = 41005;
+constexpr UINT kShowFromTrayMessage = WM_APP + 4;
+constexpr UINT kRequestQuitMessage = WM_APP + 5;
 constexpr UINT_PTR kDataMaintenanceTimer = 0x53544d41;
 constexpr wchar_t kStartupRegistryPath[] =
     L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -71,69 +69,11 @@ std::wstring QuoteArgument(const std::wstring& value) {
   return quoted + L'"';
 }
 
-std::wstring SiblingDaemonPath() {
-  const std::wstring executable = CurrentExecutablePath();
-  if (executable.empty()) return {};
-  std::error_code error;
-  const std::filesystem::path candidate =
-      std::filesystem::path(executable).parent_path() / L"still_daemon.exe";
-  if (std::filesystem::is_regular_file(candidate, error)) {
-    return candidate.wstring();
-  }
-  return {};
-}
+}  // namespace
 
-void StopSiblingDaemon(const std::wstring& root) {
-  if (root.empty()) return;
-  const std::wstring identity = RootInstance::DaemonIdentity(root);
-  if (identity.empty()) return;
-  struct DaemonSearch {
-    const wchar_t* identity;
-    HWND window;
-  } search{identity.c_str(), nullptr};
-  EnumWindows(
-      [](HWND found, LPARAM parameter) -> BOOL {
-        auto* s = reinterpret_cast<DaemonSearch*>(parameter);
-        if (GetPropW(found, s->identity) != nullptr) {
-          s->window = found;
-          return FALSE;
-        }
-        return TRUE;
-      },
-      reinterpret_cast<LPARAM>(&search));
-  if (search.window != nullptr) {
-    DWORD_PTR result = 0;
-    SendMessageTimeoutW(search.window, WM_CLOSE, 0, 0,
-                        SMTO_ABORTIFHUNG | SMTO_BLOCK, 2000, &result);
-  }
-}
-
-bool LaunchSiblingDaemon(const std::wstring& root, bool chinese) {
-  const std::wstring daemon = SiblingDaemonPath();
-  if (daemon.empty()) return false;
-  std::wstring command = QuoteArgument(daemon);
-  if (!root.empty()) {
-    command += L" --portable-root " + QuoteArgument(root);
-  }
-  command += chinese ? L" --locale zh" : L" --locale en";
-  STARTUPINFOW si{};
-  si.cb = sizeof(si);
-  PROCESS_INFORMATION pi{};
-  if (!CreateProcessW(daemon.c_str(), command.data(), nullptr, nullptr, FALSE,
-                      CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
-    return false;
-  }
-  if (pi.hThread) CloseHandle(pi.hThread);
-  if (pi.hProcess) CloseHandle(pi.hProcess);
-  return true;
-}
+namespace {
 
 std::wstring StartupCommand(const std::wstring& data_root = {}) {
-  const std::wstring daemon = SiblingDaemonPath();
-  if (!daemon.empty()) {
-    return QuoteArgument(daemon) +
-           (data_root.empty() ? L"" : L" --portable-root " + QuoteArgument(data_root));
-  }
   const std::wstring executable = CurrentExecutablePath();
   if (executable.empty()) return {};
   return QuoteArgument(executable) +
@@ -166,34 +106,29 @@ StartupRegistration MatchStartupRegistration(const std::wstring& actual,
   auto** arguments = CommandLineToArgvW(actual.c_str(), &count);
   if (!arguments) return StartupRegistration::foreign;
   StartupRegistration matched = StartupRegistration::foreign;
-  const std::wstring daemon = SiblingDaemonPath();
-  if (count >= 1 && !daemon.empty() && std::filesystem::path(arguments[0]).is_absolute() &&
-      RootInstance::SameFile(arguments[0], daemon)) {
-    if (count == 1) {
-      matched = StartupRegistration::legacy;
-    } else if (count == 3 && std::wstring(arguments[1]) == L"--portable-root" &&
-               std::filesystem::path(arguments[2]).is_absolute() &&
-               RootInstance::SameDirectory(arguments[2], data_root)) {
-      matched = StartupRegistration::current;
-    }
-  } else if (count >= 2 && std::filesystem::path(arguments[0]).is_absolute() &&
-             RootInstance::SameFile(arguments[0], CurrentExecutablePath())) {
-    if (!daemon.empty()) {
-      // Automatically migrate desktop `--background` startup entries to `still_daemon.exe`.
-      if ((count == 2 && std::wstring(arguments[1]) == L"--background") ||
-          (count == 4 && std::wstring(arguments[1]) == L"--portable-root" &&
-           std::wstring(arguments[3]) == L"--background" &&
+  if (count >= 1) {
+    const std::filesystem::path executable(CurrentExecutablePath());
+    const std::filesystem::path candidate(arguments[0]);
+    if (!executable.empty() && candidate.is_absolute() &&
+        RootInstance::SameDirectory(candidate.parent_path().wstring(),
+                                    executable.parent_path().wstring()) &&
+        _wcsicmp(candidate.filename().c_str(), L"still_daemon.exe") == 0) {
+      if (count == 1 ||
+          (count == 3 && std::wstring(arguments[1]) == L"--portable-root" &&
            std::filesystem::path(arguments[2]).is_absolute() &&
            RootInstance::SameDirectory(arguments[2], data_root))) {
         matched = StartupRegistration::legacy;
       }
-    } else if (count == 2 && std::wstring(arguments[1]) == L"--background") {
-      matched = StartupRegistration::legacy;
-    } else if (count == 4 && std::wstring(arguments[1]) == L"--portable-root" &&
-               std::wstring(arguments[3]) == L"--background" &&
-               std::filesystem::path(arguments[2]).is_absolute() &&
-               RootInstance::SameDirectory(arguments[2], data_root)) {
-      matched = StartupRegistration::current;
+    } else if (count >= 2 && candidate.is_absolute() && !executable.empty() &&
+               RootInstance::SameFile(arguments[0], executable.wstring())) {
+      if (count == 2 && std::wstring(arguments[1]) == L"--background") {
+        matched = StartupRegistration::legacy;
+      } else if (count == 4 && std::wstring(arguments[1]) == L"--portable-root" &&
+                 std::wstring(arguments[3]) == L"--background" &&
+                 std::filesystem::path(arguments[2]).is_absolute() &&
+                 RootInstance::SameDirectory(arguments[2], data_root)) {
+        matched = StartupRegistration::current;
+      }
     }
   }
   LocalFree(arguments);
@@ -402,13 +337,14 @@ RegisterWindowChannel(
     std::function<void()> on_ready,
     std::function<void(bool, std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>)> on_maintenance,
     std::function<void(const std::wstring&, bool)> on_claimed,
-    std::function<void(const std::string&)> on_update_tray_tooltip) {
+    std::function<void(const std::string&)> on_update_tray_tooltip,
+    std::function<void(const flutter::EncodableList&)> on_update_tray_menu) {
   auto channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       engine->messenger(), "com.still.app/window",
       &flutter::StandardMethodCodec::GetInstance());
   channel->SetMethodCallHandler(
       [window, instance, on_ready, on_maintenance, on_claimed,
-       on_update_tray_tooltip](const auto& call, auto result) {
+       on_update_tray_tooltip, on_update_tray_menu](const auto& call, auto result) {
         const std::string& method = call.method_name();
         if (method == "claimDataRoot") {
           const auto* map = ArgumentsMap(call);
@@ -452,7 +388,7 @@ RegisterWindowChannel(
         } else if (method == "close") {
           PostMessage(window, WM_CLOSE, 0, 0);
         } else if (method == "quit") {
-          PostMessage(window, WM_COMMAND, kTrayQuitCommand, 0);
+          PostMessage(window, kRequestQuitMessage, 0, 0);
         } else if (method == "setLocale") {
           const auto* language = std::get_if<std::string>(call.arguments());
           g_tray_chinese = language == nullptr ? SystemUsesChinese()
@@ -461,6 +397,14 @@ RegisterWindowChannel(
           const auto* tooltip = std::get_if<std::string>(call.arguments());
           if (tooltip == nullptr) { result->Error("invalid_tooltip", "Expected a tooltip string"); return; }
           on_update_tray_tooltip(*tooltip);
+        } else if (method == "updateTrayMenu") {
+          const auto* items = std::get_if<flutter::EncodableList>(call.arguments());
+          if (items == nullptr) { result->Error("invalid_tray_menu", "Expected a tray menu list"); return; }
+          on_update_tray_menu(*items);
+        } else if (method == "trimWorkingSet") {
+          HeapCompact(GetProcessHeap(), 0);
+          SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1),
+                                   static_cast<SIZE_T>(-1));
         } else if (method == "isLaunchAtStartupEnabled") {
           const auto root = StringArgument(ArgumentsMap(call), "dataRoot");
           if (!root || root->find('\0') != std::string::npos ||
@@ -554,7 +498,8 @@ bool FlutterWindow::OnCreate() {
   lifetime_ = std::make_shared<int>(0);
   owns_data_root_ = false;
   claimed_data_root_.clear();
-  handoff_to_daemon_ = false;
+  first_frame_rendered_ = false;
+  show_when_ready_ = false;
   quit_pending_ = false;
   if (!Win32Window::OnCreate()) return false;
 
@@ -578,18 +523,31 @@ bool FlutterWindow::OnCreate() {
         owns_data_root_ = true;
         claimed_data_root_ = root;
         start_hidden_ = background;
-        StopSiblingDaemon(claimed_data_root_);
         AddTrayIcon();
-        if (!background) ShowFromTray();
+        if (!background) {
+          if (first_frame_rendered_) {
+            PostMessage(GetHandle(), kShowFromTrayMessage, 0, 0);
+          } else {
+            show_when_ready_ = true;
+          }
+        } else {
+          NotifyWindowVisibility(false, true);
+        }
       },
-      [this](const std::string& tooltip) { UpdateTrayTooltip(tooltip); });
+      [this](const std::string& tooltip) { UpdateTrayTooltip(tooltip); },
+      [this](const flutter::EncodableList& items) { UpdateTrayMenu(items); });
   RegisterPlatformChannel(flutter_controller_->engine());
   desktop_widgets_ = std::make_unique<DesktopWidgetHost>(flutter_controller_->engine()->messenger());
+  tray_popup_ = std::make_unique<TrayPopupHost>();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   DragAcceptFiles(GetHandle(), TRUE);
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    if (!start_hidden_) this->Show();
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
+    first_frame_rendered_ = true;
+    if (!start_hidden_ || show_when_ready_) {
+      show_when_ready_ = false;
+      PostMessage(GetHandle(), kShowFromTrayMessage, 0, 0);
+    }
   });
   flutter_controller_->ForceRedraw();
   return true;
@@ -599,9 +557,11 @@ void FlutterWindow::OnDestroy() {
   DragAcceptFiles(GetHandle(), FALSE);
   lifetime_.reset();
   root_instance_.StopAccepting();
+  if (tray_popup_) tray_popup_->Dismiss();
   RemoveTrayIcon();
   KillTimer(GetHandle(), kDataMaintenanceTimer);
   if (data_barrier_) data_barrier_->Stop();
+  tray_popup_.reset();
   desktop_widgets_.reset();
   if (window_channel_) window_channel_->SetMethodCallHandler(nullptr);
   window_channel_.reset();
@@ -613,7 +573,16 @@ void FlutterWindow::OnDestroy() {
 LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                                       WPARAM const wparam,
                                       LPARAM const lparam) noexcept {
-  if (flutter_controller_) {
+  if (flutter_controller_ &&
+      message != WM_CLOSE &&
+      message != WM_QUERYENDSESSION &&
+      message != WM_ENDSESSION &&
+      message != WM_COPYDATA &&
+      message != kFinishQuitMessage &&
+      message != kShowFromTrayMessage &&
+      message != kQuitFailedMessage &&
+      message != kRequestQuitMessage &&
+      message != kTrayMessage) {
     std::optional<LRESULT> result =
         flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam, lparam);
     if (result) return *result;
@@ -631,8 +600,17 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case kFinishQuitMessage:
       if (quit_pending_) FinishQuit();
       return 0;
+    case kShowFromTrayMessage:
+      ShowFromTray();
+      return 0;
+    case kRequestQuitMessage:
+      RequestQuit();
+      return 0;
     case kQuitFailedMessage: {
       quit_pending_ = false;
+      root_instance_.ResumeAccepting(hwnd);
+      if (owns_data_root_ && !tray_icon_added_) AddTrayIcon();
+      ShowFromTray();
       const std::wstring text = (g_tray_chinese
           ? L"数据尚未安全保存，Still 已保留运行。请稍后再次退出。\n\n"
           : L"Still could not finish saving its data and is still running. Try quitting again.\n\n") + Utf8ToWide(quit_error_);
@@ -647,6 +625,7 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       }
       break;
     case WM_COPYDATA: {
+      if (quit_pending_) return FALSE;
       const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
       return root_instance_.Receive(data, [this](std::vector<std::wstring> values, bool background) {
         if (!data_barrier_) return false;
@@ -658,7 +637,7 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         PendingExternalCommand command{ticket, std::move(arguments)};
         if (application_ready_) ForwardExternalArguments(std::move(command));
         else pending_external_arguments_.push_back(std::move(command));
-        if (!background) ShowFromTray();
+        if (!background) PostMessage(GetHandle(), kShowFromTrayMessage, 0, 0);
         return true;
       }) ? TRUE : FALSE;
     }
@@ -698,22 +677,26 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         window_channel_->InvokeMethod("systemWake", nullptr);
       }
       return TRUE;
+    case WM_SIZE:
+      if (wparam == SIZE_MINIMIZED) {
+        NotifyWindowVisibility(false);
+      } else if (wparam == SIZE_RESTORED || wparam == SIZE_MAXIMIZED) {
+        if (IsWindowVisible(hwnd)) NotifyWindowVisibility(true);
+      }
+      break;
+    case WM_SETTINGCHANGE:
+      break;
     case WM_CLOSE:
-      if (!owns_data_root_ || !tray_icon_added_) {
-        handoff_to_daemon_ = false;
-        RequestQuit();
-        return 0;
+      // Hide to tray cleanly while keeping automation and tray actions live.
+      if (owns_data_root_ && !tray_icon_added_) {
+        AddTrayIcon();
       }
-      if (!SiblingDaemonPath().empty() &&
-          (!desktop_widgets_ || !desktop_widgets_->HasActiveWidgets()) &&
-          !claimed_data_root_.empty()) {
-        handoff_to_daemon_ = true;
-        RequestQuit();
-        return 0;
-      }
+      NotifyWindowVisibility(false);
       ShowWindow(hwnd, SW_HIDE);
-      SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1),
-                               static_cast<SIZE_T>(-1));
+      if (!owns_data_root_ || !tray_icon_added_) {
+        RequestQuit();
+        return 0;
+      }
       return 0;
     case WM_QUERYENDSESSION:
       // Never block Windows logoff/shutdown unconditionally; begin graceful save
@@ -730,43 +713,36 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         quit_pending_ = false;
       }
       return 0;
-    case kTrayMessage:
-      if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK) {
+    case kTrayMessage: {
+      if (quit_pending_) return 0;
+      const UINT event = LOWORD(lparam);
+      if (event == NIN_SELECT || event == NIN_KEYSELECT) {
         ShowFromTray();
-      } else if (lparam == WM_RBUTTONUP) {
-        POINT cursor{};
-        GetCursorPos(&cursor);
-        HMENU menu = CreatePopupMenu();
-        AppendMenuW(menu, MF_STRING, kTrayShowCommand,
-                    g_tray_chinese ? L"打开 Still" : L"Open Still");
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, kTrayNextWallpaperCommand,
-                    g_tray_chinese ? L"下一张壁纸" : L"Next Wallpaper");
-        AppendMenuW(menu, MF_STRING, kTrayTogglePlaybackCommand,
-                    g_tray_chinese ? L"播放 / 暂停轮换" : L"Play / Pause Rotation");
-        AppendMenuW(menu, MF_STRING, kTrayFavoriteCurrentCommand,
-                    g_tray_chinese ? L"收藏当前壁纸" : L"Favorite Current");
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, kTrayQuitCommand,
-                    g_tray_chinese ? L"退出 Still" : L"Quit Still");
+      } else if (event == WM_CONTEXTMENU) {
+        POINT anchor{GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam)};
+        if (anchor.x == 0 && anchor.y == 0) {
+          GetCursorPos(&anchor);
+        }
         SetForegroundWindow(hwnd);
-        TrackPopupMenu(menu, TPM_RIGHTBUTTON, cursor.x, cursor.y, 0, hwnd, nullptr);
-        PostMessage(hwnd, WM_NULL, 0, 0);
-        DestroyMenu(menu);
+        if (!tray_popup_) {
+          tray_popup_ = std::make_unique<TrayPopupHost>();
+        }
+        const auto entries = tray_menu_.empty() ? FallbackTrayEntries() : tray_menu_;
+        const std::weak_ptr<int> lifetime = lifetime_;
+        tray_popup_->Show(hwnd, anchor, entries,
+            [this, lifetime](const std::string& action) {
+              if (lifetime.expired() || quit_pending_) return;
+              if (action == "open_window") {
+                ShowFromTray();
+              } else if (action == "quit") {
+                RequestQuit();
+              } else {
+                InvokeTrayAction(action);
+              }
+            });
       }
       return 0;
-    case WM_COMMAND:
-      switch (LOWORD(wparam)) {
-        case kTrayShowCommand: ShowFromTray(); return 0;
-        case kTrayNextWallpaperCommand: InvokeTrayAction("next_wallpaper"); return 0;
-        case kTrayTogglePlaybackCommand: InvokeTrayAction("toggle_playback"); return 0;
-        case kTrayFavoriteCurrentCommand: InvokeTrayAction("favorite_current"); return 0;
-        case kTrayQuitCommand:
-          handoff_to_daemon_ = false;
-          RequestQuit();
-          return 0;
-      }
-      break;
+    }
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
@@ -778,6 +754,13 @@ LRESULT FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 void FlutterWindow::RequestQuit() {
   if (quit_pending_) return;
   quit_pending_ = true;
+  if (tray_popup_) tray_popup_->Dismiss();
+  root_instance_.StopAccepting();
+  RemoveTrayIcon();
+  if (const HWND hwnd = GetHandle()) {
+    NotifyWindowVisibility(false);
+    ShowWindow(hwnd, SW_HIDE);
+  }
   if (!owns_data_root_) { FinishQuit(); return; }
   if (!window_channel_) { QuitFailed("The shutdown handler is unavailable."); return; }
   const std::weak_ptr<int> lifetime = lifetime_;
@@ -796,15 +779,9 @@ void FlutterWindow::RequestQuit() {
 }
 
 void FlutterWindow::FinishQuit() {
-  const bool handoff = handoff_to_daemon_;
-  const std::wstring root = claimed_data_root_;
-  handoff_to_daemon_ = false;
   root_instance_.StopAccepting();
   desktop_widgets_.reset();
   RemoveTrayIcon();
-  if (handoff && !root.empty()) {
-    LaunchSiblingDaemon(root, g_tray_chinese);
-  }
   DestroyWindow(GetHandle());
   PostQuitMessage(0);
 }
@@ -812,7 +789,6 @@ void FlutterWindow::FinishQuit() {
 void FlutterWindow::QuitFailed(const std::string& message) {
   // Never enter a modal message loop inside a Flutter reply callback: a retry
   // could otherwise destroy the engine before the first callback unwinds.
-  handoff_to_daemon_ = false;
   quit_error_ = message;
   PostMessage(GetHandle(), kQuitFailedMessage, 0, 0);
 }
@@ -894,6 +870,12 @@ void FlutterWindow::AddTrayIcon() {
   constexpr size_t kMaxTipLength = ARRAYSIZE(tray_icon_.szTip) - 1;
   wcsncpy_s(tray_icon_.szTip, tray_tooltip_.c_str(), kMaxTipLength);
   tray_icon_added_ = Shell_NotifyIconW(NIM_ADD, &tray_icon_) == TRUE;
+  if (tray_icon_added_) {
+    tray_icon_.uVersion = NOTIFYICON_VERSION_4;
+    Shell_NotifyIconW(NIM_SETVERSION, &tray_icon_);
+    tray_icon_.uFlags = NIF_TIP | NIF_SHOWTIP;
+    Shell_NotifyIconW(NIM_MODIFY, &tray_icon_);
+  }
 }
 
 void FlutterWindow::RemoveTrayIcon() {
@@ -910,7 +892,7 @@ void FlutterWindow::UpdateTrayTooltip(const std::string& tooltip) {
   }
   tray_tooltip_ = wide;
   if (!tray_icon_added_) return;
-  tray_icon_.uFlags = NIF_TIP;
+  tray_icon_.uFlags = NIF_TIP | NIF_SHOWTIP;
   wcsncpy_s(tray_icon_.szTip, tray_tooltip_.c_str(), kMaxTipLength);
   Shell_NotifyIconW(NIM_MODIFY, &tray_icon_);
 }
@@ -921,8 +903,106 @@ void FlutterWindow::InvokeTrayAction(const std::string& action) {
 
 void FlutterWindow::ShowFromTray() {
   const HWND hwnd = GetHandle();
-  if (!hwnd) return;
-  ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+  if (!hwnd || quit_pending_) return;
+  NotifyWindowVisibility(true);
+  if (!IsWindowVisible(hwnd)) {
+    ShowWindow(hwnd, SW_SHOWNORMAL);
+  } else if (IsIconic(hwnd)) {
+    ShowWindow(hwnd, SW_RESTORE);
+  } else {
+    ShowWindow(hwnd, SW_SHOW);
+  }
   BringWindowToTop(hwnd);
   SetForegroundWindow(hwnd);
+  if (flutter_controller_) {
+    flutter_controller_->ForceRedraw();
+  }
+}
+
+void FlutterWindow::NotifyWindowVisibility(bool visible, bool force) {
+  if (!force && window_visible_ == visible) return;
+  window_visible_ = visible;
+  if (window_channel_) {
+    flutter::EncodableMap args;
+    args[flutter::EncodableValue("visible")] = flutter::EncodableValue(visible);
+    window_channel_->InvokeMethod(
+        "windowVisibilityChanged",
+        std::make_unique<flutter::EncodableValue>(args));
+  }
+}
+
+namespace {
+std::vector<TrayMenuEntry> ParseTrayEntries(const flutter::EncodableList& raw_list) {
+  std::vector<TrayMenuEntry> out;
+  out.reserve(raw_list.size());
+  for (const auto& item : raw_list) {
+    const auto* map = std::get_if<flutter::EncodableMap>(&item);
+    if (!map) continue;
+    TrayMenuEntry entry;
+    if (const auto it = map->find(flutter::EncodableValue("kind"));
+        it != map->end()) {
+      if (const auto* s = std::get_if<std::string>(&it->second)) entry.kind = *s;
+    }
+    if (const auto it = map->find(flutter::EncodableValue("id"));
+        it != map->end()) {
+      if (const auto* s = std::get_if<std::string>(&it->second)) entry.id = *s;
+    }
+    if (const auto it = map->find(flutter::EncodableValue("label"));
+        it != map->end()) {
+      if (const auto* s = std::get_if<std::string>(&it->second)) entry.label = Utf8ToWide(*s);
+    }
+    if (const auto it = map->find(flutter::EncodableValue("icon"));
+        it != map->end()) {
+      if (const auto* s = std::get_if<std::string>(&it->second)) entry.icon = *s;
+    }
+    if (const auto it = map->find(flutter::EncodableValue("enabled"));
+        it != map->end()) {
+      if (const auto* b = std::get_if<bool>(&it->second)) entry.enabled = *b;
+    }
+    if (const auto it = map->find(flutter::EncodableValue("checked"));
+        it != map->end()) {
+      if (const auto* b = std::get_if<bool>(&it->second)) entry.checked = *b;
+    }
+    if (const auto it = map->find(flutter::EncodableValue("active"));
+        it != map->end()) {
+      if (const auto* b = std::get_if<bool>(&it->second)) entry.active = *b;
+    }
+    if (const auto it = map->find(flutter::EncodableValue("default"));
+        it != map->end()) {
+      if (const auto* b = std::get_if<bool>(&it->second)) entry.is_default = *b;
+    }
+    if (const auto it = map->find(flutter::EncodableValue("items"));
+        it != map->end()) {
+      if (const auto* sub = std::get_if<flutter::EncodableList>(&it->second)) {
+        entry.items = ParseTrayEntries(*sub);
+      }
+    }
+    out.push_back(std::move(entry));
+  }
+  return out;
+}
+}  // namespace
+
+void FlutterWindow::UpdateTrayMenu(const flutter::EncodableList& items) {
+  tray_menu_ = ParseTrayEntries(items);
+}
+
+std::vector<TrayMenuEntry> FlutterWindow::FallbackTrayEntries() const {
+  return {
+      {"item", "open_window", g_tray_chinese ? L"打开 Still" : L"Open Still",
+       "open", true, false, false, true, {}},
+      {"separator", "", L"", "", true, false, false, false, {}},
+      {"item", "next_wallpaper",
+       g_tray_chinese ? L"下一张壁纸" : L"Next Wallpaper", "next", true, false,
+       false, false, {}},
+      {"item", "toggle_playback",
+       g_tray_chinese ? L"切换轮换状态" : L"Toggle Rotation", "pause", true,
+       false, false, false, {}},
+      {"item", "favorite_current",
+       g_tray_chinese ? L"收藏当前壁纸" : L"Favorite Current", "star_outline",
+       true, false, false, false, {}},
+      {"separator", "", L"", "", true, false, false, false, {}},
+      {"item", "quit", g_tray_chinese ? L"退出 Still" : L"Quit Still", "quit",
+       true, false, false, false, {}},
+  };
 }

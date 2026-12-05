@@ -25,6 +25,7 @@ impl Database {
                 stored_asset.hidden_at = existing.hidden_at;
             }
         }
+        wallpaper_core::metadata_cleanup::sanitize_asset_metadata(&mut stored_asset);
         let json = serde_json::to_string(&stored_asset)?;
         self.connection.execute(
             "INSERT INTO assets (id, content_hash, local_path, source_plugin_id, source_item_id, updated_at, deleted_at, hidden_at, json)
@@ -309,6 +310,20 @@ impl Database {
             self.upsert_asset(&asset)?;
         }
         Ok(missing.len())
+    }
+
+    pub fn soft_delete_asset(&self, id: Uuid) -> Result<bool, StorageError> {
+        let Some(mut asset) = self.asset(id)? else {
+            return Ok(false);
+        };
+        if asset.deleted_at.is_some() {
+            return Ok(false);
+        }
+        let now = Utc::now();
+        asset.deleted_at = Some(now);
+        asset.updated_at = now;
+        self.upsert_asset(&asset)?;
+        Ok(true)
     }
 
     pub fn add_library_folder(&self, path: &Path) -> Result<LibraryFolder, StorageError> {

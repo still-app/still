@@ -459,4 +459,87 @@ void main() {
       await f.close();
     },
   );
+
+  testWidgets(
+    'desktop resolution and orientation settings update controller and persist',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final f = _Fixture();
+
+      expect(f.owner.importLandscapeOnly, isTrue);
+      expect(f.owner.importMinResolution, 'matchDisplay');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: SettingsWorkspacePage(controller: f.owner)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final resolutionDropdown = find.byKey(
+        const ValueKey('import-min-resolution'),
+      );
+      final landscapeSwitch = find.byKey(
+        const ValueKey('import-landscape-only'),
+      );
+      expect(resolutionDropdown, findsOneWidget);
+      expect(landscapeSwitch, findsOneWidget);
+
+      f.owner.setImportMinResolution('qhd');
+      f.owner.setImportLandscapeOnly(false);
+      await tester.pumpAndSettle();
+
+      expect(f.owner.importMinResolution, 'qhd');
+      expect(f.owner.importLandscapeOnly, isFalse);
+
+      // Invalid resolution string is ignored.
+      f.owner.setImportMinResolution('invalid');
+      expect(f.owner.importMinResolution, 'qhd');
+
+      final semantics = tester.ensureSemantics();
+      final dedicationCard = find.byKey(
+        const ValueKey('settings-dedication-card'),
+      );
+      await tester.ensureVisible(dedicationCard);
+      expect(dedicationCard, findsOneWidget);
+      expect(
+        find.descendant(of: dedicationCard, matching: find.byType(CustomPaint)),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(of: dedicationCard, matching: find.byType(Text)),
+        findsNothing,
+      );
+      expect(find.bySemanticsLabel('For Vespera'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Tapping replays the one-shot MG choreography and settles cleanly.
+      await tester.tap(dedicationCard);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Verify wide two-column layout balances left-column gap cleanly.
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      await tester.pumpAndSettle();
+      expect(dedicationCard, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Verify narrow single-column fallback stacks cleanly without overflow.
+      await tester.binding.setSurfaceSize(const Size(700, 1200));
+      await tester.pumpAndSettle();
+      expect(dedicationCard, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox());
+      await f.close();
+    },
+  );
 }

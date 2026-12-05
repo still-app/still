@@ -5,10 +5,27 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 
 import '../platform/launch_options.dart';
+import '../platform/native_windows_platform.dart';
+import '../platform/platform_driver_manager.dart';
 import '../platform/portable_paths.dart';
 import '../services/core_bridge.dart';
 import '../services/portable_log_service.dart';
 import '../services/sync_service.dart';
+import '../services/wallpaper_application_service.dart';
+
+WallpaperApplicationService createDefaultWallpaperService({
+  required PortablePaths paths,
+  required CoreBridge coreBridge,
+}) => WallpaperApplicationService(
+  paths: paths,
+  platform: Platform.isWindows && coreBridge is NativeCoreBridge
+      ? PlatformDriverManager(
+          paths: paths,
+          nativePlatform: NativeWindowsDesktopPlatform(coreBridge),
+          nativeBundledDriverId: 'org.still.platform.windows',
+        )
+      : null,
+);
 
 CoreBridge discoverCoreBridge(PortablePaths paths) {
   try {

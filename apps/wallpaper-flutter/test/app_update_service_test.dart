@@ -1,6 +1,62 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:still_desktop/models/persisted_app_data.dart';
 import 'package:still_desktop/services/app_update_service.dart';
+import 'package:still_desktop/services/core_bridge.dart';
+
+class _FakeUpdateBridge implements CoreBridge {
+  final List<(String, Map<String, Object?>)> calls = [];
+  bool cancelCalled = false;
+  bool shouldFailDownload = false;
+
+  @override
+  bool get available => true;
+
+  @override
+  Future<Object?> request(
+    String operation, [
+    Map<String, Object?> arguments = const {},
+  ]) async {
+    calls.add((operation, arguments));
+    if (operation == 'app_update') {
+      switch (arguments['command']) {
+        case 'inspect':
+          return {
+            'installKind': 'windows_installer',
+            'executablePath': r'C:\Program Files\Still\still_desktop.exe',
+            'installDir': r'C:\Program Files\Still',
+            'writable': true,
+            'canSelfUpdate': true,
+            'packageManagerHint': null,
+          };
+        case 'download_and_stage':
+          if (shouldFailDownload) {
+            throw StateError('Update SHA-256 verification failed');
+          }
+          return {
+            'stageId': 'stage-123',
+            'stagedPath': r'C:\temp\still-setup.exe',
+            'version': arguments['version'],
+            'packageType': arguments['package_type'],
+            'installKind': 'windows_installer',
+          };
+        case 'status':
+          return {
+            'active': true,
+            'stage': 'downloading',
+            'fraction': 0.5,
+            'receivedBytes': 512,
+            'totalBytes': 1024,
+          };
+        case 'cancel':
+          cancelCalled = true;
+          return {'cancelled': true};
+        case 'launch_installer':
+          return {'launched': true, 'pid': 1234};
+      }
+    }
+    return const {};
+  }
+}
 
 void main() {
   test('compareReleaseVersions orders semver and prereleases cleanly', () {
@@ -81,5 +137,51 @@ void main() {
     });
     expect(disabled.autoCheckUpdates, isFalse);
     expect(disabled.toJson()['autoCheckUpdates'], isFalse);
+  });
+
+  test('AppUpdateService resolves SHA256SUMS fallback, stages update, and quits on install', () async {
+    final bridge = _FakeUpdateBridge();
+    var quitCalled = false;
+    final expectedSha = 'a' * 64;
+    final service = AppUpdateService(
+      currentVersion: '0.1.0',
+      coreBridge: bridge,
+      rootPath: r'C:\Users\test\StillData',
+      quitApp: () async => quitCalled = true,
+      fetcher: (_) async => AppReleaseInfo.fromJson({
+        'version': '0.2.0',
+        'tag': 'v0.2.0',
+        'platforms': {
+          'windows-installer': {
+            'url': 'https://still.numolen.com/releases/Still-0.2.0-windows-x64-setup.exe',
+            'packageType': 'installer-exe',
+          },
+        },
+      }),
+      textFetcher: (uri) async {
+        expect(
+          uri.toString(),
+          'https://still.numolen.com/releases/SHA256SUMS.txt',
+        );
+        return '$expectedSha  Still-0.2.0-windows-x64-setup.exe\n';
+      },
+    );
+    addTearDown(service.dispose);
+
+    await service.checkForUpdates();
+    expect(service.status, AppUpdateStatus.available);
+    expect(service.canSelfUpdate, isTrue);
+
+    await service.downloadAndStageUpdate();
+    expect(service.status, AppUpdateStatus.readyToInstall);
+    expect(service.stagedUpdateId, 'stage-123');
+    final downloadCall = bridge.calls.firstWhere(
+      (c) => c.$1 == 'app_update' && c.$2['command'] == 'download_and_stage',
+    );
+    expect(downloadCall.$2['sha256'], expectedSha);
+
+    await service.installAndRestart();
+    expect(quitCalled, isTrue);
+    expect(service.status, AppUpdateStatus.installing);
   });
 }

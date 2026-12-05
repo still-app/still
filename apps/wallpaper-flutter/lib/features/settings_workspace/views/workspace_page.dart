@@ -1,12 +1,18 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../services/app_update_service.dart';
 import '../../../services/external_link.dart';
+import '../../../theme/still_components.dart';
+import '../../../theme/still_design_system.dart';
 import '../../../widgets/pages/page_components.dart';
 import '../../../widgets/still_glass_switch.dart';
 import '../controller.dart';
 import 'portable_data_panel.dart';
+import 'vespera_dedication_card.dart';
 import 'view_labels.dart';
 
 class SettingsWorkspacePage extends StatelessWidget {
@@ -70,6 +76,85 @@ class SettingsWorkspacePage extends StatelessWidget {
                   value: controller.wifiOnly,
                   onChanged: controller.accepting
                       ? controller.setWifiOnly
+                      : null,
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  key: const ValueKey('import-min-resolution'),
+                  initialValue: controller.importMinResolution,
+                  isExpanded: true,
+                  borderRadius: BorderRadius.zero,
+                  elevation: 0,
+                  decoration: InputDecoration(
+                    labelText: l10n.importMinResolution,
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'matchDisplay',
+                      child: Text(
+                        l10n.resolutionMatchDisplay,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'fhd',
+                      child: Text(
+                        l10n.resolutionFhd,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'qhd',
+                      child: Text(
+                        l10n.resolutionQhd,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'uhd',
+                      child: Text(
+                        l10n.resolutionUhd,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'any',
+                      child: Text(
+                        l10n.resolutionAny,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  onChanged: !controller.accepting
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            controller.setImportMinResolution(value);
+                          }
+                        },
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.importMinResolutionHint,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                StillGlassSwitchListTile(
+                  key: const ValueKey('import-landscape-only'),
+                  contentPadding: EdgeInsets.zero,
+                  secondary: const Icon(Icons.crop_landscape_outlined),
+                  title: Text(l10n.importLandscapeOnly),
+                  subtitle: Text(l10n.importLandscapeOnlyHint),
+                  value: controller.importLandscapeOnly,
+                  onChanged: controller.accepting
+                      ? controller.setImportLandscapeOnly
                       : null,
                 ),
               ],
@@ -406,18 +491,25 @@ class SettingsWorkspacePage extends StatelessWidget {
               ],
             ),
           );
+          const dedicationCard = VesperaDedicationCard(
+            key: ValueKey('settings-dedication-card'),
+          );
           final deviceSettings = constraints.maxWidth < 760
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [behavior, const SizedBox(height: 12), storage],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: behavior),
-                    const SizedBox(width: 12),
-                    Expanded(child: storage),
+                    behavior,
+                    const SizedBox(height: 12),
+                    storage,
+                    const SizedBox(height: 12),
+                    const SizedBox(height: 168, child: dedicationCard),
                   ],
+                )
+              : _BalancedTwoColumnSettings(
+                  leftTop: behavior,
+                  leftBottom: dedicationCard,
+                  right: storage,
+                  textDirection: Directionality.of(context),
                 );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -430,6 +522,8 @@ class SettingsWorkspacePage extends StatelessWidget {
               const SizedBox(height: 12),
               PortableDataPanel(controller: controller),
               const SizedBox(height: 12),
+              _TrayAndStatusBarSection(controller: controller),
+              const SizedBox(height: 12),
               _UpdatesSection(controller: controller),
               if (extensions != null) extensions!(context),
             ],
@@ -440,26 +534,227 @@ class SettingsWorkspacePage extends StatelessWidget {
   }
 }
 
-class _UpdatesSection extends StatelessWidget {
-  const _UpdatesSection({required this.controller});
+class _TrayAndStatusBarSection extends StatelessWidget {
+  const _TrayAndStatusBarSection({required this.controller});
   final SettingsWorkspaceController controller;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final tray = controller.trayMenu;
+    return StillSurfaceCard(
+      key: const ValueKey('settings-tray-section'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StillSectionHeader(
+            title: l10n.trayCustomizationTitle,
+            subtitle: l10n.trayCustomizationSubtitle,
+            trailing: TextButton(
+              key: const ValueKey('reset-tray-menu-button'),
+              onPressed: controller.accepting && !tray.isDefault
+                  ? controller.resetTrayMenuPreferences
+                  : null,
+              child: Text(l10n.trayResetDefaults),
+            ),
+          ),
+          const SizedBox(height: StillSpace.sm),
+          Text(
+            l10n.trayMenuItemsHeading,
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          const SizedBox(height: StillSpace.xs),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _trayFilterChip(
+                key: const ValueKey('tray-pref-current-wallpaper'),
+                label: l10n.trayItemCurrentWallpaper,
+                selected: tray.showCurrentWallpaper,
+                onSelected: (v) => controller.setTrayMenuPreferences(
+                  tray.copyWith(showCurrentWallpaper: v),
+                ),
+              ),
+              _trayFilterChip(
+                key: const ValueKey('tray-pref-playback'),
+                label: l10n.trayItemPlayback,
+                selected: tray.showPlayback,
+                onSelected: (v) => controller.setTrayMenuPreferences(
+                  tray.copyWith(showPlayback: v),
+                ),
+              ),
+              _trayFilterChip(
+                key: const ValueKey('tray-pref-next'),
+                label: l10n.trayNextWallpaper,
+                selected: tray.showNextWallpaper,
+                onSelected: (v) => controller.setTrayMenuPreferences(
+                  tray.copyWith(showNextWallpaper: v),
+                ),
+              ),
+              _trayFilterChip(
+                key: const ValueKey('tray-pref-favorite'),
+                label: l10n.trayFavoriteCurrent,
+                selected: tray.showFavorite,
+                onSelected: (v) => controller.setTrayMenuPreferences(
+                  tray.copyWith(showFavorite: v),
+                ),
+              ),
+              _trayFilterChip(
+                key: const ValueKey('tray-pref-open-source'),
+                label: l10n.goToSource,
+                selected: tray.showOpenSource,
+                onSelected: (v) => controller.setTrayMenuPreferences(
+                  tray.copyWith(showOpenSource: v),
+                ),
+              ),
+              _trayFilterChip(
+                key: const ValueKey('tray-pref-widgets'),
+                label: l10n.trayWidgetsSubmenu,
+                selected: tray.showWidgets,
+                onSelected: (v) => controller.setTrayMenuPreferences(
+                  tray.copyWith(showWidgets: v),
+                ),
+              ),
+              _trayFilterChip(
+                key: const ValueKey('tray-pref-plugins'),
+                label: l10n.trayPluginsSubmenu,
+                selected: tray.showPlugins,
+                onSelected: (v) => controller.setTrayMenuPreferences(
+                  tray.copyWith(showPlugins: v),
+                ),
+              ),
+              _trayFilterChip(
+                key: const ValueKey('tray-pref-quick-nav'),
+                label: l10n.trayQuickNavigationSubmenu,
+                selected: tray.showQuickNavigation,
+                onSelected: (v) => controller.setTrayMenuPreferences(
+                  tray.copyWith(showQuickNavigation: v),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: StillSpace.md),
+          StillGlassSwitchListTile(
+            key: const ValueKey('status-bar-visible-switch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.view_stream_outlined),
+            title: Text(l10n.statusBarShowTitle),
+            subtitle: Text(l10n.statusBarShowSubtitle),
+            value: tray.showStatusBar,
+            onChanged: controller.accepting
+                ? (v) => controller.setTrayMenuPreferences(
+                    tray.copyWith(showStatusBar: v),
+                  )
+                : null,
+          ),
+          if (tray.showStatusBar) ...[
+            const SizedBox(height: StillSpace.xs),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                _trayFilterChip(
+                  key: const ValueKey('status-pref-playback'),
+                  label: l10n.trayItemPlayback,
+                  selected: tray.showStatusBarPlayback,
+                  onSelected: (v) => controller.setTrayMenuPreferences(
+                    tray.copyWith(showStatusBarPlayback: v),
+                  ),
+                ),
+                _trayFilterChip(
+                  key: const ValueKey('status-pref-wallpaper'),
+                  label: l10n.trayItemCurrentWallpaper,
+                  selected: tray.showStatusBarWallpaper,
+                  onSelected: (v) => controller.setTrayMenuPreferences(
+                    tray.copyWith(showStatusBarWallpaper: v),
+                  ),
+                ),
+                _trayFilterChip(
+                  key: const ValueKey('status-pref-library'),
+                  label: l10n.statusBarLibraryCountLabel,
+                  selected: tray.showStatusBarLibrary,
+                  onSelected: (v) => controller.setTrayMenuPreferences(
+                    tray.copyWith(showStatusBarLibrary: v),
+                  ),
+                ),
+                _trayFilterChip(
+                  key: const ValueKey('status-pref-widgets'),
+                  label: l10n.trayWidgetsSubmenu,
+                  selected: tray.showStatusBarWidgets,
+                  onSelected: (v) => controller.setTrayMenuPreferences(
+                    tray.copyWith(showStatusBarWidgets: v),
+                  ),
+                ),
+                _trayFilterChip(
+                  key: const ValueKey('status-pref-sync'),
+                  label: l10n.statusBarSyncStatusLabel,
+                  selected: tray.showStatusBarSync,
+                  onSelected: (v) => controller.setTrayMenuPreferences(
+                    tray.copyWith(showStatusBarSync: v),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _trayFilterChip({
+    required Key key,
+    required String label,
+    required bool selected,
+    required ValueChanged<bool> onSelected,
+  }) => FilterChip(
+    key: key,
+    label: Text(label),
+    selected: selected,
+    onSelected: controller.accepting ? onSelected : null,
+  );
+}
+
+class _UpdatesSection extends StatelessWidget {
+  const _UpdatesSection({required this.controller});
+  final SettingsWorkspaceController controller;
+
+  String _packageManagerHintText(AppLocalizations l10n, String hint) =>
+      switch (hint) {
+        'flatpak' => l10n.updateManagedByFlatpak,
+        'snap' => l10n.updateManagedBySnap,
+        'deb' => l10n.updateManagedByDeb,
+        _ => l10n.updateManagedByPackageManager,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final theme = Theme.of(context);
+    final releaseVersion =
+        'v${controller.availableRelease?.version ?? controller.currentAppVersion}';
     final statusText = switch (controller.updateStatus) {
       AppUpdateStatus.checking => l10n.checkingForUpdates,
-      AppUpdateStatus.available => l10n.updateAvailableStatus(
-        'v${controller.availableRelease?.version ?? controller.currentAppVersion}',
+      AppUpdateStatus.available => l10n.updateAvailableStatus(releaseVersion),
+      AppUpdateStatus.downloading => l10n.downloadingUpdateStatus(
+        releaseVersion,
       ),
+      AppUpdateStatus.verifying => l10n.verifyingUpdateStatus,
+      AppUpdateStatus.readyToInstall => l10n.updateReadyToInstallStatus(
+        releaseVersion,
+      ),
+      AppUpdateStatus.installing => l10n.installingUpdateStatus,
       AppUpdateStatus.upToDate => l10n.upToDateStatus,
-      AppUpdateStatus.error => l10n.updateCheckFailed,
+      AppUpdateStatus.error =>
+        controller.updateErrorMessage ?? l10n.updateCheckFailed,
       AppUpdateStatus.idle => l10n.currentVersionLabel(
         'v${controller.currentAppVersion}',
       ),
     };
-    return TonalSection(
+    final hasUpdate = controller.availableRelease != null;
+    final busyTransfer =
+        controller.downloadingUpdate || controller.installingUpdate;
+    return StillSurfaceCard(
       key: const ValueKey('settings-updates-section'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -487,7 +782,7 @@ class _UpdatesSection extends StatelessWidget {
                             color:
                                 controller.updateStatus == AppUpdateStatus.error
                                 ? theme.colorScheme.error
-                                : controller.updateAvailable
+                                : (hasUpdate || controller.updateReadyToInstall)
                                 ? theme.colorScheme.primary
                                 : theme.colorScheme.onSurfaceVariant,
                           ),
@@ -501,31 +796,66 @@ class _UpdatesSection extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('check-for-updates-button'),
-                    onPressed:
-                        !controller.accepting || controller.checkingForUpdates
-                        ? null
-                        : controller.checkForUpdates,
-                    icon: controller.checkingForUpdates
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh, size: 18),
-                    label: Text(
-                      controller.checkingForUpdates
-                          ? l10n.checkingForUpdates
-                          : l10n.checkForUpdates,
+                  if (!busyTransfer && !controller.updateReadyToInstall)
+                    OutlinedButton.icon(
+                      key: const ValueKey('check-for-updates-button'),
+                      onPressed:
+                          !controller.accepting || controller.checkingForUpdates
+                          ? null
+                          : controller.checkForUpdates,
+                      icon: controller.checkingForUpdates
+                          ? const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh, size: 18),
+                      label: Text(
+                        controller.checkingForUpdates
+                            ? l10n.checkingForUpdates
+                            : l10n.checkForUpdates,
+                      ),
                     ),
-                  ),
-                  if (controller.updateAvailable)
+                  if (controller.updateReadyToInstall)
+                    FilledButton.icon(
+                      key: const ValueKey('install-update-button'),
+                      onPressed: controller.accepting
+                          ? controller.installStagedUpdate
+                          : null,
+                      icon: const Icon(Icons.restart_alt, size: 18),
+                      label: Text(l10n.restartToInstallUpdate),
+                    )
+                  else if (busyTransfer && !controller.installingUpdate)
+                    OutlinedButton.icon(
+                      key: const ValueKey('cancel-update-button'),
+                      onPressed: controller.cancelUpdateDownload,
+                      icon: const Icon(Icons.close, size: 18),
+                      label: Text(l10n.cancel),
+                    )
+                  else if (controller.updateAvailable ||
+                      (hasUpdate &&
+                          controller.updateStatus ==
+                              AppUpdateStatus.error)) ...[
                     FilledButton.icon(
                       key: const ValueKey('download-update-button'),
-                      onPressed: controller.openUpdateDownload,
+                      onPressed: !controller.accepting
+                          ? null
+                          : controller.canSelfUpdate
+                          ? controller.downloadAndStageUpdate
+                          : controller.openUpdateDownload,
                       icon: const Icon(Icons.download_outlined, size: 18),
-                      label: Text(l10n.downloadUpdate),
+                      label: Text(
+                        controller.canSelfUpdate
+                            ? l10n.downloadAndInstallUpdate
+                            : l10n.downloadUpdate,
+                      ),
                     ),
+                    if (controller.canSelfUpdate)
+                      TextButton(
+                        key: const ValueKey('open-update-browser-button'),
+                        onPressed: controller.openUpdateDownload,
+                        child: Text(l10n.openInBrowser),
+                      ),
+                  ],
                 ],
               );
               if (bounds.maxWidth < 520) {
@@ -543,6 +873,31 @@ class _UpdatesSection extends StatelessWidget {
               );
             },
           ),
+          if (controller.downloadingUpdate) ...[
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: controller.updateDownloadFraction),
+            if (controller.updateTotalBytes case final total? when total > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  '${formatByteCount(controller.updateReceivedBytes)} / ${formatByteCount(total)}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+          ],
+          if (!controller.canSelfUpdate &&
+              controller.packageManagerHint != null &&
+              hasUpdate) ...[
+            const SizedBox(height: 12),
+            StillInfoBanner(
+              key: const ValueKey('update-package-manager-hint'),
+              icon: Icons.inventory_2_outlined,
+              message: _packageManagerHintText(
+                l10n,
+                controller.packageManagerHint!,
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           StillGlassSwitchListTile(
             key: const ValueKey('auto-check-updates-switch'),
@@ -558,5 +913,116 @@ class _UpdatesSection extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _BalancedTwoColumnSettings extends MultiChildRenderObjectWidget {
+  _BalancedTwoColumnSettings({
+    required Widget leftTop,
+    required Widget leftBottom,
+    required Widget right,
+    required this.textDirection,
+  }) : super(children: [leftTop, leftBottom, right]);
+
+  static const double spacing = 12.0;
+  final TextDirection textDirection;
+
+  @override
+  _RenderBalancedTwoColumnSettings createRenderObject(BuildContext context) {
+    return _RenderBalancedTwoColumnSettings(textDirection: textDirection);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderBalancedTwoColumnSettings renderObject,
+  ) {
+    renderObject.textDirection = textDirection;
+  }
+}
+
+class _BalancedTwoColumnParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderBalancedTwoColumnSettings extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _BalancedTwoColumnParentData>,
+        RenderBoxContainerDefaultsMixin<
+          RenderBox,
+          _BalancedTwoColumnParentData
+        > {
+  _RenderBalancedTwoColumnSettings({required TextDirection textDirection})
+    : _textDirection = textDirection;
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _BalancedTwoColumnParentData) {
+      child.parentData = _BalancedTwoColumnParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final leftTop = firstChild!;
+    final leftBottom = childAfter(leftTop)!;
+    final right = childAfter(leftBottom)!;
+    const spacing = _BalancedTwoColumnSettings.spacing;
+
+    final colWidth = math.max(0.0, (constraints.maxWidth - spacing) / 2);
+    right.layout(
+      BoxConstraints.tightFor(width: colWidth),
+      parentUsesSize: true,
+    );
+    leftTop.layout(
+      BoxConstraints.tightFor(width: colWidth),
+      parentUsesSize: true,
+    );
+
+    final rightHeight = right.size.height;
+    final leftTopHeight = leftTop.size.height;
+    final fillHeight = math.max(156.0, rightHeight - leftTopHeight - spacing);
+    leftBottom.layout(
+      BoxConstraints.tightFor(width: colWidth, height: fillHeight),
+      parentUsesSize: true,
+    );
+
+    final isRtl = _textDirection == TextDirection.rtl;
+    final leftX = isRtl ? colWidth + spacing : 0.0;
+    final rightX = isRtl ? 0.0 : colWidth + spacing;
+
+    (leftTop.parentData! as _BalancedTwoColumnParentData).offset = Offset(
+      leftX,
+      0.0,
+    );
+    (leftBottom.parentData! as _BalancedTwoColumnParentData).offset = Offset(
+      leftX,
+      leftTopHeight + spacing,
+    );
+    (right.parentData! as _BalancedTwoColumnParentData).offset = Offset(
+      rightX,
+      0.0,
+    );
+
+    final totalHeight = math.max(
+      rightHeight,
+      leftTopHeight + spacing + leftBottom.size.height,
+    );
+    size = Size(constraints.maxWidth, totalHeight);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    defaultPaint(context, offset);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    return defaultHitTestChildren(result, position: position);
   }
 }

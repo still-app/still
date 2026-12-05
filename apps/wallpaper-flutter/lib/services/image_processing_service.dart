@@ -129,6 +129,18 @@ class ImageProcessingService {
         _selection[displayId ?? '*'] = choice.key;
       });
 
+  Future<void> selectForDisplays(
+    ImageProcessingChoice choice,
+    Iterable<String> displayIds, {
+    bool updateGlobal = false,
+  }) => _commit(() {
+    if (!options.any((option) => option.key == choice.key)) return;
+    for (final id in displayIds) {
+      if (id.isNotEmpty) _selection[id] = choice.key;
+    }
+    if (updateGlobal) _selection['*'] = choice.key;
+  });
+
   Future<void> setEnabled(String id, bool enabled) async {
     final enhanced =
         plugins.where((p) => p.id == id).firstOrNull?.enhancement != null;
@@ -219,7 +231,7 @@ class ImageProcessingService {
         if (isCancelled?.call() == true) return null;
         final release = onStarted?.call();
         try {
-          return await bridge.request('render_image', {
+          final request = bridge.request('render_image', {
             'plugin_id': selected.pluginId,
             'option': selected.id,
             'input': input,
@@ -227,8 +239,11 @@ class ImageProcessingService {
             'height': display.height,
             // The host scales the full-size composition plan, so original-size and
             // screen-dependent plugin choices keep their real target geometry.
-            if (preview) 'preview_max_edge': 1600,
+            if (preview) 'preview_max_edge': 720,
           });
+          return preview
+              ? await request.timeout(const Duration(seconds: 15))
+              : await request;
         } finally {
           release?.call();
         }

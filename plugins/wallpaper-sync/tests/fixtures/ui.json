@@ -15,66 +15,23 @@
             "type": "text",
             "role": "title",
             "text": {
-              "en": "Keep your desktop wallpaper in sync",
-              "zh": "在你的设备间同步桌面壁纸"
+              "en": "Managed in Account & Sync",
+              "zh": "已在“账号与同步”中统一管理"
             }
           },
           {
             "type": "text",
             "text": {
-              "en": "Sync desktop wallpapers across your authorized devices over your local network or Still Cloud. Manage device targets and groups in Account & Sync.",
-              "zh": "通过局域网或 Still Cloud 在已授权设备间同步桌面壁纸。可在“账号与同步”中管理目标设备与分组。"
-            }
-          },
-          {
-            "type": "switch",
-            "key": "lan_enabled",
-            "label": {
-              "en": "Enable local network sync",
-              "zh": "启用局域网同步"
-            }
-          },
-          {
-            "type": "switch",
-            "key": "cloud_enabled",
-            "label": {
-              "en": "Enable Still Cloud relay",
-              "zh": "启用 Still Cloud 跨网中继"
-            }
-          },
-          {
-            "type": "switch",
-            "key": "auto_send_desktop",
-            "label": {
-              "en": "Auto-send desktop wallpaper changes",
-              "zh": "自动发送桌面壁纸变更"
-            }
-          },
-          {
-            "type": "switch",
-            "key": "auto_receive_desktop",
-            "label": {
-              "en": "Auto-apply incoming wallpapers",
-              "zh": "自动应用收到的同步壁纸"
+              "en": "Enabling this plugin activates cross-device wallpaper sync over LAN and Still Cloud. All transport toggles, target devices, and sync preferences live in Account & Sync.",
+              "zh": "启用此插件后即可通过局域网或 Still Cloud 跨设备同步当前壁纸。所有传输开关、目标设备与同步偏好均在“账号与同步”页面中统一管理。"
             }
           },
           {
             "type": "text",
             "role": "caption",
             "text": {
-              "en": "Both transports stay off until enabled. Disabling this plugin pauses wallpaper sync while keeping your saved preferences.",
-              "zh": "默认不启用任何传输通道。停用插件会暂停壁纸同步，并保留已保存的偏好设置。"
-            }
-          },
-          {
-            "type": "button",
-            "primary": true,
-            "label": {
-              "en": "Save sync settings",
-              "zh": "保存同步设置"
-            },
-            "intent": {
-              "type": "save"
+              "en": "Disabling this plugin pauses wallpaper sync while preserving your saved devices and preferences.",
+              "zh": "停用插件会暂停壁纸同步，同时保留已授权设备与同步偏好设置。"
             }
           }
         ]

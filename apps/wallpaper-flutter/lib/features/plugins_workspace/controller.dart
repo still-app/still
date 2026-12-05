@@ -8,6 +8,7 @@ import '../../platform/application_resources.dart';
 import '../../platform/portable_paths.dart';
 import '../../services/content_policy_controller.dart';
 import '../../services/core_bridge.dart';
+import '../../services/download_policy.dart';
 import '../../services/image_processing_service.dart';
 import '../../services/installed_plugin_inventory.dart';
 import '../../services/plugin_i18n_registry.dart';
@@ -34,12 +35,14 @@ final class PluginsWorkspaceController extends ChangeNotifier {
     this.widgets,
     ApplicationResources? resources,
     ChannelDownload? download,
+    DownloadPolicy? downloadPolicy,
   }) {
     updates = PluginUpdates(
       bridge,
       paths,
       resources: resources,
       download: download,
+      downloadPolicy: downloadPolicy,
       install: _installPackage,
     )..addListener(_changed);
     sources.addListener(_sourcesChanged);
@@ -447,9 +450,16 @@ final class PluginsWorkspaceController extends ChangeNotifier {
       });
   }
 
+  void abortNetworkForQuit() {
+    _accepting = false;
+    _updateTimer?.cancel();
+    updates.abortNetwork();
+  }
+
   Future<void> suspend() async {
     _accepting = false;
     _updateTimer?.cancel();
+    updates.abortNetwork();
     _changed();
     await Future.wait([
       ..._pending.toList(),
@@ -460,6 +470,7 @@ final class PluginsWorkspaceController extends ChangeNotifier {
 
   void resume() {
     if (_disposed) return;
+    updates.resetAbort();
     _accepting = true;
     _armUpdates();
     _changed();

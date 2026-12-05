@@ -107,10 +107,12 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         return
       case "minimize":
         self.miniaturize(nil)
+        self.notifyWindowVisibility(false)
       case "toggleMaximize":
         self.zoom(nil)
       case "close":
         self.orderOut(nil)
+        self.notifyWindowVisibility(false)
       case "quit":
         RunLoop.main.perform(inModes: [.default, .modalPanel, .eventTracking]) {
           (NSApp.delegate as? AppDelegate)?.requestQuit()
@@ -126,6 +128,17 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
           return
         }
         (NSApp.delegate as? AppDelegate)?.updateTrayTooltip(tooltip)
+      case "updateTrayMenu":
+        guard let items = call.arguments as? [[String: Any]] else {
+          result(FlutterError(
+            code: "invalid_tray_menu",
+            message: "Expected a tray menu list",
+            details: nil))
+          return
+        }
+        (NSApp.delegate as? AppDelegate)?.updateTrayMenu(items)
+      case "trimWorkingSet":
+        break
       case "isLaunchAtStartupEnabled":
         guard let options = call.arguments as? [String: Any],
               let dataRoot = options["dataRoot"] as? String,
@@ -282,6 +295,16 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       selector: #selector(displaysDidChange(_:)),
       name: NSApplication.didChangeScreenParametersNotification,
       object: nil)
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(windowDidMiniaturize(_:)),
+      name: NSWindow.didMiniaturizeNotification,
+      object: self)
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(windowDidDeminiaturize(_:)),
+      name: NSWindow.didDeminiaturizeNotification,
+      object: self)
 
     registerForDraggedTypes([.fileURL])
 
@@ -312,6 +335,18 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
 
   func invokeTrayAction(_ action: String) {
     windowChannel?.invokeMethod("trayAction", arguments: action)
+  }
+
+  func notifyWindowVisibility(_ visible: Bool) {
+    windowChannel?.invokeMethod("windowVisibilityChanged", arguments: ["visible": visible])
+  }
+
+  @objc private func windowDidMiniaturize(_ notification: Notification) {
+    notifyWindowVisibility(false)
+  }
+
+  @objc private func windowDidDeminiaturize(_ notification: Notification) {
+    notifyWindowVisibility(true)
   }
 
   func prepareToQuit(_ completion: @escaping (Error?) -> Void) {
@@ -442,6 +477,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     if isMiniaturized { deminiaturize(nil) }
     makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+    notifyWindowVisibility(true)
   }
 
   func finishBackgroundLaunch() {
@@ -449,6 +485,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     backgroundLaunchPending = false
     orderOut(nil)
     alphaValue = 1
+    notifyWindowVisibility(false)
   }
 
   deinit {

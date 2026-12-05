@@ -25,6 +25,13 @@ pub use package::{
     RegistryError, SourceDescriptor, package_manifest_id,
 };
 
+/// Clears compiled Wasm modules, descriptions, logos, and locale caches to
+/// release memory when the desktop UI hides to tray or becomes idle.
+pub fn trim_caches() {
+    wasm::trim_wasm_caches();
+    package::trim_package_caches();
+}
+
 use wasm::{DiskDescriptorCache, WasmSourcePlugin};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -434,12 +434,27 @@ class WallpaperSyncRuntime {
     blobPathsBySha256.clear();
   }
 
+  void abortNetwork() {
+    _stopCloudPollLoop();
+    tasks.cancelCurrent();
+    inboundTasks.cancelCurrent();
+    for (final token in activeTokens.values.toList()) {
+      token.cancel();
+    }
+    if (cloudTransport?.auth case final AbortableWallpaperSyncCloudAuth auth) {
+      auth.abortAll();
+    }
+  }
+
   Future<void> _stopAll() async {
     _stopCloudPollLoop();
     final drained = Future.wait([
       tasks.closeAndDrain(),
       inboundTasks.closeAndDrain(),
     ]);
+    if (cloudTransport?.auth case final AbortableWallpaperSyncCloudAuth auth) {
+      auth.abortAll();
+    }
     for (var i = 0; i < transfers.length; i++) {
       if (transfers[i].canCancel) {
         transfers[i] = transfers[i].copyWith(

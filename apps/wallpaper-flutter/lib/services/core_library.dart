@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' show Color;
 
 import '../models/wallpaper_asset.dart';
+import '../models/wallpaper_metadata_sanitizer.dart';
 
 String localPathKey(String value) {
   if (!Platform.isWindows) return value;
@@ -82,9 +83,13 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
   final createdAt = rawCreatedAt == null
       ? null
       : DateTime.tryParse(rawCreatedAt);
+  final rawTitle = sanitizeWallpaperTitle(
+    json['title'] as String?,
+    fallback: File(path).uri.pathSegments.last,
+  );
   return WallpaperAsset(
     id: json['id']! as String,
-    title: json['title'] as String? ?? File(path).uri.pathSegments.last,
+    title: rawTitle,
     assetPath: path,
     sourceUri: json['source_page_url'] as String? ?? File(path).uri.toString(),
     source: pluginId == null
@@ -103,7 +108,10 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
     fileSize: bytes == null ? '' : WallpaperAsset.formatFileSize(bytes),
     author: attribution?['author'] as String? ?? '',
     license: attribution?['license'] as String? ?? '',
-    description: json['description'] as String?,
+    description: sanitizeWallpaperDescription(
+      json['description'] as String?,
+      title: rawTitle,
+    ),
     attributionText: attribution?['text'] as String?,
     tags: tags,
     location: location,

@@ -298,4 +298,76 @@ void main() {
       library.absolute.path,
     );
   });
+
+  test(
+    'worker lane routing isolates interactive, render, and background calls',
+    () {
+      for (final action in const [
+        'native_desktop',
+        'plan_rules',
+        'wallpaper_transactions',
+        'get_setting',
+        'set_setting',
+        'set_favorite',
+        'set_favorite_by_path',
+        'set_asset_hidden',
+        'acquire_root_lease',
+        'release_root_lease',
+        'checkpoint',
+        'get_automation',
+        'save_automation',
+        'restore_automation',
+        'preview_automation',
+        'validate_automation',
+        'record_rule_result',
+        'record_wallpaper_result',
+        'snapshot',
+        'ping',
+        'trim_memory',
+        'plugin_ui',
+        'widgets',
+        'library_metadata',
+        'content_policy',
+        'local_tls_identity',
+        'list_rules',
+        'list_source_plugins',
+        'upsert_rule',
+        'remove_rule',
+        'clear_history',
+        'import_favorites',
+        'import_hidden_assets',
+      ]) {
+        expect(
+          coreBridgeLaneForAction(action),
+          'interactive',
+          reason: 'Expected interactive lane for $action',
+        );
+      }
+
+      for (final action in const ['render_image', 'image_enhancement']) {
+        expect(
+          coreBridgeLaneForAction(action),
+          'render',
+          reason: 'Expected render lane for $action',
+        );
+      }
+
+      for (final action in const [
+        'sources',
+        'story_translation',
+        'backfill_palettes',
+        'backfill_thumbnails',
+        'scan_path',
+        'hash_files',
+        'app_update',
+        'backup',
+      ]) {
+        expect(
+          coreBridgeLaneForAction(action),
+          'background',
+          reason: 'Expected background lane for $action',
+        );
+      }
+    },
+  );
 }

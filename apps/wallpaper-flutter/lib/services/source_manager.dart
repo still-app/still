@@ -201,11 +201,12 @@ class SourceManager extends ChangeNotifier {
       var wifiPaused = false;
       libraryReport = null;
       Future<void> processInstance(SourceInstance instance) async {
-        if (wifiPaused) return;
+        if (wifiPaused || _suspended || _disposed) return;
         var instanceChanged = false;
         try {
           if (!more || retry) {
             for (final folder in instance.folders) {
+              if (_suspended || _disposed) break;
               if (onlyUnfetched &&
                   _indexedFolders.contains((instance.id, folder)))
                 continue;
@@ -228,11 +229,11 @@ class SourceManager extends ChangeNotifier {
               }
             }
           }
-          if (!foldersOnly) {
+          if (!foldersOnly && !_suspended && !_disposed) {
             for (final content in instance.contents.where(
               (value) => value.enabled,
             )) {
-              if (wifiPaused) break;
+              if (wifiPaused || _suspended || _disposed) break;
               final key = (instance.id, content.id);
               if (onlyUnfetched &&
                   (_nextPages.containsKey(key) ||
@@ -268,6 +269,10 @@ class SourceManager extends ChangeNotifier {
                       'cursor': cursor,
                       'limit': 12,
                     }) as Map;
+                if (_suspended || _disposed) {
+                  _pendingPages[key] = page;
+                  break;
+                }
                 final result = await request('import', {
                   'instance_id': instance.id,
                   'content_id': content.id,
@@ -275,6 +280,7 @@ class SourceManager extends ChangeNotifier {
                 }) as Map;
                 final batchImported = result['imported']! as int;
                 final batchReused = result['reused']! as int;
+                final batchSkipped = (result['skipped'] as num?)?.toInt() ?? 0;
                 final batchSucceeded = batchImported + batchReused;
                 imported += batchImported;
                 reused += batchReused;
@@ -288,15 +294,18 @@ class SourceManager extends ChangeNotifier {
                   _defer(key, retryAfterMs);
                 }
                 // Only mark the source as failed when an entire page produced no
-                // usable images. A single dead image URL in a 12-item page must
-                // not permanently stall infinite pagination.
-                if (failed.isNotEmpty && batchSucceeded == 0) {
+                // usable images and nothing was intentionally filtered out.
+                if (failed.isNotEmpty &&
+                    batchSucceeded == 0 &&
+                    batchSkipped == 0) {
                   _failures[key] = '$label: ${failed.join('\n')}';
                 } else {
                   _failures.remove(key);
                 }
                 if (retryAfterMs == 0 &&
-                    (failed.isEmpty || batchSucceeded > 0)) {
+                    (failed.isEmpty ||
+                        batchSucceeded > 0 ||
+                        batchSkipped > 0)) {
                   final next = page['next_cursor'] as String?;
                   final items = ((page['items'] as List?) ?? const [])
                       .map((item) => (item as Map)['id']! as String)
@@ -372,12 +381,16 @@ class SourceManager extends ChangeNotifier {
         final concurrency = maxConcurrentSources.clamp(1, 6);
         if (concurrency <= 1 || queue.length <= 1) {
           for (final instance in queue) {
+            if (wifiPaused || _suspended || _disposed) break;
             await processInstance(instance);
           }
         } else {
           var nextIndex = 0;
           Future<void> worker() async {
-            while (nextIndex < queue.length && !wifiPaused) {
+            while (nextIndex < queue.length &&
+                !wifiPaused &&
+                !_suspended &&
+                !_disposed) {
               final instance = queue[nextIndex++];
               await processInstance(instance);
             }
@@ -387,7 +400,9 @@ class SourceManager extends ChangeNotifier {
             for (var i = 0; i < concurrency && i < queue.length; i++) worker(),
           ]);
         }
-        if (!published) await onLibraryChanged?.call();
+        if (!published && !_suspended && !_disposed) {
+          await onLibraryChanged?.call();
+        }
       } finally {
         updatingSource = null;
         _activeInstanceLabels.clear();
@@ -430,10 +445,8 @@ class SourceManager extends ChangeNotifier {
           _nextPages.remove(key);
         }
       }
-      final qualityForCommand =
-          command == 'import' && _downloadPolicy.quality == 'original'
-          ? 'preview'
-          : _downloadPolicy.quality;
+      final qualityForCommand = _downloadPolicy.quality;
+      final (minWidth, minHeight) = _downloadPolicy.minDimensions;
       return await bridge.request('sources', {
         'command': command,
         ...arguments,
@@ -441,6 +454,13 @@ class SourceManager extends ChangeNotifier {
             command == 'preview_image' ||
             command == 'diagnostic_preview_image')
           'quality': qualityForCommand,
+        if (command == 'import') ...{
+          'landscape_only': _downloadPolicy.landscapeOnly,
+          if (minWidth > 0 && minHeight > 0) ...{
+            'min_width': minWidth,
+            'min_height': minHeight,
+          },
+        },
       });
     } on CoreBridgeRequestException catch (failure) {
       final match = RegExp(r'^source_deferred:(\d+)$')
@@ -574,12 +594,16 @@ class SourceManager extends ChangeNotifier {
     }
   }
 
-  Future<void> suspend() async {
+  void abortForQuit() {
     _sourceRetryTimer?.cancel();
     _sourceRetryTimer = null;
     _wifiRetryTimer?.cancel();
     _wifiRetryTimer = null;
     _suspended = true;
+  }
+
+  Future<void> suspend() async {
+    abortForQuit();
     await _operation?.future;
     await _monitor.update({});
   }

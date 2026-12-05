@@ -45,7 +45,7 @@ fn concurrent_preview_connections_open_bind_and_write_without_snapshot_upgrade_f
             Some("11")
         );
     }
-    assert_eq!(schema_version(&database.connection).unwrap(), 11);
+    assert_eq!(schema_version(&database.connection).unwrap(), 13);
 }
 
 fn asset() -> Asset {
@@ -424,7 +424,7 @@ fn upgrades_a_version_four_portable_database_with_proxy_state() {
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     assert!(columns.iter().any(|column| column == "use_proxy"));
-    assert_eq!(schema_version(&database.connection).unwrap(), 11);
+    assert_eq!(schema_version(&database.connection).unwrap(), 13);
 }
 
 #[test]
@@ -622,4 +622,502 @@ fn plugin_installations_lists_active_records_in_single_ordered_query() {
 
     let listed = database.plugin_installations().unwrap();
     assert_eq!(listed, vec![entries[1].clone(), entries[0].clone()]);
+}
+
+#[test]
+fn migration_v12_repairs_dirty_and_duplicate_asset_metadata_preserving_overrides() {
+    let root = tempfile::tempdir().unwrap();
+    let db_path = root.path().join("wallpaper.db");
+    let database = Database::open(&db_path).unwrap();
+
+    let mut dirty = asset();
+    dirty.kind = AssetKind::Remote;
+    dirty.local_path = None;
+    dirty.source_plugin_id = Some("org.wallpaper.source.unsplash".into());
+    dirty.source_item_id = Some("3lSdgBnv9ag".into());
+    dirty.source_page_url = Some(
+        "https://unsplash.com/photos/north-america-nebula-with-gas-clouds-3lSdgBnv9ag?utm_source=Still"
+            .into(),
+    );
+    let fits = "SIMPLE = T / file does conform to FITS standard BITPIX = -32 NAXIS = 2";
+    dirty.title = Some(fits.into());
+    dirty.description = Some(fits.into());
+
+    let mut dup = asset();
+    dup.id = Uuid::new_v4();
+    dup.content_hash = Some("dup-hash".into());
+    dup.local_path = Some("/tmp/dup.jpg".into());
+    dup.title = Some("Golden Horizon".into());
+    dup.description = Some("  golden   horizon ".into());
+
+    // Insert raw un-sanitized JSON to simulate pre-v12 database rows.
+    for row in [&dirty, &dup] {
+        let json = serde_json::to_string(row).unwrap();
+        database
+            .connection
+            .execute(
+                "INSERT INTO assets (id, content_hash, local_path, source_plugin_id, source_item_id, updated_at, deleted_at, hidden_at, json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7)",
+                rusqlite::params![
+                    row.id.to_string(),
+                    row.content_hash,
+                    row.local_path.as_ref().map(|p| p.to_string_lossy().to_string()),
+                    row.source_plugin_id,
+                    row.source_item_id,
+                    row.updated_at.to_rfc3339(),
+                    json,
+                ],
+            )
+            .unwrap();
+    }
+    let initial_meta = database.library_metadata(dup.id).unwrap();
+    let patch = LibraryMetadataPatch::from([(
+        LibraryMetadataField::Title,
+        Some("User Custom Title".to_string()),
+    )]);
+    database
+        .save_library_metadata(dup.id, &initial_meta.revision, &patch)
+        .unwrap();
+    database
+        .connection
+        .execute("DELETE FROM schema_version WHERE version >= 12", [])
+        .unwrap();
+    drop(database);
+
+    let reopened = Database::open(&db_path).unwrap();
+    assert_eq!(schema_version(&reopened.connection).unwrap(), 13);
+
+    let repaired_dirty = reopened.asset(dirty.id).unwrap().unwrap();
+    assert_eq!(
+        repaired_dirty.title.as_deref(),
+        Some("North America Nebula With Gas Clouds")
+    );
+    assert_eq!(repaired_dirty.description, None);
+
+    let repaired_dup = reopened.asset(dup.id).unwrap().unwrap();
+    assert_eq!(repaired_dup.title.as_deref(), Some("Golden Horizon"));
+    assert_eq!(repaired_dup.description, None);
+
+    let saved_override = reopened.library_metadata(dup.id).unwrap();
+    assert_eq!(
+        saved_override
+            .overrides
+            .get(&LibraryMetadataField::Title)
+            .map(String::as_str),
+        Some("User Custom Title")
+    );
+    drop(reopened);
+
+    // Reopening again at v12 must be a no-op / idempotent.
+    let reopened_again = Database::open(&db_path).unwrap();
+    assert_eq!(
+        reopened_again.asset(dirty.id).unwrap(),
+        Some(repaired_dirty)
+    );
+}
+
+#[test]
+fn plan_rules_in_database_honors_gallery_order_and_skips_missing_lazily() {
+    use wallpaper_core::{
+        CandidateSource, Placement, PortablePaths, RotationRule, RuleTrigger, SelectionMode,
+        automation::{AutomationConfig, AutomationPolicy},
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let paths = PortablePaths::from_root(root.path());
+    paths.ensure_layout().unwrap();
+    let database = Database::open(&paths.database).unwrap();
+    database.bind_portable_root(&paths.root).unwrap();
+
+    let mut assets = Vec::new();
+    for (idx, create_file) in [true, false, true, true, true].into_iter().enumerate() {
+        let mut item = asset();
+        item.id = Uuid::new_v4();
+        item.kind = AssetKind::Local;
+        let path = root.path().join(format!("img-{idx}.png"));
+        if create_file {
+            std::fs::write(&path, format!("bytes-{idx}")).unwrap();
+        }
+        item.local_path = Some(path);
+        item.title = Some(format!("Asset {idx}"));
+        database.upsert_asset(&item).unwrap();
+        assets.push(item);
+    }
+
+    // Favorites keep assets[2] eligible even if recently applied.
+    database.set_favorite(assets[2].id, true).unwrap();
+    let gallery_order: Vec<String> = assets.iter().map(|a| a.id.to_string()).collect();
+    database
+        .set_setting(
+            "automation.gallery_order",
+            &serde_json::to_string(&gallery_order).unwrap(),
+        )
+        .unwrap();
+
+    // Mark assets[3] (non-fav) as older history and assets[0] as current active.
+    database
+        .record_history(&HistoryEvent {
+            id: Uuid::new_v4(),
+            asset_id: assets[3].id,
+            display_id: Some("disp-1".into()),
+            rule_id: None,
+            applied_at: Utc::now() - chrono::TimeDelta::seconds(30),
+            succeeded: true,
+            error_code: None,
+        })
+        .unwrap();
+    database
+        .record_history(&HistoryEvent {
+            id: Uuid::new_v4(),
+            asset_id: assets[0].id,
+            display_id: Some("disp-1".into()),
+            rule_id: None,
+            applied_at: Utc::now(),
+            succeeded: true,
+            error_code: None,
+        })
+        .unwrap();
+
+    let rule_id = Uuid::new_v4();
+    let config = AutomationConfig {
+        schema_version: 1,
+        enabled: true,
+        resume_after: None,
+        default_policy_id: Some(rule_id),
+        extensions: BTreeMap::new(),
+        rules: vec![AutomationPolicy {
+            rule: RotationRule {
+                id: rule_id,
+                name: "Default".into(),
+                enabled: true,
+                priority: 0,
+                target_display_ids: vec![],
+                triggers: vec![RuleTrigger::IntervalSeconds(30)],
+                sources: vec![CandidateSource::LocalLibrary],
+                selection_mode: SelectionMode::Sequential,
+                avoid_recent_count: 10,
+                favorite_weight: 1,
+                placement: Placement::Fill,
+                updated_at: Utc::now(),
+                deleted_at: None,
+            },
+            adaptation: None,
+            extensions: BTreeMap::new(),
+        }],
+    };
+    let doc = database
+        .save_automation(&paths.automation, config, None)
+        .unwrap();
+
+    let now = Utc::now().to_rfc3339();
+    // From assets[0]: assets[1] is missing on disk -> skipped; assets[2] is favorited -> picked.
+    let batch1 = plan_rules_in_database(
+        &database,
+        Some(&doc.config),
+        RuleEvent::Manual,
+        &now,
+        &["disp-1".into()],
+        Some(rule_id),
+    )
+    .unwrap();
+    assert_eq!(batch1.actions.len(), 1);
+    assert_eq!(batch1.actions[0].asset_id, assets[2].id);
+
+    // Record assets[2] as active -> assets[3] already applied non-fav -> skips to assets[4].
+    database
+        .record_history(&HistoryEvent {
+            id: Uuid::new_v4(),
+            asset_id: assets[2].id,
+            display_id: Some("disp-1".into()),
+            rule_id: Some(rule_id),
+            applied_at: Utc::now() + chrono::TimeDelta::seconds(1),
+            succeeded: true,
+            error_code: None,
+        })
+        .unwrap();
+    let batch2 = plan_rules_in_database(
+        &database,
+        Some(&doc.config),
+        RuleEvent::Manual,
+        &now,
+        &["disp-1".into()],
+        Some(rule_id),
+    )
+    .unwrap();
+    assert_eq!(batch2.actions.len(), 1);
+    assert_eq!(batch2.actions[0].asset_id, assets[4].id);
+}
+
+#[test]
+fn migration_v13_consolidates_duplicate_sources_and_assets_preserving_distinct_configs() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection.execute_batch(MIGRATION_001).unwrap();
+    connection.execute_batch(MIGRATION_002).unwrap();
+    connection.execute_batch(MIGRATION_003).unwrap();
+    connection.execute_batch(MIGRATION_004).unwrap();
+    apply_source_proxy_migration(&connection).unwrap();
+    connection.execute_batch(MIGRATION_006).unwrap();
+    connection.execute_batch(MIGRATION_007).unwrap();
+    connection.execute_batch(MIGRATION_008).unwrap();
+    connection.execute_batch(MIGRATION_009).unwrap();
+    connection.execute_batch(MIGRATION_010).unwrap();
+    apply_asset_hidden_migration(&connection).unwrap();
+    apply_asset_metadata_cleanup_migration(&connection).unwrap();
+    assert_eq!(schema_version(&connection).unwrap(), 12);
+
+    // Two identical Unsplash instances (differing only in JSON key order), plus one distinct topic.
+    for (id, name, cfg, updated) in [
+        (
+            "inst-a",
+            "Unsplash",
+            r#"{"content_filter":"high","identifier":"wallpapers","mode":"topic"}"#,
+            "2026-12-02T08:00:00Z",
+        ),
+        (
+            "inst-b",
+            "Unsplash",
+            r#"{"mode":"topic","identifier":"wallpapers","content_filter":"high"}"#,
+            "2026-12-03T08:00:00Z",
+        ),
+        (
+            "inst-distinct",
+            "Nature",
+            r#"{"content_filter":"high","identifier":"nature","mode":"topic"}"#,
+            "2026-12-03T09:00:00Z",
+        ),
+    ] {
+        connection
+            .execute(
+                "INSERT INTO source_instances
+                 (id, plugin_id, name, plugin_version, enabled, use_proxy, config_schema_version,
+                  config_json, updated_at, deleted_at)
+                 VALUES (?1, 'org.wallpaper.source.unsplash', ?2, '0.3.3', 1, 0, 1, ?3, ?4, NULL)",
+                rusqlite::params![id, name, cfg, updated],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO source_contents
+                 (id, source_instance_id, name, enabled, position, config_json, updated_at, deleted_at)
+                 VALUES (?1, ?2, 'Wallpapers', 1, 0, '{}', ?3, NULL)",
+                rusqlite::params![format!("cnt-{id}"), id, updated],
+            )
+            .unwrap();
+    }
+
+    // Create two duplicate assets sharing (org.wallpaper.source.unsplash, photo-dup):
+    // asset_hi (3840x2160) on inst-b, asset_lo (1920x1080, preview) on inst-a,
+    // and unique_a on inst-a (favorited).
+    let mut asset_lo = asset();
+    asset_lo.id = Uuid::new_v4();
+    asset_lo.width = 1920;
+    asset_lo.height = 1080;
+    asset_lo.source_plugin_id = Some("org.wallpaper.source.unsplash".into());
+    asset_lo.source_item_id = Some("photo-dup".into());
+    asset_lo
+        .metadata
+        .insert("download.is_preview".into(), serde_json::json!(true));
+
+    let mut asset_hi = asset_lo.clone();
+    asset_hi.id = Uuid::new_v4();
+    asset_hi.width = 3840;
+    asset_hi.height = 2160;
+    asset_hi.metadata.remove("download.is_preview");
+
+    let mut unique_a = asset();
+    unique_a.id = Uuid::new_v4();
+    unique_a.source_plugin_id = Some("org.wallpaper.source.unsplash".into());
+    unique_a.source_item_id = Some("photo-unique".into());
+
+    for item in [&asset_lo, &asset_hi, &unique_a] {
+        connection
+            .execute(
+                "INSERT INTO assets
+                 (id, content_hash, local_path, source_plugin_id, source_item_id, updated_at, deleted_at, json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, '2026-12-03T10:00:00Z', NULL, ?6)",
+                rusqlite::params![
+                    item.id.to_string(),
+                    item.content_hash,
+                    item.local_path.as_ref().map(|p| p.to_string_lossy().to_string()),
+                    item.source_plugin_id,
+                    item.source_item_id,
+                    serde_json::to_string(item).unwrap(),
+                ],
+            )
+            .unwrap();
+    }
+    // Give inst-a more source_assets (2 vs 1) so inst-a survives instance dedup,
+    // while asset_hi has higher resolution so asset_hi survives asset dedup and inherits favorite.
+    connection
+        .execute(
+            "INSERT INTO source_assets (source_instance_id, source_item_id, asset_id) VALUES ('inst-a', 'photo-dup', ?1)",
+            [asset_lo.id.to_string()],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO source_assets (source_instance_id, source_item_id, asset_id) VALUES ('inst-a', 'photo-unique', ?1)",
+            [unique_a.id.to_string()],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO source_assets (source_instance_id, source_item_id, asset_id) VALUES ('inst-b', 'photo-dup', ?1)",
+            [asset_hi.id.to_string()],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO favorites (asset_id, updated_at, deleted_at) VALUES (?1, '2026-12-03T10:00:00Z', NULL)",
+            [asset_lo.id.to_string()],
+        )
+        .unwrap();
+
+    let database = Database::from_connection(connection).unwrap();
+    assert_eq!(schema_version(&database.connection).unwrap(), 13);
+
+    // inst-a and inst-distinct remain active; inst-b + cnt-inst-b are soft-deleted.
+    let active_instances = database
+        .source_instances(Some("org.wallpaper.source.unsplash"))
+        .unwrap();
+    let active_ids: Vec<_> = active_instances.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(active_ids.len(), 2);
+    assert!(active_ids.contains(&"inst-a"));
+    assert!(active_ids.contains(&"inst-distinct"));
+    assert!(database.source_contents("inst-b").unwrap().is_empty());
+
+    // Higher-res asset_hi survived; asset_lo was soft-deleted and favorite transferred to asset_hi.
+    assert!(
+        database
+            .asset(asset_hi.id)
+            .unwrap()
+            .unwrap()
+            .deleted_at
+            .is_none()
+    );
+    assert!(
+        database
+            .asset(asset_lo.id)
+            .unwrap()
+            .unwrap()
+            .deleted_at
+            .is_some()
+    );
+    let fav_ids: Vec<_> = database
+        .favorites()
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.deleted_at.is_none())
+        .map(|f| f.asset_id)
+        .collect();
+    assert_eq!(fav_ids, vec![asset_hi.id]);
+
+    // Survivor instance now owns memberships for both photo-dup (asset_hi) and photo-unique.
+    let memberships: Vec<_> = database
+        .source_memberships()
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.source_instance_id == "inst-a")
+        .map(|m| m.asset_id)
+        .collect();
+    assert!(memberships.contains(&asset_hi.id));
+    assert!(memberships.contains(&unique_a.id));
+}
+
+#[test]
+fn planner_enforces_desktop_resolution_and_orientation_filter_while_keeping_favorites() {
+    use wallpaper_core::{
+        CandidateSource, Placement, RotationRule, RuleTrigger, SelectionMode,
+        automation::{AutomationConfig, AutomationPolicy},
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = wallpaper_core::PortablePaths::open_root(dir.path().to_path_buf()).unwrap();
+    paths.ensure_layout().unwrap();
+    let db = Database::open(&paths.database).unwrap();
+
+    let write_img = |name: &str| {
+        let p = dir.path().join(name);
+        std::fs::write(&p, b"img").unwrap();
+        p
+    };
+
+    let mut portrait = asset();
+    portrait.id = Uuid::new_v4();
+    portrait.local_path = Some(write_img("portrait.jpg"));
+    portrait.source_plugin_id = Some("org.wallpaper.source.nasa-apod".into());
+    portrait.width = 1080;
+    portrait.height = 1920;
+
+    let mut small = asset();
+    small.id = Uuid::new_v4();
+    small.local_path = Some(write_img("small.jpg"));
+    small.source_plugin_id = Some("org.wallpaper.source.nasa-apod".into());
+    small.width = 1280;
+    small.height = 720;
+
+    let mut fav_portrait = asset();
+    fav_portrait.id = Uuid::new_v4();
+    fav_portrait.local_path = Some(write_img("fav-portrait.jpg"));
+    fav_portrait.source_plugin_id = Some("org.wallpaper.source.nasa-apod".into());
+    fav_portrait.width = 1080;
+    fav_portrait.height = 1920;
+
+    let mut desktop_ok = asset();
+    desktop_ok.id = Uuid::new_v4();
+    desktop_ok.local_path = Some(write_img("desktop-ok.jpg"));
+    desktop_ok.source_plugin_id = Some("org.wallpaper.source.unsplash".into());
+    desktop_ok.width = 3840;
+    desktop_ok.height = 2160;
+
+    for item in [&portrait, &small, &fav_portrait, &desktop_ok] {
+        db.upsert_asset(item).unwrap();
+    }
+    db.set_favorite(fav_portrait.id, true).unwrap();
+    db.set_setting("desktop.filter.landscape_only", "true")
+        .unwrap();
+    db.set_setting("desktop.filter.min_width", "1920").unwrap();
+    db.set_setting("desktop.filter.min_height", "1080").unwrap();
+
+    let rule_id = Uuid::new_v4();
+    let config = AutomationConfig {
+        schema_version: 1,
+        enabled: true,
+        resume_after: None,
+        default_policy_id: Some(rule_id),
+        extensions: BTreeMap::new(),
+        rules: vec![AutomationPolicy {
+            rule: RotationRule {
+                id: rule_id,
+                name: "Default".into(),
+                enabled: true,
+                priority: 0,
+                target_display_ids: vec![],
+                triggers: vec![RuleTrigger::IntervalSeconds(30)],
+                sources: vec![CandidateSource::LocalLibrary],
+                selection_mode: SelectionMode::Sequential,
+                avoid_recent_count: 10,
+                favorite_weight: 1,
+                placement: Placement::Fill,
+                updated_at: Utc::now(),
+                deleted_at: None,
+            },
+            adaptation: None,
+            extensions: BTreeMap::new(),
+        }],
+    };
+    let doc = db.save_automation(&paths.automation, config, None).unwrap();
+
+    let batch = plan_rules_in_database(
+        &db,
+        Some(&doc.config),
+        RuleEvent::Manual,
+        &Utc::now().to_rfc3339(),
+        &["disp-1".into()],
+        Some(rule_id),
+    )
+    .unwrap();
+    assert_eq!(batch.decisions[0].candidate_count, 2);
+    assert_ne!(batch.actions[0].asset_id, portrait.id);
+    assert_ne!(batch.actions[0].asset_id, small.id);
 }

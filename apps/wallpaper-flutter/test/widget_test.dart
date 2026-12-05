@@ -44,8 +44,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('wallpaper-detail-idle')), findsOneWidget);
-    expect(find.byType(StillGlassSurface), findsNWidgets(3));
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(find.byType(StillGlassSurface), findsNWidgets(4));
+    expect(find.byType(BackdropFilter), findsNWidgets(2));
     expect(find.byTooltip('打开菜单'), findsOneWidget);
     expect(
       tester.getSize(find.byKey(const ValueKey('window-chrome'))).height,

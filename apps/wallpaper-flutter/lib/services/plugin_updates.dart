@@ -24,6 +24,7 @@ class PluginUpdates extends ChangeNotifier {
     Directory? packages,
     ApplicationResources? resources,
     ChannelDownload? download,
+    DownloadPolicy? downloadPolicy,
     Future<Object?> Function(Map<String, Object?>)? install,
     DateTime Function()? now,
   }) : _assets = assets ?? rootBundle,
@@ -33,6 +34,7 @@ class PluginUpdates extends ChangeNotifier {
            packages ??
            (resources ?? ApplicationResources.discover()).pluginPackages,
        _downloadOverride = download,
+       _downloadPolicy = downloadPolicy,
        _install =
            install ?? ((arguments) => bridge.request('sources', arguments)),
        _now = now ?? DateTime.now;
@@ -43,6 +45,7 @@ class PluginUpdates extends ChangeNotifier {
   final bool _browseBundledAssets;
   final Directory _packages;
   final ChannelDownload? _downloadOverride;
+  final DownloadPolicy? _downloadPolicy;
   final Future<Object?> Function(Map<String, Object?>) _install;
   final DateTime Function() _now;
 
@@ -65,9 +68,26 @@ class PluginUpdates extends ChangeNotifier {
   }
 
   Future<List<int>> _download(Uri url, int maxBytes) async {
+    if (_aborted || _disposed) {
+      throw HttpException('Plugin update aborted', uri: url);
+    }
+    if (_downloadPolicy case final policy?) {
+      await policy.check();
+    }
+    if (_aborted || _disposed) {
+      throw HttpException('Plugin update aborted', uri: url);
+    }
     if (_downloadOverride case final custom?) return custom(url, maxBytes);
     final proxyUrl = await _resolveProxyUrl();
-    return downloadChannelFile(url, maxBytes, proxyUrl: proxyUrl);
+    if (_aborted || _disposed) {
+      throw HttpException('Plugin update aborted', uri: url);
+    }
+    return downloadChannelFile(
+      url,
+      maxBytes,
+      proxyUrl: proxyUrl,
+      activeClients: _activeClients,
+    );
   }
 
   Future<void> _deleteStaging(Directory directory) async {
@@ -101,9 +121,24 @@ class PluginUpdates extends ChangeNotifier {
   DateTime? lastCheck;
   bool _lastCheckFailed = false;
   bool _disposed = false;
+  bool _aborted = false;
+  final Set<HttpClient> _activeClients = {};
   Completer<void>? _operation;
   Map<String, Object?>? _lastListedPlugins;
   Future<void>? get pending => _operation?.future;
+
+  void abortNetwork() {
+    _aborted = true;
+    final clients = _activeClients.toList();
+    _activeClients.clear();
+    for (final client in clients) {
+      client.close(force: true);
+    }
+  }
+
+  void resetAbort() {
+    _aborted = false;
+  }
 
   Map<String, Object?>? takeLastListedPlugins() {
     final snapshot = _lastListedPlugins;
@@ -255,6 +290,7 @@ class PluginUpdates extends ChangeNotifier {
 
     try {
       for (final channel in _channels) {
+        if (_aborted || _disposed) break;
         try {
           final bytes = await _download(normalizeChannel(channel), 1024 * 1024);
           if (bytes.length > 1024 * 1024) {
@@ -561,6 +597,7 @@ class PluginUpdates extends ChangeNotifier {
           (force || due)) {
         final claimed = <String>{};
         for (final channel in _channels) {
+          if (_aborted || _disposed) break;
           try {
             final url = normalizeChannel(channel);
             final bytes = await _download(url, 1024 * 1024);
@@ -614,6 +651,7 @@ class PluginUpdates extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    abortNetwork();
     super.dispose();
   }
 }
@@ -666,8 +704,10 @@ Future<List<int>> downloadChannelFile(
   Uri url,
   int maxBytes, {
   String? proxyUrl,
+  Set<HttpClient>? activeClients,
 }) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  activeClients?.add(client);
   final proxy = proxyUrl != null && proxyUrl.trim().isNotEmpty
       ? Uri.tryParse(proxyUrl.trim())
       : null;
@@ -706,6 +746,7 @@ Future<List<int>> downloadChannelFile(
     return bytes;
   } finally {
     deadline.cancel();
+    activeClients?.remove(client);
     client.close(force: true);
   }
 }

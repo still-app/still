@@ -4,11 +4,14 @@ mod client;
 mod manifest;
 mod process;
 mod store;
+#[cfg(windows)]
+pub mod windows_native;
 
 pub use client::{DesktopSnapshot, DriverClient, DriverRecord, DriverSession};
 pub use manifest::{
     DisplayInfo, DriverCapabilities, DriverCommand, DriverManifest, DriverOperation,
 };
+pub use store::Selection as DriverSelection;
 use thiserror::Error;
 
 #[derive(Debug, Error)]

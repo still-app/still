@@ -1,9 +1,9 @@
 id = "org.wallpaper.source.unsplash"
 name = "Unsplash"
 description = "Curated high-resolution photography from Unsplash (Wallpapers topic, search, collections, and photographers) ready out of the box or with your own Access Key."
-version = "0.3.2"
+version = "0.3.4"
 api_version = "1.4.0"
-config_schema_version = 1
+config_schema_version = 2
 status = "stable"
 source_homepage = "https://unsplash.com/"
 api_docs = "https://still.numolen.com/docs/guides/source-credentials/#unsplash"

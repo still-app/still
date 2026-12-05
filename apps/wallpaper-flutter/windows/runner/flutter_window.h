@@ -13,6 +13,7 @@
 
 #include "win32_window.h"
 #include "root_instance.h"
+#include "tray_popup.h"
 #include "../../native/data_maintenance_barrier.h"
 
 class DesktopWidgetHost;
@@ -41,15 +42,19 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
   std::unique_ptr<DesktopWidgetHost> desktop_widgets_;
+  std::unique_ptr<TrayPopupHost> tray_popup_;
   NOTIFYICONDATAW tray_icon_{};
   bool tray_icon_added_ = false;
   bool owns_tray_hicon_ = false;
   UINT taskbar_created_message_ = 0;
   std::wstring tray_tooltip_ = L"Still";
+  std::vector<TrayMenuEntry> tray_menu_;
+  bool window_visible_ = false;
   bool start_hidden_ = false;
   RootInstance root_instance_;
   std::wstring claimed_data_root_;
-  bool handoff_to_daemon_ = false;
+  bool first_frame_rendered_ = false;
+  bool show_when_ready_ = false;
   bool application_ready_ = false;
   bool owns_data_root_ = false;
   bool quit_pending_ = false;
@@ -61,6 +66,9 @@ class FlutterWindow : public Win32Window {
   void AddTrayIcon();
   void RemoveTrayIcon();
   void UpdateTrayTooltip(const std::string& tooltip);
+  void UpdateTrayMenu(const flutter::EncodableList& items);
+  std::vector<TrayMenuEntry> FallbackTrayEntries() const;
+  void NotifyWindowVisibility(bool visible, bool force = false);
   void InvokeTrayAction(const std::string& action);
   void ShowFromTray();
   void RequestQuit();

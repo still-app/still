@@ -29,12 +29,13 @@ class RootInstance {
     window_ = nullptr;
   }
 
-  static std::wstring PhysicalRootSuffix(const std::wstring& path) {
-    return PhysicalSuffix(path, true);
-  }
-  static std::wstring DaemonIdentity(const std::wstring& path) {
-    const auto suffix = PhysicalRootSuffix(path);
-    return suffix.empty() ? std::wstring{} : L"Still.Daemon." + suffix;
+  bool ResumeAccepting(HWND window) {
+    if (!mutex_ || identity_.empty() || !window) return false;
+    if (!SetPropW(window, identity_.c_str(), reinterpret_cast<HANDLE>(1))) {
+      return false;
+    }
+    window_ = window;
+    return true;
   }
 
   static bool SameDirectory(const std::wstring& left, const std::wstring& right) {

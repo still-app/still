@@ -17,6 +17,15 @@
     "identifier": {
       "label": "Thema, Suchbegriff oder URL"
     },
+    "order_by": {
+      "label": "Sortierung",
+      "description": "Gilt für Themen- und Feed-Modi; Beliebt zeigt kuratierte Favoriten zuerst.",
+      "options": {
+        "popular": "Beliebt (Kuratiert)",
+        "latest": "Neueste",
+        "oldest": "Älteste"
+      }
+    },
     "content_filter": {
       "label": "Inhaltsfilter",
       "options": {

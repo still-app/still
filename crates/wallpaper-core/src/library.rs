@@ -120,8 +120,8 @@ where
         type ScanSlotOutput = (usize, Result<DiscoveredAsset, LibraryError>);
         let workers = std::thread::available_parallelism()
             .map(|n| n.get())
-            .unwrap_or(4)
-            .clamp(1, 8)
+            .unwrap_or(2)
+            .clamp(1, 4)
             .min(pending.len());
         let results: Vec<std::sync::Mutex<Option<ScanSlotOutput>>> = (0..pending.len())
             .map(|_| std::sync::Mutex::new(None))

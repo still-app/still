@@ -44,6 +44,13 @@ abstract interface class WallpaperSyncCloudAuth {
   });
 }
 
+/// Optional shutdown/suspend hook for [WallpaperSyncCloudAuth] implementations
+/// that pool a persistent [HttpClient] across requests (including long-polls).
+abstract interface class AbortableWallpaperSyncCloudAuth
+    implements WallpaperSyncCloudAuth {
+  void abortAll();
+}
+
 /// Optional identity contract for account-backed transports. The scope is an
 /// opaque hash, never a bearer token, email address, or raw account identifier.
 abstract interface class WallpaperSyncAccountScope {
@@ -109,6 +116,7 @@ Future<CloudHttpResponse> executeAuthorizedCloudHttp({
     if (ownsClient) client.close(force: true);
   });
   try {
+    cancelToken?.throwIfCancelled();
     final request = await client.openUrl(method, uri);
     activeRequest = request;
     if (cancelToken?.isCancelled == true) {
@@ -136,6 +144,10 @@ Future<CloudHttpResponse> executeAuthorizedCloudHttp({
         sent += chunk.length;
         onProgress?.call(sent, total);
       }
+    }
+    if (cancelToken?.isCancelled == true) {
+      request.abort();
+      cancelToken!.throwIfCancelled();
     }
     final response = await request.close();
     final responseHeaders = <String, String>{};

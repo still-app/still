@@ -412,6 +412,24 @@ class _LibrarySearchStripState extends State<LibrarySearchStrip> {
                       ),
                       const SizedBox(width: 6),
                       _SearchFilterChip(
+                        key: const ValueKey('quick-filter-2k'),
+                        label: '2K+',
+                        selected:
+                            query.resolutionFilter ==
+                            WallpaperResolutionFilter.qhd2k,
+                        onTap: () => widget.controller.setQuery(
+                          query.copyWith(
+                            resolutionFilter:
+                                query.resolutionFilter ==
+                                    WallpaperResolutionFilter.qhd2k
+                                ? WallpaperResolutionFilter.any
+                                : WallpaperResolutionFilter.qhd2k,
+                          ),
+                          view: widget.view,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      _SearchFilterChip(
                         key: const ValueKey('quick-filter-4k'),
                         label: '4K+',
                         selected:

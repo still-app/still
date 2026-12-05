@@ -31,6 +31,7 @@ final class WallpaperDesktop extends ChangeNotifier {
     required this.recover,
     required this.reportError,
     required this.persist,
+    this.persistRoutine,
     required this.onManualPause,
     required this.onAutomaticApplied,
     required this.rotationInterval,
@@ -46,7 +47,8 @@ final class WallpaperDesktop extends ChangeNotifier {
   final Future<int> Function() recover;
   final String? Function(Object?) reportError;
   final VoidCallback persist, onManualPause;
-  final void Function(String assetId) onAutomaticApplied;
+  final VoidCallback? persistRoutine;
+  final void Function(String assetId, {int? sequenceSlot}) onAutomaticApplied;
   final Duration Function() rotationInterval;
   final void Function(WallpaperAsset asset, {String? displayId})?
   onDesktopApplied;
@@ -120,7 +122,7 @@ final class WallpaperDesktop extends ChangeNotifier {
             ),
           );
         }
-        persist();
+        (persistRoutine ?? persist)();
         notifyListeners();
         onDesktopApplied?.call(asset, displayId: displayId);
       } on WallpaperExecutionCancelled {
@@ -137,7 +139,7 @@ final class WallpaperDesktop extends ChangeNotifier {
           success: false,
           error: message,
         );
-        persist();
+        (persistRoutine ?? persist)();
         notifyListeners();
         rethrow;
       }
@@ -254,17 +256,26 @@ final class WallpaperDesktop extends ChangeNotifier {
       if (_disposed) return;
       undo.clearDesktop();
       if (action.displayIds.isEmpty) {
-        displays.rememberWallpaper(null, action.assetId);
+        displays.rememberWallpaper(
+          null,
+          action.assetId,
+          notifyPersistence: false,
+        );
       } else {
-        for (final id in action.displayIds)
-          displays.rememberWallpaper(id, action.assetId);
+        for (final id in action.displayIds) {
+          displays.rememberWallpaper(
+            id,
+            action.assetId,
+            notifyPersistence: false,
+          );
+        }
       }
       final primary = displays.view.displays
           .where((d) => d.isPrimary)
           .firstOrNull;
       if (action.displayIds.isEmpty ||
           action.displayIds.contains(primary?.id)) {
-        onAutomaticApplied(action.assetId);
+        onAutomaticApplied(action.assetId, sequenceSlot: action.sequenceSlot);
       }
     } on WallpaperExecutionCancelled {
       rethrow;
@@ -285,7 +296,7 @@ final class WallpaperDesktop extends ChangeNotifier {
         sourceUri: action.sourcePageUrl,
       );
     }
-    persist();
+    (persistRoutine ?? persist)();
     notifyListeners();
     if (!succeeded) throw StateError(message ?? 'wallpaper_application_failed');
     if (operations.transactions.hasPending)
@@ -337,7 +348,7 @@ final class WallpaperDesktop extends ChangeNotifier {
             ifIntentGeneration: intent,
           );
         }
-        persist();
+        (persistRoutine ?? persist)();
         final primaryId = displays.view.displays
             .where((display) => display.isPrimary)
             .firstOrNull
@@ -415,7 +426,7 @@ final class WallpaperDesktop extends ChangeNotifier {
             // Keep synced wallpaper applied even if automation config cannot save.
           }
         }
-        persist();
+        (persistRoutine ?? persist)();
         notifyListeners();
       } on WallpaperExecutionCancelled {
         rethrow;
@@ -430,7 +441,7 @@ final class WallpaperDesktop extends ChangeNotifier {
           success: false,
           error: message,
         );
-        persist();
+        (persistRoutine ?? persist)();
         notifyListeners();
         rethrow;
       }

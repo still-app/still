@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:collection/collection.dart';
-
 import '../features/account_workspace/controller.dart';
 import '../features/library_workspace/controller.dart';
 import '../features/wallpaper_session/controller.dart';
@@ -201,15 +199,12 @@ Future<WallpaperAsset> importSyncedWallpaper({
 }
 
 void triggerAutoWallpaperSync({
-  required PluginUiService pluginUi,
   required WallpaperSyncController wallpaperSync,
   WallpaperAsset? asset,
   bool fromAutomaticRotation = false,
   required void Function(String component, String event, Object error) onError,
 }) {
-  final entry = pluginUi.entry(wallpaperSyncPluginId);
-  if (!wallpaperSync.pluginEnabled ||
-      entry?.config['auto_send_desktop'] == false) {
+  if (!wallpaperSync.pluginEnabled || !wallpaperSync.autoSendDesktop) {
     return;
   }
   final targetAsset = asset ?? wallpaperSync.currentDesktop;
@@ -221,8 +216,9 @@ void triggerAutoWallpaperSync({
   );
 }
 
-/// Bridges [AccountWorkspaceController] and [PluginUiService] updates to
-/// [WallpaperSyncController] without bloating [StillAppState].
+/// Bridges [AccountWorkspaceController] and plugin enablement to
+/// [WallpaperSyncController]; sync preferences live solely in
+/// `wallpaper-sync-state.json` (single source of truth).
 final class WallpaperSyncStateBridge {
   WallpaperSyncStateBridge({
     required this.account,
@@ -237,7 +233,6 @@ final class WallpaperSyncStateBridge {
   final SyncService? _syncService;
   bool? _lastSignedIn;
   bool? _lastSyncEnabled;
-  Map<String, Object?>? _lastAppliedPluginConfig;
   String? _lastPublishedP2pSignature;
 
   void reconcilePluginEnabled() {
@@ -250,29 +245,17 @@ final class WallpaperSyncStateBridge {
     }
   }
 
-  Future<void> applyCommittedPluginConfig(String id) async {
-    if (id != wallpaperSyncPluginId) return;
-    await pluginUi.load();
-    final config = pluginUi.entry(id)?.config;
-    if (config == null) return;
-    if (const DeepCollectionEquality().equals(
-      _lastAppliedPluginConfig,
-      config,
-    )) {
-      return;
-    }
-    _lastAppliedPluginConfig = Map<String, Object?>.of(config);
-    await wallpaperSync.applyPluginConfiguration(config);
-    unawaited(_syncCloudP2pPresence());
-  }
-
   Future<void> initializeAndSyncAccount() async {
-    final enabled = pluginUi.entry(wallpaperSyncPluginId)?.enabled == true;
+    final entry = pluginUi.entry(wallpaperSyncPluginId);
+    final enabled = entry?.enabled == true;
     if (!enabled) {
       if (wallpaperSync.pluginEnabled) {
         await wallpaperSync.setPluginEnabled(false);
       }
       return;
+    }
+    if (entry != null && entry.config.isNotEmpty) {
+      await wallpaperSync.migrateLegacyPluginConfigIfUnset(entry.config);
     }
     if (!wallpaperSync.pluginEnabled) {
       await wallpaperSync.setPluginEnabled(true);
@@ -334,7 +317,7 @@ final class WallpaperSyncStateBridge {
 /// [WallpaperSyncCloudAuth] without duplicating OIDC tokens or device IDs.
 final class AccountWallpaperSyncCloudAuth
     implements
-        WallpaperSyncCloudAuth,
+        AbortableWallpaperSyncCloudAuth,
         WallpaperSyncAccountScope,
         WallpaperSyncCloudCapabilities {
   AccountWallpaperSyncCloudAuth({
@@ -365,6 +348,9 @@ final class AccountWallpaperSyncCloudAuth
     _sharedClient?.close(force: force);
     _sharedClient = null;
   }
+
+  @override
+  void abortAll() => close(force: true);
 
   @override
   bool get signedIn => _account.signedIn;

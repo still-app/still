@@ -35,6 +35,7 @@ fn zero_config_uses_still_relay_wallpapers_topic_and_tracks_downloads() {
     let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
     assert_eq!(pairs["page"], "1");
     assert_eq!(pairs["per_page"], "20");
+    assert_eq!(pairs["order_by"], "popular");
     assert_eq!(pairs["orientation"], "landscape");
     assert!(built.credential_injections.is_empty());
     assert!(request_is_allowed(
@@ -325,4 +326,105 @@ fn emits_2560_and_1920_variants_for_high_res_unsplash_photos() {
     assert!(variants[3].url.as_str().contains("w=1920"));
     assert_eq!(variants[4].width, Some(1080));
     assert_eq!(variants[4].height, Some(720));
+}
+
+#[test]
+fn filters_fits_metadata_dump_and_avoids_duplicate_title_description() {
+    let body = serde_json::json!([
+        {
+            "id": "fits-1",
+            "description": "SIMPLE = T / file does conform to FITS standard BITPIX = -32 / number of bits NAXIS = 3 NAXIS1 = 6166 TELESCOP = 'ZWO AM3' INSTRUME = 'ZWO ASI2600MC'",
+            "alt_description": "The Lagoon Nebula glowing in deep space",
+            "width": 4000,
+            "height": 3000,
+            "urls": {
+                "raw": "https://images.unsplash.com/photo-fits",
+                "full": "https://images.unsplash.com/photo-fits?q=85",
+                "regular": "https://images.unsplash.com/photo-fits?w=1080"
+            },
+            "links": {
+                "html": "https://unsplash.com/photos/fits-1",
+                "download_location": "https://api.unsplash.com/photos/fits-1/download"
+            },
+            "user": {
+                "name": "Wallace",
+                "links": { "html": "https://unsplash.com/@wallace" }
+            }
+        },
+        {
+            "id": "short-1",
+            "description": "Misty fjord at dawn",
+            "alt_description": "Misty fjord at dawn",
+            "width": 3000,
+            "height": 2000,
+            "urls": {
+                "raw": "https://images.unsplash.com/photo-short",
+                "full": "https://images.unsplash.com/photo-short?q=85",
+                "regular": "https://images.unsplash.com/photo-short?w=1080"
+            },
+            "links": {
+                "html": "https://unsplash.com/photos/short-1",
+                "download_location": "https://api.unsplash.com/photos/short-1/download"
+            },
+            "user": {
+                "name": "Ada",
+                "links": { "html": "https://unsplash.com/@ada" }
+            }
+        }
+    ]);
+    let page = UnsplashPlugin
+        .parse_list_response(
+            &request(),
+            HostHttpResponse {
+                status: 200,
+                content_type: Some("application/json".into()),
+                body: serde_json::to_vec(&body).unwrap(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        page.items[0].title.as_deref(),
+        Some("The Lagoon Nebula glowing in deep space")
+    );
+    assert_eq!(page.items[0].description, None);
+    assert_eq!(page.items[1].title.as_deref(), Some("Misty fjord at dawn"));
+    assert_eq!(page.items[1].description, None);
+}
+
+#[test]
+fn respects_explicit_order_by_and_migrates_v1_config_to_popular() {
+    let mut req = SourceRequest {
+        context: Default::default(),
+        config: BTreeMap::from([
+            ("mode".into(), serde_json::json!("topic")),
+            ("identifier".into(), serde_json::json!("wallpapers")),
+            ("order_by".into(), serde_json::json!("latest")),
+        ]),
+        query: None,
+        cursor: None,
+        limit: 10,
+    };
+    let built = UnsplashPlugin.build_list_request(&req).unwrap();
+    let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
+    assert_eq!(pairs["order_by"], "latest");
+
+    // Search/collection/user endpoints do not accept Unsplash order_by=popular.
+    req.config
+        .insert("mode".into(), serde_json::json!("collection"));
+    req.config
+        .insert("identifier".into(), serde_json::json!("123"));
+    let col_req = UnsplashPlugin.build_list_request(&req).unwrap();
+    let col_pairs: BTreeMap<_, _> = col_req.url.query_pairs().into_owned().collect();
+    assert!(!col_pairs.contains_key("order_by"));
+
+    let migrated = UnsplashPlugin
+        .migrate_config(
+            1,
+            BTreeMap::from([
+                ("mode".into(), serde_json::json!("topic")),
+                ("identifier".into(), serde_json::json!("wallpapers")),
+            ]),
+        )
+        .unwrap();
+    assert_eq!(migrated["order_by"], serde_json::json!("popular"));
 }

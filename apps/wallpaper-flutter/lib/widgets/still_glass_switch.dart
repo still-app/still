@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -135,8 +133,6 @@ class _StillGlassSwitchState extends State<StillGlassSwitch>
                 final position = rtl ? 1 - _slide.value : _slide.value;
                 final left =
                     inset + position * (width - inset * 2 - thumbWidth);
-                final lensMatrix = Matrix4.diagonal3Values(1.14, 1.14, 1)
-                  ..setTranslationRaw(-thumbWidth * .07, -thumbHeight * .07, 0);
                 return SizedBox(
                   key: const ValueKey('glass-switch-track'),
                   width: width,
@@ -147,10 +143,7 @@ class _StillGlassSwitchState extends State<StillGlassSwitch>
                       Positioned.fill(
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(height / 2),
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
-                            child: const ColoredBox(color: Colors.transparent),
-                          ),
+                          child: const ColoredBox(color: Colors.transparent),
                         ),
                       ),
                       Positioned(
@@ -161,17 +154,11 @@ class _StillGlassSwitchState extends State<StillGlassSwitch>
                         height: thumbHeight,
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(thumbHeight / 2),
-                          child: BackdropFilter(
-                            filter: ImageFilter.compose(
-                              outer: ImageFilter.blur(sigmaX: .4, sigmaY: .4),
-                              inner: ImageFilter.matrix(lensMatrix.storage),
-                            ),
-                            child: CustomPaint(
-                              painter: _GlassLensPainter(
-                                isDark: isDark,
-                                enabled: _enabled,
-                                hovered: _hovered,
-                              ),
+                          child: CustomPaint(
+                            painter: _GlassLensPainter(
+                              isDark: isDark,
+                              enabled: _enabled,
+                              hovered: _hovered,
                             ),
                           ),
                         ),

@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../services/sync_service.dart';
-import '../../../widgets/pages/page_components.dart';
+import '../../../theme/still_components.dart';
+import '../../../theme/still_design_system.dart';
 import '../../../widgets/pages/page_labels.dart';
 import '../../../widgets/still_glass_dialog.dart';
 import '../controller.dart';
@@ -16,49 +17,29 @@ class SyncDevicesPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
-    return TonalSection(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+    return StillSurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.devices_outlined),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l10n.syncDevicesTitle,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      l10n.syncDevicesHint,
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: colorScheme.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                key: const ValueKey('refresh-sync-devices'),
-                tooltip: l10n.refreshSyncDevices,
-                onPressed: controller.syncDevicesBusy
-                    ? null
-                    : controller.refreshSyncDevices,
-                icon: controller.syncDevicesBusy
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh),
-              ),
-            ],
+          StillSectionHeader(
+            title: l10n.syncDevicesTitle,
+            subtitle: l10n.syncDevicesHint,
+            trailing: IconButton(
+              key: const ValueKey('refresh-sync-devices'),
+              tooltip: l10n.refreshSyncDevices,
+              onPressed: controller.syncDevicesBusy
+                  ? null
+                  : controller.refreshSyncDevices,
+              icon: controller.syncDevicesBusy
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh),
+            ),
           ),
           if (controller.syncDevicesError != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: StillSpace.sm),
             Text(
               controller.syncDevicesError == 'reauthorization_required'
                   ? l10n.syncErrorReauthorization
@@ -68,10 +49,10 @@ class SyncDevicesPanel extends StatelessWidget {
                   ?.copyWith(color: colorScheme.error),
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: StillSpace.sm),
           if (controller.syncDevices.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              padding: const EdgeInsets.symmetric(vertical: StillSpace.sm),
               child: Text(
                 l10n.noSyncDevices,
                 key: const ValueKey('sync-devices-empty'),
@@ -90,7 +71,7 @@ class SyncDevicesPanel extends StatelessWidget {
                 device: controller.syncDevices[index],
               ),
               if (index != controller.syncDevices.length - 1)
-                const SizedBox(height: 8),
+                const SizedBox(height: StillSpace.xs),
             ],
         ],
       ),

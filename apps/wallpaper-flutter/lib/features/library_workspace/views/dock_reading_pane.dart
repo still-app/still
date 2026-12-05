@@ -62,6 +62,7 @@ class DockReadingPane extends StatelessWidget {
           return DockImageFitPanel(
             preview: preview,
             asset: asset,
+            actions: actions,
             onClose: onClosePanel,
           );
         }

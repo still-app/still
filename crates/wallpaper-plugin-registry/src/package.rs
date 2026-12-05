@@ -18,7 +18,8 @@ use wallpaper_plugin_sdk::{
 
 const MAX_MODULE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_LOGO_BYTES: u64 = 256 * 1024;
-const MAX_LOGO_CACHE_ENTRIES: usize = 128;
+const MAX_LOGO_CACHE_ENTRIES: usize = 32;
+const MAX_I18N_CACHE_ENTRIES: usize = 32;
 pub(crate) const MAX_I18N_BYTES: u64 = 64 * 1024;
 pub(crate) const MAX_I18N_FILES: usize = 32;
 
@@ -35,6 +36,15 @@ static I18N_PACKAGE_CACHE: OnceLock<RwLock<HashMap<PathBuf, CachedI18nEntry>>> =
 
 fn i18n_package_cache() -> &'static RwLock<HashMap<PathBuf, CachedI18nEntry>> {
     I18N_PACKAGE_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+pub(crate) fn trim_package_caches() {
+    if let Ok(mut guard) = logo_data_url_cache().write() {
+        guard.clear();
+    }
+    if let Ok(mut guard) = i18n_package_cache().write() {
+        guard.clear();
+    }
 }
 
 #[cfg(test)]
@@ -457,7 +467,7 @@ pub(crate) fn load_package_i18n(
     if !stamps.is_empty()
         && let Ok(mut guard) = i18n_package_cache().write()
     {
-        if guard.len() >= MAX_LOGO_CACHE_ENTRIES && !guard.contains_key(&dir) {
+        if guard.len() >= MAX_I18N_CACHE_ENTRIES && !guard.contains_key(&dir) {
             guard.clear();
         }
         guard.insert(dir, (stamps, bundles.clone()));

@@ -91,7 +91,7 @@ impl SourcePlugin for UnsplashPlugin {
 
     fn config_schema(&self) -> ConfigSchema {
         ConfigSchema {
-            version: 1,
+            version: 2,
             fields: vec![
                 ConfigField {
                     key: "mode".into(),
@@ -133,6 +133,29 @@ impl SourcePlugin for UnsplashPlugin {
                     },
                 },
                 ConfigField {
+                    key: "order_by".into(),
+                    label: "Sort order".into(),
+                    description: Some(
+                        "Applies to Topic and Feed modes; Popular surfaces curated favorites first."
+                            .into(),
+                    ),
+                    required: false,
+                    sensitive: false,
+                    kind: ConfigFieldKind::Select {
+                        options: [
+                            ("popular", "Popular (Curated)"),
+                            ("latest", "Latest"),
+                            ("oldest", "Oldest"),
+                        ]
+                        .into_iter()
+                        .map(|(value, label)| SelectOption {
+                            value: value.into(),
+                            label: label.into(),
+                        })
+                        .collect(),
+                    },
+                },
+                ConfigField {
                     key: "content_filter".into(),
                     label: "Content filter".into(),
                     description: Some("Applies to Search and Random modes.".into()),
@@ -171,6 +194,7 @@ impl SourcePlugin for UnsplashPlugin {
             card: vec![
                 CardConfigItem::new("mode", CardFieldWidth::Half),
                 CardConfigItem::new("identifier", CardFieldWidth::Half),
+                CardConfigItem::new("order_by", CardFieldWidth::Half),
                 CardConfigItem::new("content_filter", CardFieldWidth::Half),
                 CardConfigItem::new("access_key", CardFieldWidth::Full),
             ],
@@ -199,6 +223,14 @@ impl SourcePlugin for UnsplashPlugin {
                 "unsupported Unsplash mode".into(),
             ));
         }
+        if !matches!(
+            value(config, "order_by", "popular"),
+            "popular" | "latest" | "oldest"
+        ) {
+            return Err(PluginError::InvalidConfig(
+                "unsupported Unsplash sort order".into(),
+            ));
+        }
         if !matches!(value(config, "content_filter", "high"), "high" | "low") {
             return Err(PluginError::InvalidConfig(
                 "unsupported content filter".into(),
@@ -206,6 +238,21 @@ impl SourcePlugin for UnsplashPlugin {
         }
         selection(config, None)?;
         Ok(())
+    }
+
+    fn migrate_config(
+        &self,
+        from_version: u32,
+        mut config: BTreeMap<String, serde_json::Value>,
+    ) -> Result<BTreeMap<String, serde_json::Value>, PluginError> {
+        if !matches!(from_version, 1 | 2) {
+            return Err(PluginError::UnsupportedConfigVersion(from_version));
+        }
+        if from_version == 1 && !config.contains_key("order_by") {
+            config.insert("order_by".into(), serde_json::json!("popular"));
+        }
+        self.validate_config(&config)?;
+        Ok(config)
     }
 
     fn build_list_request(&self, request: &SourceRequest) -> Result<HostHttpRequest, PluginError> {
@@ -374,6 +421,9 @@ impl UnsplashPlugin {
                 pairs
                     .append_pair("page", &page.to_string())
                     .append_pair("per_page", &request.limit.clamp(1, 30).to_string());
+                if matches!(mode.as_str(), "topic" | "latest") {
+                    pairs.append_pair("order_by", value(&request.config, "order_by", "popular"));
+                }
                 if matches!(mode.as_str(), "topic" | "user" | "collection") {
                     pairs.append_pair("orientation", "landscape");
                 }

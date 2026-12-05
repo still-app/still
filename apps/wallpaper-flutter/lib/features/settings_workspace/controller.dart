@@ -9,6 +9,7 @@ import '../../models/persisted_app_data.dart';
 import '../../platform/portable_paths.dart';
 import '../../services/app_update_service.dart';
 import '../../services/application_data_session.dart';
+import '../../services/core_bridge.dart';
 import '../../services/core_cache_service.dart';
 import '../../services/portable_data_service.dart';
 import '../../services/portable_log_service.dart';
@@ -35,6 +36,7 @@ final class SettingsWorkspaceController extends ChangeNotifier {
     required void Function(Set<String>) invalidateThumbnails,
     required Future<SettingsDiagnosticsSnapshot> Function() diagnostics,
     required StillLogSink logs,
+    CoreBridge? coreBridge,
     AppUpdateService? updateService,
     void Function(String, Object)? onError,
   }) : _startup = startup,
@@ -46,7 +48,9 @@ final class SettingsWorkspaceController extends ChangeNotifier {
        _invalidateThumbnails = invalidateThumbnails,
        _diagnostics = diagnostics,
        _logs = logs,
-       _updateService = updateService ?? AppUpdateService(),
+       _updateService =
+           updateService ??
+           AppUpdateService(coreBridge: coreBridge, rootPath: paths.root),
        _ownsUpdateService = updateService == null,
        _onError = onError {
     _updateService.addListener(_changed);
@@ -64,6 +68,9 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   final bool _ownsUpdateService;
   final void Function(String, Object)? _onError;
   SettingsPreferences _preferences = const SettingsPreferences();
+  final ValueNotifier<SettingsPreferences> _preferencesNotifier = ValueNotifier(
+    const SettingsPreferences(),
+  );
   final ValueNotifier<Locale?> _locale = ValueNotifier(null);
   final Set<Future<void>> _pending = {};
   bool _accepting = true, _disposed = false, _initialized = false;
@@ -80,7 +87,10 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   PortableDiagnosticsInfo? _latestDiagnostics;
 
   SettingsPreferences get preferences => _preferences;
+  ValueListenable<SettingsPreferences> get preferencesListenable =>
+      _preferencesNotifier;
   ValueListenable<Locale?> get locale => _locale;
+  TrayMenuPreferences get trayMenu => _preferences.trayMenu;
   bool get accepting =>
       _accepting &&
       !_disposed &&
@@ -90,6 +100,8 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   bool get wifiOnly => _preferences.wifiOnly;
   double get cacheLimitGb => _preferences.cacheLimitGb;
   String get downloadQuality => _preferences.downloadQuality;
+  bool get importLandscapeOnly => _preferences.importLandscapeOnly;
+  String get importMinResolution => _preferences.importMinResolution;
   String get galleryTileSize => _preferences.galleryTileSize;
   String get localePreference => _preferences.localePreference;
   bool get autoCheckUpdates => _preferences.autoCheckUpdates;
@@ -101,6 +113,17 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   bool get updateAvailable =>
       _updateService.status == AppUpdateStatus.available;
   bool get checkingForUpdates => _updateService.checking;
+  bool get downloadingUpdate => _updateService.downloading;
+  bool get updateReadyToInstall =>
+      _updateService.status == AppUpdateStatus.readyToInstall;
+  bool get installingUpdate =>
+      _updateService.status == AppUpdateStatus.installing;
+  bool get canSelfUpdate => _updateService.canSelfUpdate;
+  String? get packageManagerHint =>
+      _updateService.installInspection?.packageManagerHint;
+  double? get updateDownloadFraction => _updateService.downloadFraction;
+  int get updateReceivedBytes => _updateService.receivedBytes;
+  int? get updateTotalBytes => _updateService.totalBytes;
   bool get startupBusy => _startupBusy;
   String? get startupError => _startupError;
   bool get coreCacheBusy => _cacheTask != null;
@@ -117,7 +140,10 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   String get portableDataRoot => paths.root;
 
   void _changed() {
-    if (!_disposed) notifyListeners();
+    if (!_disposed) {
+      _preferencesNotifier.value = _preferences;
+      notifyListeners();
+    }
   }
 
   Future<T> _track<T>(Future<T> operation) {
@@ -157,6 +183,26 @@ final class SettingsWorkspaceController extends ChangeNotifier {
     _changed();
   }
 
+  void setImportLandscapeOnly(bool value) {
+    if (!accepting || value == importLandscapeOnly) return;
+    _preferences = _preferences.copyWith(importLandscapeOnly: value);
+    _downloadChanged();
+    _persist();
+    _changed();
+  }
+
+  void setImportMinResolution(String value) {
+    if (!accepting ||
+        value == importMinResolution ||
+        !const {'matchDisplay', 'fhd', 'qhd', 'uhd', 'any'}.contains(value)) {
+      return;
+    }
+    _preferences = _preferences.copyWith(importMinResolution: value);
+    _downloadChanged();
+    _persist();
+    _changed();
+  }
+
   void setGalleryTileSize(String value) {
     if (!accepting ||
         value == galleryTileSize ||
@@ -185,9 +231,31 @@ final class SettingsWorkspaceController extends ChangeNotifier {
     _changed();
   }
 
+  void setTrayMenuPreferences(TrayMenuPreferences value) {
+    if (!accepting || value == _preferences.trayMenu) return;
+    _preferences = _preferences.copyWith(trayMenu: value);
+    _persist();
+    _changed();
+  }
+
+  void resetTrayMenuPreferences() =>
+      setTrayMenuPreferences(const TrayMenuPreferences());
+
   Future<void> checkForUpdates({bool silent = false}) {
     if (_disposed || !accepting) return Future.value();
     return _updateService.checkForUpdates(silent: silent);
+  }
+
+  Future<void> downloadAndStageUpdate() {
+    if (_disposed || !accepting) return Future.value();
+    return _updateService.downloadAndStageUpdate();
+  }
+
+  Future<void> cancelUpdateDownload() => _updateService.cancelDownload();
+
+  Future<void> installStagedUpdate() {
+    if (_disposed || !accepting) return Future.value();
+    return _updateService.installAndRestart();
   }
 
   Future<bool> openUpdateDownload() => _updateService.openDownload();
@@ -195,6 +263,8 @@ final class SettingsWorkspaceController extends ChangeNotifier {
   Future<void> applySharedPreferences({
     bool? wifiOnly,
     String? downloadQuality,
+    bool? importLandscapeOnly,
+    String? importMinResolution,
     String? locale,
   }) async {
     // Account drains accepted remote changes before this owner is suspended.
@@ -205,17 +275,32 @@ final class SettingsWorkspaceController extends ChangeNotifier {
         const {'original', 'balanced', 'spaceSaver'}.contains(downloadQuality)
         ? downloadQuality
         : null;
+    final minRes =
+        const {
+          'matchDisplay',
+          'fhd',
+          'qhd',
+          'uhd',
+          'any',
+        }.contains(importMinResolution)
+        ? importMinResolution
+        : null;
     final language = supportedLocalePreferences.contains(locale)
         ? locale
         : null;
     final downloadChanged =
         (wifiOnly != null && wifiOnly != this.wifiOnly) ||
-        (quality != null && quality != this.downloadQuality);
+        (quality != null && quality != this.downloadQuality) ||
+        (importLandscapeOnly != null &&
+            importLandscapeOnly != this.importLandscapeOnly) ||
+        (minRes != null && minRes != this.importMinResolution);
     final localeChanged = language != null && language != localePreference;
     if (!downloadChanged && !localeChanged) return;
     _preferences = _preferences.copyWith(
       wifiOnly: wifiOnly,
       downloadQuality: quality,
+      importLandscapeOnly: importLandscapeOnly,
+      importMinResolution: minRes,
       localePreference: language,
     );
     if (downloadChanged) _downloadChanged();
@@ -496,6 +581,7 @@ final class SettingsWorkspaceController extends ChangeNotifier {
     _cacheTimer?.cancel();
     _updateService.removeListener(_changed);
     if (_ownsUpdateService) _updateService.dispose();
+    _preferencesNotifier.dispose();
     _locale.dispose();
     super.dispose();
   }

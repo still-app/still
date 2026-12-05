@@ -71,7 +71,7 @@ def render(metadata: list[dict], root: Path = ROOT) -> str:
              "Individual dependencies may not be used on every platform.\n"
              "Flutter and separately installed plugins/runtimes retain their own notices.\n\n"
              "=== AMD FidelityFX FSR1 sharpening limiter adaptation ===\n",
-             (root / "crates/wallpaper-flutter-bridge/src/enhancement/AMD-FSR-LICENSE.txt")
+             (root / "crates/wallpaper-imaging/src/enhancement/AMD-FSR-LICENSE.txt")
              .read_text(encoding="utf-8")]
     reproduced = {}
 

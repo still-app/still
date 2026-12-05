@@ -40,10 +40,11 @@ final class WallpaperSession extends ChangeNotifier
     required Iterable<WallpaperAsset> Function() assets,
     required String Function() newId,
     required this.persistState,
+    this.persistRoutineState,
     required this.persistSettings,
     required Future<void> Function(WallpaperDisplayData) checkpointSettings,
     required VoidCallback onManualPause,
-    required void Function(String) onAutomaticApplied,
+    required void Function(String, {int? sequenceSlot}) onAutomaticApplied,
     required Duration Function() rotationInterval,
     void Function(WallpaperAsset asset, {String? displayId})? onDesktopApplied,
   }) {
@@ -52,6 +53,7 @@ final class WallpaperSession extends ChangeNotifier
       checkpointSettings: checkpointSettings,
       migrateIdentities: processing.migrateDisplayIds,
       invalidateUndo: undo.clearDesktop,
+      onStateChanged: (_) => persistState(),
       onDataChanged: (_) {
         persistState();
         persistSettings();
@@ -86,6 +88,7 @@ final class WallpaperSession extends ChangeNotifier
       recover: recover,
       reportError: reportError,
       persist: persistState,
+      persistRoutine: persistRoutineState,
       onManualPause: onManualPause,
       onAutomaticApplied: onAutomaticApplied,
       rotationInterval: rotationInterval,
@@ -126,6 +129,7 @@ final class WallpaperSession extends ChangeNotifier
   final Future<void> Function() suspendAutomation, resumeAutomation;
   final ImageProcessingService processing;
   final VoidCallback persistState, persistSettings;
+  final VoidCallback? persistRoutineState;
   final WallpaperUndo undo = WallpaperUndo();
   late final WallpaperOperationsService operations;
   late final WallpaperDisplays displays;

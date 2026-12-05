@@ -292,4 +292,65 @@ void main() {
       expect(forwardIds, {'p0', 'p1', 'p2', 'p3'});
     },
   );
+
+  test('persisted order preserves sequence and ensureAssetVisible expands deep items', () async {
+    final policy = ContentPolicyController(const UnavailableCoreBridge());
+    addTearDown(policy.dispose);
+    final feed = GalleryFeed(policy, pageSize: 2, shuffleSeed: 11);
+    final catalog = [for (var i = 0; i < 10; i++) picture('w$i', 'src')];
+    final expectedOrder = [
+      'w7',
+      'w2',
+      'w9',
+      'w0',
+      'w4',
+      'w1',
+      'w6',
+      'w3',
+      'w8',
+      'w5',
+    ];
+    feed.setPersistedOrder(expectedOrder);
+    feed.reconcile(catalog);
+    expect(feed.allMatched.map((a) => a.id).toList(), expectedOrder);
+
+    await feed.loadMore();
+    expect(feed.visible.map((a) => a.id).toList(), ['w7', 'w2']);
+
+    expect(feed.ensureAssetVisible('w1'), isTrue);
+    expect(feed.visible.map((a) => a.id).toList(), [
+      'w7',
+      'w2',
+      'w9',
+      'w0',
+      'w4',
+      'w1',
+      'w6',
+    ]);
+
+    feed.reconcile([...catalog, picture('w10', 'src')]);
+    expect(feed.allMatched.sublist(0, 10).map((a) => a.id), expectedOrder);
+    expect(feed.allMatched.last.id, 'w10');
+  });
+
+  test('priorSeen orders favorites ahead and non-favorites from oldest-seen to most-recent', () async {
+    final policy = ContentPolicyController(const UnavailableCoreBridge())
+      ..restoreSeenHistory(['oldest', 'middle', 'recent-fav', 'newest']);
+    addTearDown(policy.dispose);
+    final feed = GalleryFeed(policy, pageSize: 10, shuffleSeed: 5);
+    final fav = picture('recent-fav', 'inst').copyWith(favorite: true);
+    feed.reconcile([
+      picture('newest', 'inst'),
+      fav,
+      picture('middle', 'inst'),
+      picture('oldest', 'inst'),
+    ]);
+    await feed.loadMore();
+    expect(feed.visible.map((a) => a.id).toList(), [
+      'recent-fav',
+      'oldest',
+      'middle',
+      'newest',
+    ]);
+  });
 }

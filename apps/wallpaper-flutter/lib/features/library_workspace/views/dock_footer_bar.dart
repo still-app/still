@@ -225,6 +225,7 @@ class _DockActionBar extends StatelessWidget {
                         : Icons.wallpaper_outlined,
                     onPressed: state.canSetDesktop && !state.applyingDesktop
                         ? () {
+                            final selectedChoice = _choice;
                             if (panel == DockPanel.displays ||
                                 panel == DockPanel.imageFit) {
                               onClosePanel();
@@ -234,7 +235,7 @@ class _DockActionBar extends StatelessWidget {
                               () => actions.applyDesktop(
                                 asset,
                                 target: state.target,
-                                choice: _choice,
+                                choice: selectedChoice,
                               ),
                             );
                           }

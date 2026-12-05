@@ -1,0 +1,26 @@
+[package]
+name = "wallpaper-sources"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chrono = { workspace = true, features = ["clock"] }
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+url.workspace = true
+uuid.workspace = true
+wallpaper-core = { path = "../wallpaper-core" }
+wallpaper-host-support = { path = "../wallpaper-host-support" }
+wallpaper-plugin-registry = { path = "../wallpaper-plugin-registry" }
+wallpaper-plugin-sdk = { path = "../wallpaper-plugin-sdk" }
+wallpaper-source-host = { path = "../wallpaper-source-host" }
+wallpaper-storage = { path = "../wallpaper-storage" }
+
+[dev-dependencies]
+tempfile.workspace = true
+wallpaper-plugin-image-fit = { path = "../../plugins/image-fit" }
+wat.workspace = true

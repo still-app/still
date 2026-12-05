@@ -38,7 +38,7 @@ def sync_plugins_to_bundle(packages: Path, bundle: Path) -> int:
 def collect_signable_files(staging: Path) -> list[Path]:
     """Return Still-authored Windows binaries that should receive Authenticode signatures."""
     targets: list[Path] = []
-    for name in ("still_desktop.exe", "still_daemon.exe", "wallpaper_flutter_bridge.dll"):
+    for name in ("still_desktop.exe", "wallpaper_flutter_bridge.dll"):
         candidate = staging / name
         if candidate.is_file():
             targets.append(candidate)
@@ -111,7 +111,7 @@ def build_inno_installer(
     if not script.is_file():
         raise SystemExit(f"Missing Inno Setup script: {script}")
     output_dir.mkdir(parents=True, exist_ok=True)
-    clean_version = version.strip().lstrip("vV") or "0.1.1"
+    clean_version = version.strip().lstrip("vV") or "0.1.2"
     cmd = [
         iscc,
         f"/DStillVersion={clean_version}",
@@ -143,7 +143,6 @@ def collect_release_entries(bundle: Path, *, include_plugins: bool) -> list[tupl
         (path, path.relative_to(bundle).as_posix())
         for path in [
             bundle / "still_desktop.exe",
-            *([bundle / "still_daemon.exe"] if (bundle / "still_daemon.exe").is_file() else []),
             *sorted(bundle.glob("*.dll")),
             *sorted((bundle / "data").rglob("*")),
         ]
@@ -186,7 +185,7 @@ def main() -> None:
     parser.add_argument("--bundle", type=Path, default=ROOT / "apps/wallpaper-flutter/build/windows/x64/runner/Release")
     parser.add_argument("--output", type=Path, default=ROOT / "dist/Still-windows-x64.zip")
     parser.add_argument("--installer", type=Path, help="Optional output path for Inno Setup installer .exe")
-    parser.add_argument("--version", default="0.1.1", help="Release version for Inno Setup metadata")
+    parser.add_argument("--version", default="0.1.2", help="Release version for Inno Setup metadata")
     parser.add_argument("--plugins", action="store_true", help="Include the independently installable official plugin packages")
     parser.add_argument("--sync-bundle-plugins", action="store_true", help="Copy dist/plugins into the Release bundle's plugin-packages; leave user profiles unchanged")
     parser.add_argument("--sign-pfx", default=os.environ.get("WINDOWS_CERT_PFX_PATH", "").strip())

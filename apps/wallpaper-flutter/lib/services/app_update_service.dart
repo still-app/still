@@ -4,15 +4,56 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'core_bridge.dart';
 import 'external_link.dart';
+import 'window_control.dart';
 
-const String currentAppVersion = '0.1.1';
+const String currentAppVersion = '0.1.2';
 const String defaultLatestReleaseUrl =
     'https://still.numolen.com/v1/public/releases/latest';
 const String defaultTranslationsGuideUrl =
     'https://still.numolen.com/docs/reference/translations/';
 
-enum AppUpdateStatus { idle, checking, upToDate, available, error }
+enum AppUpdateStatus {
+  idle,
+  checking,
+  upToDate,
+  available,
+  downloading,
+  verifying,
+  readyToInstall,
+  installing,
+  error,
+}
+
+@immutable
+final class AppInstallInspection {
+  const AppInstallInspection({
+    required this.installKind,
+    required this.executablePath,
+    required this.installDir,
+    required this.writable,
+    required this.canSelfUpdate,
+    this.packageManagerHint,
+  });
+
+  factory AppInstallInspection.fromJson(Map<String, Object?> json) =>
+      AppInstallInspection(
+        installKind: json['installKind'] as String? ?? 'manual',
+        executablePath: json['executablePath'] as String? ?? '',
+        installDir: json['installDir'] as String? ?? '',
+        writable: json['writable'] == true,
+        canSelfUpdate: json['canSelfUpdate'] == true,
+        packageManagerHint: json['packageManagerHint'] as String?,
+      );
+
+  final String installKind;
+  final String executablePath;
+  final String installDir;
+  final bool writable;
+  final bool canSelfUpdate;
+  final String? packageManagerHint;
+}
 
 @immutable
 final class AppReleaseAsset {
@@ -82,9 +123,37 @@ final class AppReleaseInfo {
     return key == null ? null : platforms[key];
   }
 
-  String? resolveDownloadUrl([String? platformKey]) {
+  AppReleaseAsset? assetForInstallKind(
+    String? installKind, {
+    String? explicitPlatformKey,
+  }) {
+    if (explicitPlatformKey != null) {
+      return platforms[explicitPlatformKey];
+    }
+    final candidates = switch (installKind) {
+      'windows_installer' => const ['windows-installer', 'windows'],
+      'windows_portable' => const ['windows-portable', 'windows'],
+      'macos_app' => const ['macos-tarball', 'macos-dmg', 'macos'],
+      'linux_appimage' => const ['linux-appimage', 'linux'],
+      'linux_portable' => const ['linux-portable', 'linux'],
+      'linux_package_manager' => const ['linux-deb', 'linux-appimage', 'linux'],
+      _ => [?currentReleasePlatformKey()],
+    };
+    for (final candidate in candidates) {
+      final asset = platforms[candidate];
+      if (asset != null) return asset;
+    }
+    return assetForPlatform();
+  }
+
+  String? resolveDownloadUrl([String? platformKey, String? installKind]) {
     final candidate =
-        assetForPlatform(platformKey)?.url ?? releaseUrl ?? notesUrl;
+        assetForInstallKind(
+          installKind,
+          explicitPlatformKey: platformKey,
+        )?.url ??
+        releaseUrl ??
+        notesUrl;
     if (candidate == null || candidate.isEmpty) return null;
     final uri = Uri.tryParse(candidate);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
@@ -144,6 +213,7 @@ int compareReleaseVersions(String a, String b) {
 
 typedef ReleaseManifestFetcher = Future<AppReleaseInfo> Function(Uri endpoint);
 typedef ReleaseUriOpener = Future<bool> Function(String uri);
+typedef ReleaseTextFetcher = Future<String> Function(Uri endpoint);
 
 final class AppUpdateService extends ChangeNotifier {
   AppUpdateService({
@@ -151,43 +221,82 @@ final class AppUpdateService extends ChangeNotifier {
     this.currentVersion = currentAppVersion,
     ReleaseManifestFetcher? fetcher,
     ReleaseUriOpener? openUri,
+    ReleaseTextFetcher? textFetcher,
+    CoreBridge? coreBridge,
+    String? rootPath,
+    Future<void> Function()? quitApp,
     String? platformKey,
   }) : _endpoint = Uri.parse(endpointUrl),
        _fetcher = fetcher ?? _defaultFetchRelease,
        _openUri = openUri ?? ExternalLink.open,
+       _textFetcher = textFetcher ?? _defaultFetchText,
+       _coreBridge = coreBridge,
+       _rootPath = rootPath,
+       _quitApp = quitApp ?? WindowControl.quit,
        _platformKey = platformKey;
 
   final Uri _endpoint;
   final String currentVersion;
   final ReleaseManifestFetcher _fetcher;
   final ReleaseUriOpener _openUri;
+  final ReleaseTextFetcher _textFetcher;
+  final CoreBridge? _coreBridge;
+  final String? _rootPath;
+  final Future<void> Function() _quitApp;
   final String? _platformKey;
 
   AppUpdateStatus _status = AppUpdateStatus.idle;
   AppReleaseInfo? _availableRelease;
+  AppInstallInspection? _installInspection;
   DateTime? _lastCheckedAt;
   String? _errorMessage;
+  double? _downloadFraction;
+  int _receivedBytes = 0;
+  int? _totalBytes;
+  String? _stagedUpdateId;
   Future<void>? _inflight;
+  Timer? _progressTimer;
+  bool _cancelRequested = false;
   bool _disposed = false;
 
   AppUpdateStatus get status => _status;
   bool get checking => _status == AppUpdateStatus.checking;
+  bool get downloading =>
+      _status == AppUpdateStatus.downloading ||
+      _status == AppUpdateStatus.verifying;
   AppReleaseInfo? get availableRelease => _availableRelease;
+  AppInstallInspection? get installInspection => _installInspection;
+  bool get canSelfUpdate =>
+      (_coreBridge?.available ?? false) &&
+      _rootPath != null &&
+      (_installInspection?.canSelfUpdate ?? false);
   DateTime? get lastCheckedAt => _lastCheckedAt;
   String? get errorMessage => _errorMessage;
+  double? get downloadFraction => _downloadFraction;
+  int get receivedBytes => _receivedBytes;
+  int? get totalBytes => _totalBytes;
+  String? get stagedUpdateId => _stagedUpdateId;
   AppReleaseAsset? get recommendedAsset =>
-      _availableRelease?.assetForPlatform(_platformKey);
-  String? get downloadUrl =>
-      _availableRelease?.resolveDownloadUrl(_platformKey);
+      _availableRelease?.assetForInstallKind(
+        _installInspection?.installKind,
+        explicitPlatformKey: _platformKey,
+      );
+  String? get downloadUrl => _availableRelease?.resolveDownloadUrl(
+    _platformKey,
+    _installInspection?.installKind,
+  );
 
-  static Future<AppReleaseInfo> _defaultFetchRelease(Uri endpoint) async {
+  static Future<String> _defaultFetchText(Uri endpoint) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
     try {
       final request = await client
           .getUrl(endpoint)
           .timeout(const Duration(seconds: 12));
-      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.headers.set(
+        HttpHeaders.acceptHeader,
+        'application/json, text/plain',
+      );
       final response = await request.close().timeout(
         const Duration(seconds: 12),
       );
@@ -198,14 +307,37 @@ final class AppUpdateService extends ChangeNotifier {
       if (response.statusCode != HttpStatus.ok) {
         throw HttpException('HTTP ${response.statusCode}', uri: endpoint);
       }
-      final decoded = jsonDecode(body);
-      if (decoded is! Map) {
-        throw const FormatException('Invalid release manifest');
-      }
-      return AppReleaseInfo.fromJson(decoded.cast<String, Object?>());
+      return body;
     } finally {
       client.close(force: true);
     }
+  }
+
+  static Future<AppReleaseInfo> _defaultFetchRelease(Uri endpoint) async {
+    final body = await _defaultFetchText(endpoint);
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) {
+      throw const FormatException('Invalid release manifest');
+    }
+    return AppReleaseInfo.fromJson(decoded.cast<String, Object?>());
+  }
+
+  Future<AppInstallInspection?> inspectInstall() async {
+    final bridge = _coreBridge;
+    final root = _rootPath;
+    if (bridge == null || !bridge.available || root == null) {
+      return _installInspection;
+    }
+    try {
+      final json = await bridge.inspectAppInstall(root);
+      if (json.isNotEmpty && !_disposed) {
+        _installInspection = AppInstallInspection.fromJson(json);
+        _notify();
+      }
+    } on Object {
+      // Leave inspection unset so browser download remains available.
+    }
+    return _installInspection;
   }
 
   Future<void> checkForUpdates({bool silent = false}) {
@@ -225,6 +357,8 @@ final class AppUpdateService extends ChangeNotifier {
       _errorMessage = null;
       _notify();
     }
+    await inspectInstall();
+    if (_disposed) return;
     try {
       final latest = await _fetcher(_endpoint);
       if (_disposed) return;
@@ -232,9 +366,11 @@ final class AppUpdateService extends ChangeNotifier {
       _errorMessage = null;
       if (compareReleaseVersions(latest.version, currentVersion) > 0) {
         _availableRelease = latest;
+        _stagedUpdateId = null;
         _status = AppUpdateStatus.available;
       } else {
         _availableRelease = null;
+        _stagedUpdateId = null;
         _status = AppUpdateStatus.upToDate;
       }
     } catch (error) {
@@ -245,6 +381,205 @@ final class AppUpdateService extends ChangeNotifier {
       }
     }
     _notify();
+  }
+
+  Future<String?> _resolveExpectedSha256(AppReleaseAsset asset) async {
+    final direct = asset.sha256?.trim();
+    if (direct != null &&
+        direct.length == 64 &&
+        RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(direct)) {
+      return direct.toLowerCase();
+    }
+    final assetUri = Uri.tryParse(asset.url);
+    if (assetUri == null ||
+        assetUri.scheme != 'https' ||
+        assetUri.pathSegments.isEmpty) {
+      return null;
+    }
+    final fileName = assetUri.pathSegments.last;
+    final sumsUri = assetUri.resolve('SHA256SUMS.txt');
+    try {
+      final sumsText = await _textFetcher(sumsUri);
+      for (final rawLine in sumsText.split(RegExp(r'\r?\n'))) {
+        final match = RegExp(r'^([0-9a-fA-F]{64})\s+[\*\s]?(.+?)\s*$')
+            .firstMatch(rawLine.trim());
+        if (match == null) continue;
+        final listedName = match.group(2)!.split('/').last;
+        if (listedName == fileName) {
+          return match.group(1)!.toLowerCase();
+        }
+      }
+    } on Object {
+      return null;
+    }
+    return null;
+  }
+
+  Future<void> downloadAndStageUpdate() async {
+    if (_disposed || downloading || _status == AppUpdateStatus.installing) {
+      return;
+    }
+    final release = _availableRelease;
+    final bridge = _coreBridge;
+    final root = _rootPath;
+    if (release == null ||
+        bridge == null ||
+        !bridge.available ||
+        root == null) {
+      return;
+    }
+    await inspectInstall();
+    if (_disposed) return;
+    if (!canSelfUpdate) {
+      unawaited(openDownload());
+      return;
+    }
+    final asset = recommendedAsset;
+    if (asset == null || asset.url.isEmpty || asset.packageType == null) {
+      _errorMessage = 'No matching installer asset for this installation.';
+      _status = AppUpdateStatus.error;
+      _notify();
+      return;
+    }
+
+    _cancelRequested = false;
+    _errorMessage = null;
+    _downloadFraction = 0.0;
+    _receivedBytes = 0;
+    _totalBytes = null;
+    _stagedUpdateId = null;
+    _status = AppUpdateStatus.downloading;
+    _notify();
+
+    final sha256 = await _resolveExpectedSha256(asset);
+    if (_disposed || _cancelRequested) {
+      _status = _availableRelease != null
+          ? AppUpdateStatus.available
+          : AppUpdateStatus.idle;
+      _notify();
+      return;
+    }
+    if (sha256 == null) {
+      _errorMessage = 'Missing verified SHA-256 checksum; use manual download.';
+      _status = AppUpdateStatus.error;
+      _notify();
+      return;
+    }
+
+    _progressTimer?.cancel();
+    _progressTimer = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => unawaited(_pollDownloadStatus(bridge, root)),
+    );
+
+    try {
+      final result = await bridge.downloadAndStageAppUpdate(
+        rootPath: root,
+        url: asset.url,
+        sha256: sha256,
+        packageType: asset.packageType!,
+        version: release.version,
+      );
+      _progressTimer?.cancel();
+      _progressTimer = null;
+      if (_disposed) return;
+      final stageId = result['stageId'] as String?;
+      if (stageId == null || stageId.isEmpty) {
+        throw StateError('Missing staged update session id');
+      }
+      _stagedUpdateId = stageId;
+      _downloadFraction = 1.0;
+      _errorMessage = null;
+      _status = AppUpdateStatus.readyToInstall;
+      _notify();
+    } catch (error) {
+      _progressTimer?.cancel();
+      _progressTimer = null;
+      if (_disposed) return;
+      if (_cancelRequested) {
+        _errorMessage = null;
+        _downloadFraction = null;
+        _status = AppUpdateStatus.available;
+      } else {
+        _errorMessage = error.toString();
+        _status = AppUpdateStatus.error;
+      }
+      _notify();
+    }
+  }
+
+  Future<void> _pollDownloadStatus(CoreBridge bridge, String root) async {
+    if (_disposed || !downloading) return;
+    try {
+      final state = await bridge.appUpdateStatus(root);
+      if (_disposed || !downloading) return;
+      final stage = state['stage'] as String?;
+      final fraction = (state['fraction'] as num?)?.toDouble();
+      final received = (state['receivedBytes'] as num?)?.toInt();
+      final total = (state['totalBytes'] as num?)?.toInt();
+      var changed = false;
+      if (stage == 'staging' && _status != AppUpdateStatus.verifying) {
+        _status = AppUpdateStatus.verifying;
+        changed = true;
+      }
+      if (fraction != _downloadFraction) {
+        _downloadFraction = fraction;
+        changed = true;
+      }
+      if (received != null && received != _receivedBytes) {
+        _receivedBytes = received;
+        changed = true;
+      }
+      if (total != _totalBytes) {
+        _totalBytes = total;
+        changed = true;
+      }
+      if (changed) _notify();
+    } on Object {
+      // Transient polling errors do not fail an active download.
+    }
+  }
+
+  Future<void> cancelDownload() async {
+    if (!downloading) return;
+    _cancelRequested = true;
+    final bridge = _coreBridge;
+    final root = _rootPath;
+    if (bridge != null && bridge.available && root != null) {
+      try {
+        await bridge.cancelAppUpdate(root);
+      } on Object {
+        // Best-effort cancellation.
+      }
+    }
+  }
+
+  Future<void> installAndRestart({List<String> relaunchArgs = const []}) async {
+    final bridge = _coreBridge;
+    final root = _rootPath;
+    final stageId = _stagedUpdateId;
+    if (bridge == null ||
+        !bridge.available ||
+        root == null ||
+        stageId == null) {
+      return;
+    }
+    _status = AppUpdateStatus.installing;
+    _errorMessage = null;
+    _notify();
+    try {
+      await bridge.launchAppUpdateInstaller(
+        rootPath: root,
+        stageId: stageId,
+        relaunchArgs: relaunchArgs,
+      );
+      await _quitApp();
+    } catch (error) {
+      if (_disposed) return;
+      _errorMessage = error.toString();
+      _status = AppUpdateStatus.error;
+      _notify();
+    }
   }
 
   Future<bool> openDownload() {
@@ -259,6 +594,8 @@ final class AppUpdateService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _progressTimer?.cancel();
+    _progressTimer = null;
     super.dispose();
   }
 }

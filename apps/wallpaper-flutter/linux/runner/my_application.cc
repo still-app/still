@@ -32,8 +32,7 @@ struct _MyApplication {
   GDBusConnection* system_bus;
   guint sleep_subscription, quitting_engines, quit_warning_source, data_maintenance_timeout;
   GtkStatusIcon* status_icon;
-  GtkWidget *status_menu, *status_show_item, *status_next_item, *status_toggle_item,
-            *status_favorite_item, *status_quit_item, *quit_error_dialog;
+  GtkWidget *status_menu, *quit_error_dialog;
   gboolean chinese_ui, start_hidden, application_ready, owns_data_root,
            quit_request_pending, quitting, quit_windows_destroyed, quit_completed, maximized;
   RootInstance* root_instance;
@@ -49,6 +48,12 @@ namespace {
 void invoke_system_event(MyApplication* self, const gchar* method) {
   if (self->window_channel)
     fl_method_channel_invoke_method(self->window_channel, method, nullptr, nullptr, nullptr, nullptr);
+}
+void notify_window_visibility(MyApplication* self, gboolean visible) {
+  if (!self->window_channel) return;
+  g_autoptr(FlValue) map = fl_value_new_map();
+  fl_value_set_string_take(map, "visible", fl_value_new_bool(visible));
+  fl_method_channel_invoke_method(self->window_channel, "windowVisibilityChanged", map, nullptr, nullptr, nullptr);
 }
 void invoke_tray_action(MyApplication* self, const gchar* action) {
   if (!self->window_channel || !action) return;
@@ -245,6 +250,7 @@ void show_main_window(MyApplication* self) {
   self->start_hidden = FALSE;
   gtk_widget_show(GTK_WIDGET(self->window));
   gtk_window_present(self->window);
+  notify_window_visibility(self, TRUE);
 }
 void destroy_desktop_widgets(MyApplication* self) {
   DesktopWidgetHost* host = self->desktop_widgets;
@@ -394,18 +400,129 @@ void status_icon_popup_cb(GtkStatusIcon* icon, guint btn, guint time, gpointer d
 }
 void close_or_hide_window(MyApplication* self) {
   if (!self->owns_data_root || !self->status_icon || !gtk_status_icon_is_embedded(self->status_icon)) { request_quit(self); return; }
-  if (self->window) gtk_widget_hide(GTK_WIDGET(self->window));
+  if (self->window) {
+    gtk_widget_hide(GTK_WIDGET(self->window));
+    notify_window_visibility(self, FALSE);
+  }
 }
 gboolean window_delete_event_cb(GtkWidget*, GdkEvent*, gpointer d) { close_or_hide_window(MY_APPLICATION(d)); return TRUE; }
-gboolean window_state_event_cb(GtkWidget* w, GdkEventWindowState* e, gpointer d) { MY_APPLICATION(d)->maximized = (e->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) != 0; gtk_widget_queue_resize(w); return FALSE; }
+gboolean window_state_event_cb(GtkWidget* w, GdkEventWindowState* e, gpointer d) {
+  auto* self = MY_APPLICATION(d);
+  self->maximized = (e->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) != 0;
+  if (e->changed_mask & GDK_WINDOW_STATE_ICONIFIED) {
+    notify_window_visibility(self, (e->new_window_state & GDK_WINDOW_STATE_ICONIFIED) == 0);
+  }
+  gtk_widget_queue_resize(w);
+  return FALSE;
+}
 
-void update_status_menu_labels(MyApplication* self) {
-  const bool zh = self->chinese_ui != FALSE;
-  if (self->status_show_item) gtk_menu_item_set_label(GTK_MENU_ITEM(self->status_show_item), zh ? "打开 Still" : "Open Still");
-  if (self->status_next_item) gtk_menu_item_set_label(GTK_MENU_ITEM(self->status_next_item), zh ? "下一张壁纸" : "Next Wallpaper");
-  if (self->status_toggle_item) gtk_menu_item_set_label(GTK_MENU_ITEM(self->status_toggle_item), zh ? "播放 / 暂停轮换" : "Play / Pause Rotation");
-  if (self->status_favorite_item) gtk_menu_item_set_label(GTK_MENU_ITEM(self->status_favorite_item), zh ? "收藏当前壁纸" : "Favorite Current");
-  if (self->status_quit_item) gtk_menu_item_set_label(GTK_MENU_ITEM(self->status_quit_item), zh ? "退出 Still" : "Quit Still");
+void dynamic_tray_item_cb(GtkMenuItem* item, gpointer d) {
+  auto* self = MY_APPLICATION(d);
+  const auto* action = static_cast<const gchar*>(g_object_get_data(G_OBJECT(item), "still_action_id"));
+  if (!action) return;
+  if (g_strcmp0(action, "open_window") == 0) { show_main_window(self); return; }
+  if (g_strcmp0(action, "quit") == 0) { request_quit(self); return; }
+  invoke_tray_action(self, action);
+}
+
+const gchar* tray_gtk_icon_name(const gchar* icon) {
+  if (!icon || !icon[0]) return nullptr;
+  if (g_strcmp0(icon, "open") == 0) return "window-new-symbolic";
+  if (g_strcmp0(icon, "wallpaper") == 0) return "image-x-generic-symbolic";
+  if (g_strcmp0(icon, "status_active") == 0) return "media-record-symbolic";
+  if (g_strcmp0(icon, "status_paused") == 0) return "radio-symbolic";
+  if (g_strcmp0(icon, "next") == 0) return "media-skip-forward-symbolic";
+  if (g_strcmp0(icon, "play") == 0) return "media-playback-start-symbolic";
+  if (g_strcmp0(icon, "pause") == 0) return "media-playback-pause-symbolic";
+  if (g_strcmp0(icon, "star_outline") == 0) return "non-starred-symbolic";
+  if (g_strcmp0(icon, "star_filled") == 0) return "starred-symbolic";
+  if (g_strcmp0(icon, "source_link") == 0) return "web-browser-symbolic";
+  if (g_strcmp0(icon, "widgets") == 0) return "view-grid-symbolic";
+  if (g_strcmp0(icon, "plugins") == 0) return "application-x-addon-symbolic";
+  if (g_strcmp0(icon, "navigation") == 0) return "go-jump-symbolic";
+  if (g_strcmp0(icon, "quit") == 0) return "application-exit-symbolic";
+  return nullptr;
+}
+
+GtkWidget* make_tray_menu_item(const gchar* label, const gchar* icon_name, gboolean is_default) {
+  if (!icon_name && !is_default) {
+    return gtk_menu_item_new_with_label(label);
+  }
+  GtkWidget* item = gtk_menu_item_new();
+  GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+  if (icon_name) {
+    GtkWidget* img = gtk_image_new_from_icon_name(icon_name, GTK_ICON_SIZE_MENU);
+    gtk_box_pack_start(GTK_BOX(box), img, FALSE, FALSE, 0);
+  }
+  GtkWidget* lbl = gtk_label_new(nullptr);
+  if (is_default) {
+    g_autofree gchar* markup = g_markup_printf_escaped("<b>%s</b>", label);
+    gtk_label_set_markup(GTK_LABEL(lbl), markup);
+  } else {
+    gtk_label_set_text(GTK_LABEL(lbl), label);
+  }
+  gtk_label_set_xalign(GTK_LABEL(lbl), 0.0f);
+  gtk_box_pack_start(GTK_BOX(box), lbl, TRUE, TRUE, 0);
+  gtk_container_add(GTK_CONTAINER(item), box);
+  return item;
+}
+
+void populate_gtk_tray_menu(MyApplication* self, GtkWidget* menu, FlValue* items) {
+  if (!items || fl_value_get_type(items) != FL_VALUE_TYPE_LIST) return;
+  const size_t count = fl_value_get_length(items);
+  for (size_t i = 0; i < count; ++i) {
+    FlValue* entry = fl_value_get_list_value(items, i);
+    if (!entry || fl_value_get_type(entry) != FL_VALUE_TYPE_MAP) continue;
+    FlValue* kind_v = lookup_map(entry, "kind");
+    const gchar* kind = (kind_v && fl_value_get_type(kind_v) == FL_VALUE_TYPE_STRING) ? fl_value_get_string(kind_v) : "item";
+    if (g_strcmp0(kind, "separator") == 0) {
+      gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+      continue;
+    }
+    FlValue* label_v = lookup_map(entry, "label");
+    FlValue* id_v = lookup_map(entry, "id");
+    FlValue* icon_v = lookup_map(entry, "icon");
+    FlValue* enabled_v = lookup_map(entry, "enabled");
+    FlValue* checked_v = lookup_map(entry, "checked");
+    FlValue* default_v = lookup_map(entry, "default");
+    const gchar* label = (label_v && fl_value_get_type(label_v) == FL_VALUE_TYPE_STRING) ? fl_value_get_string(label_v) : "";
+    const gchar* id = (id_v && fl_value_get_type(id_v) == FL_VALUE_TYPE_STRING) ? fl_value_get_string(id_v) : "";
+    const gchar* icon = (icon_v && fl_value_get_type(icon_v) == FL_VALUE_TYPE_STRING) ? fl_value_get_string(icon_v) : "";
+    const gchar* gtk_icon = tray_gtk_icon_name(icon);
+    const gboolean enabled = (!enabled_v || fl_value_get_type(enabled_v) != FL_VALUE_TYPE_BOOL) ? TRUE : fl_value_get_bool(enabled_v);
+    const gboolean checked = (checked_v && fl_value_get_type(checked_v) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(checked_v));
+    const gboolean is_default = (default_v && fl_value_get_type(default_v) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(default_v));
+    if (g_strcmp0(kind, "submenu") == 0) {
+      FlValue* sub_items = lookup_map(entry, "items");
+      if (sub_items && fl_value_get_type(sub_items) == FL_VALUE_TYPE_LIST && fl_value_get_length(sub_items) > 0) {
+        GtkWidget* parent_item = make_tray_menu_item(label, gtk_icon, FALSE);
+        gtk_widget_set_sensitive(parent_item, enabled);
+        GtkWidget* sub_menu = gtk_menu_new();
+        populate_gtk_tray_menu(self, sub_menu, sub_items);
+        gtk_menu_item_set_submenu(GTK_MENU_ITEM(parent_item), sub_menu);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu), parent_item);
+      }
+      continue;
+    }
+    GtkWidget* item = checked ? gtk_check_menu_item_new_with_label(label)
+                              : make_tray_menu_item(label, gtk_icon, is_default);
+    if (checked) gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), TRUE);
+    gtk_widget_set_sensitive(item, enabled && g_strcmp0(kind, "header") != 0);
+    g_object_set_data_full(G_OBJECT(item), "still_action_id", g_strdup(id), g_free);
+    g_signal_connect_object(item, "activate", G_CALLBACK(dynamic_tray_item_cb), G_OBJECT(self), static_cast<GConnectFlags>(0));
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+  }
+}
+
+void update_status_menu_from_list(MyApplication* self, FlValue* items) {
+  if (!self->status_menu) return;
+  GList* children = gtk_container_get_children(GTK_CONTAINER(self->status_menu));
+  for (GList* it = children; it != nullptr; it = it->next) {
+    gtk_widget_destroy(GTK_WIDGET(it->data));
+  }
+  g_list_free(children);
+  populate_gtk_tray_menu(self, self->status_menu, items);
+  gtk_widget_show_all(self->status_menu);
 }
 
 void ensure_status_icon(MyApplication* self) {
@@ -427,19 +544,19 @@ void ensure_status_icon(MyApplication* self) {
   g_signal_connect_object(self->status_icon, "popup-menu", G_CALLBACK(status_icon_popup_cb), G_OBJECT(self), static_cast<GConnectFlags>(0));
   self->status_menu = gtk_menu_new();
   self->chinese_ui = uses_chinese_ui();
-  auto add = [&](GtkWidget*& slot, GCallback cb) {
-    slot = gtk_menu_item_new_with_label("");
-    g_signal_connect_object(slot, "activate", cb, G_OBJECT(self), static_cast<GConnectFlags>(0));
-    gtk_menu_shell_append(GTK_MENU_SHELL(self->status_menu), slot);
+  const bool zh = self->chinese_ui != FALSE;
+  auto add = [&](const gchar* label, GCallback cb) {
+    GtkWidget* item = gtk_menu_item_new_with_label(label);
+    g_signal_connect_object(item, "activate", cb, G_OBJECT(self), static_cast<GConnectFlags>(0));
+    gtk_menu_shell_append(GTK_MENU_SHELL(self->status_menu), item);
   };
-  add(self->status_show_item, G_CALLBACK(status_show_cb));
+  add(zh ? "打开 Still" : "Open Still", G_CALLBACK(status_show_cb));
   gtk_menu_shell_append(GTK_MENU_SHELL(self->status_menu), gtk_separator_menu_item_new());
-  add(self->status_next_item, G_CALLBACK(status_next_cb));
-  add(self->status_toggle_item, G_CALLBACK(status_toggle_cb));
-  add(self->status_favorite_item, G_CALLBACK(status_favorite_cb));
+  add(zh ? "下一张壁纸" : "Next Wallpaper", G_CALLBACK(status_next_cb));
+  add(zh ? "播放 / 暂停轮换" : "Play / Pause Rotation", G_CALLBACK(status_toggle_cb));
+  add(zh ? "收藏当前壁纸" : "Favorite Current", G_CALLBACK(status_favorite_cb));
   gtk_menu_shell_append(GTK_MENU_SHELL(self->status_menu), gtk_separator_menu_item_new());
-  add(self->status_quit_item, G_CALLBACK(status_quit_cb));
-  update_status_menu_labels(self);
+  add(zh ? "退出 Still" : "Quit Still", G_CALLBACK(status_quit_cb));
   gtk_widget_show_all(self->status_menu);
 }
 
@@ -594,6 +711,7 @@ void platform_method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer) {
 static void first_frame_cb(MyApplication* self, FlView* view) {
   if (self->start_hidden) {
     gtk_widget_hide(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+    notify_window_visibility(self, FALSE);
     suspend_background_frames(self);
   }
 }
@@ -636,6 +754,7 @@ static void window_method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer
       self->owns_data_root = TRUE;
       ensure_status_icon(self);
       if (!hidden) show_main_window(self);
+      else notify_window_visibility(self, FALSE);
     }
     g_autoptr(FlValue) owner = fl_value_new_bool(claimed == RootInstance::Claim::owner);
     fl_method_call_respond_success(call, owner, nullptr); return;
@@ -653,11 +772,15 @@ static void window_method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer
   } else if (g_strcmp0(method, "show") == 0) { show_main_window(self);
   } else if (g_strcmp0(method, "setLocale") == 0) {
     self->chinese_ui = args && fl_value_get_type(args) == FL_VALUE_TYPE_STRING ? g_str_has_prefix(fl_value_get_string(args), "zh") : uses_chinese_ui();
-    update_status_menu_labels(self);
   } else if (g_strcmp0(method, "updateTrayTooltip") == 0) {
     if (!args || fl_value_get_type(args) != FL_VALUE_TYPE_STRING) { respond_error(call, "invalid_tooltip", "Expected a tooltip string"); return; }
     const gchar* tip = fl_value_get_string(args);
     if (self->status_icon) gtk_status_icon_set_tooltip_text(self->status_icon, (tip && tip[0]) ? tip : "Still");
+  } else if (g_strcmp0(method, "updateTrayMenu") == 0) {
+    if (!args || fl_value_get_type(args) != FL_VALUE_TYPE_LIST) { respond_error(call, "invalid_tray_menu", "Expected a tray menu list"); return; }
+    update_status_menu_from_list(self, args);
+  } else if (g_strcmp0(method, "trimWorkingSet") == 0) {
+    // No-op on Linux.
   } else if (g_strcmp0(method, "isLaunchAtStartupEnabled") == 0) {
     FlValue* root = lookup_map(args, "dataRoot");
     if (!root || fl_value_get_type(root) != FL_VALUE_TYPE_STRING || !g_path_is_absolute(fl_value_get_string(root))) {

@@ -236,6 +236,8 @@ class PersistedAppSettings {
     this.wifiOnly = false,
     this.cacheLimitGb = 12,
     this.downloadQuality = 'original',
+    this.importLandscapeOnly = true,
+    this.importMinResolution = 'matchDisplay',
     this.galleryTileSize = 'comfortable',
     this.rotationIntervalSeconds = 30,
     this.automationManaged = false,
@@ -248,6 +250,7 @@ class PersistedAppSettings {
     this.autoCheckUpdates = true,
     this.syncEnabled = false,
     this.syncCategories = const {},
+    this.trayMenu = const TrayMenuPreferences(),
   });
 
   factory PersistedAppSettings.fromJson(Map<String, Object?> json) {
@@ -265,6 +268,10 @@ class PersistedAppSettings {
         maximum: 512,
       ),
       downloadQuality: _normalizeDownloadQuality(json['downloadQuality']),
+      importLandscapeOnly: json['importLandscapeOnly'] != false,
+      importMinResolution: _normalizeImportMinResolution(
+        json['importMinResolution'],
+      ),
       galleryTileSize: _normalizeGalleryTileSize(json['galleryTileSize']),
       rotationIntervalSeconds: _boundedInt(
         json['rotationIntervalSeconds'],
@@ -312,6 +319,7 @@ class PersistedAppSettings {
                   entry.key.toString(): entry.value as bool,
             }
           : const {},
+      trayMenu: TrayMenuPreferences.fromJson(json['trayMenu']),
     );
   }
 
@@ -319,6 +327,8 @@ class PersistedAppSettings {
   final bool wifiOnly;
   final double cacheLimitGb;
   final String downloadQuality;
+  final bool importLandscapeOnly;
+  final String importMinResolution;
   final String galleryTileSize;
   final int rotationIntervalSeconds;
   final bool automationManaged;
@@ -331,12 +341,16 @@ class PersistedAppSettings {
   final bool autoCheckUpdates;
   final bool syncEnabled;
   final Map<String, bool> syncCategories;
+  final TrayMenuPreferences trayMenu;
 
   Map<String, Object?> toJson() => {
     'launchAtStartup': launchAtStartup,
     'wifiOnly': wifiOnly,
     'cacheLimitGb': cacheLimitGb,
     'downloadQuality': downloadQuality,
+    if (!importLandscapeOnly) 'importLandscapeOnly': false,
+    if (importMinResolution != 'matchDisplay')
+      'importMinResolution': importMinResolution,
     if (galleryTileSize != 'comfortable') 'galleryTileSize': galleryTileSize,
     if (automationManaged)
       'automationManaged': true
@@ -354,7 +368,197 @@ class PersistedAppSettings {
     'autoCheckUpdates': autoCheckUpdates,
     'syncEnabled': syncEnabled,
     'syncCategories': syncCategories,
+    if (!trayMenu.isDefault) 'trayMenu': trayMenu.toJson(),
   };
+}
+
+@immutable
+final class TrayMenuPreferences {
+  const TrayMenuPreferences({
+    this.showCurrentWallpaper = true,
+    this.showPlayback = true,
+    this.showNextWallpaper = true,
+    this.showFavorite = true,
+    this.showOpenSource = true,
+    this.showWidgets = true,
+    this.showPlugins = true,
+    this.showQuickNavigation = false,
+    this.itemOrder = defaultOrder,
+    this.showStatusBar = true,
+    this.showStatusBarPlayback = true,
+    this.showStatusBarWallpaper = true,
+    this.showStatusBarLibrary = true,
+    this.showStatusBarSync = true,
+    this.showStatusBarWidgets = true,
+  });
+
+  static const List<String> defaultOrder = [
+    'currentWallpaper',
+    'nextWallpaper',
+    'playback',
+    'favorite',
+    'openSource',
+    'widgets',
+    'plugins',
+    'quickNavigation',
+  ];
+
+  factory TrayMenuPreferences.fromJson(Object? raw) {
+    if (raw is! Map) return const TrayMenuPreferences();
+    final map = raw;
+    final rawOrder = map['itemOrder'];
+    final order = <String>[
+      if (rawOrder is List)
+        for (final entry in rawOrder)
+          if (entry is String && defaultOrder.contains(entry)) entry,
+    ];
+    for (final key in defaultOrder) {
+      if (!order.contains(key)) {
+        if (key == 'openSource') {
+          final favIdx = order.indexOf('favorite');
+          if (favIdx >= 0) {
+            order.insert(favIdx + 1, key);
+            continue;
+          }
+        }
+        order.add(key);
+      }
+    }
+    return TrayMenuPreferences(
+      showCurrentWallpaper: map['showCurrentWallpaper'] != false,
+      showPlayback: map['showPlayback'] != false,
+      showNextWallpaper: map['showNextWallpaper'] != false,
+      showFavorite: map['showFavorite'] != false,
+      showOpenSource: map['showOpenSource'] != false,
+      showWidgets: map['showWidgets'] != false,
+      showPlugins: map['showPlugins'] != false,
+      showQuickNavigation: map['showQuickNavigation'] == true,
+      itemOrder: List.unmodifiable(order),
+      showStatusBar: map['showStatusBar'] != false,
+      showStatusBarPlayback: map['showStatusBarPlayback'] != false,
+      showStatusBarWallpaper: map['showStatusBarWallpaper'] != false,
+      showStatusBarLibrary: map['showStatusBarLibrary'] != false,
+      showStatusBarSync: map['showStatusBarSync'] != false,
+      showStatusBarWidgets: map['showStatusBarWidgets'] != false,
+    );
+  }
+
+  final bool showCurrentWallpaper;
+  final bool showPlayback;
+  final bool showNextWallpaper;
+  final bool showFavorite;
+  final bool showOpenSource;
+  final bool showWidgets;
+  final bool showPlugins;
+  final bool showQuickNavigation;
+  final List<String> itemOrder;
+  final bool showStatusBar;
+  final bool showStatusBarPlayback;
+  final bool showStatusBarWallpaper;
+  final bool showStatusBarLibrary;
+  final bool showStatusBarSync;
+  final bool showStatusBarWidgets;
+
+  bool get isDefault => this == const TrayMenuPreferences();
+
+  TrayMenuPreferences copyWith({
+    bool? showCurrentWallpaper,
+    bool? showPlayback,
+    bool? showNextWallpaper,
+    bool? showFavorite,
+    bool? showOpenSource,
+    bool? showWidgets,
+    bool? showPlugins,
+    bool? showQuickNavigation,
+    List<String>? itemOrder,
+    bool? showStatusBar,
+    bool? showStatusBarPlayback,
+    bool? showStatusBarWallpaper,
+    bool? showStatusBarLibrary,
+    bool? showStatusBarSync,
+    bool? showStatusBarWidgets,
+  }) => TrayMenuPreferences(
+    showCurrentWallpaper: showCurrentWallpaper ?? this.showCurrentWallpaper,
+    showPlayback: showPlayback ?? this.showPlayback,
+    showNextWallpaper: showNextWallpaper ?? this.showNextWallpaper,
+    showFavorite: showFavorite ?? this.showFavorite,
+    showOpenSource: showOpenSource ?? this.showOpenSource,
+    showWidgets: showWidgets ?? this.showWidgets,
+    showPlugins: showPlugins ?? this.showPlugins,
+    showQuickNavigation: showQuickNavigation ?? this.showQuickNavigation,
+    itemOrder: itemOrder ?? this.itemOrder,
+    showStatusBar: showStatusBar ?? this.showStatusBar,
+    showStatusBarPlayback: showStatusBarPlayback ?? this.showStatusBarPlayback,
+    showStatusBarWallpaper:
+        showStatusBarWallpaper ?? this.showStatusBarWallpaper,
+    showStatusBarLibrary: showStatusBarLibrary ?? this.showStatusBarLibrary,
+    showStatusBarSync: showStatusBarSync ?? this.showStatusBarSync,
+    showStatusBarWidgets: showStatusBarWidgets ?? this.showStatusBarWidgets,
+  );
+
+  Map<String, Object?> toJson() => {
+    'showCurrentWallpaper': showCurrentWallpaper,
+    'showPlayback': showPlayback,
+    'showNextWallpaper': showNextWallpaper,
+    'showFavorite': showFavorite,
+    'showOpenSource': showOpenSource,
+    'showWidgets': showWidgets,
+    'showPlugins': showPlugins,
+    'showQuickNavigation': showQuickNavigation,
+    'itemOrder': itemOrder,
+    'showStatusBar': showStatusBar,
+    'showStatusBarPlayback': showStatusBarPlayback,
+    'showStatusBarWallpaper': showStatusBarWallpaper,
+    'showStatusBarLibrary': showStatusBarLibrary,
+    'showStatusBarSync': showStatusBarSync,
+    'showStatusBarWidgets': showStatusBarWidgets,
+  };
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! TrayMenuPreferences) return false;
+    if (showCurrentWallpaper != other.showCurrentWallpaper ||
+        showPlayback != other.showPlayback ||
+        showNextWallpaper != other.showNextWallpaper ||
+        showFavorite != other.showFavorite ||
+        showOpenSource != other.showOpenSource ||
+        showWidgets != other.showWidgets ||
+        showPlugins != other.showPlugins ||
+        showQuickNavigation != other.showQuickNavigation ||
+        showStatusBar != other.showStatusBar ||
+        showStatusBarPlayback != other.showStatusBarPlayback ||
+        showStatusBarWallpaper != other.showStatusBarWallpaper ||
+        showStatusBarLibrary != other.showStatusBarLibrary ||
+        showStatusBarSync != other.showStatusBarSync ||
+        showStatusBarWidgets != other.showStatusBarWidgets ||
+        itemOrder.length != other.itemOrder.length) {
+      return false;
+    }
+    for (var i = 0; i < itemOrder.length; i++) {
+      if (itemOrder[i] != other.itemOrder[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    showCurrentWallpaper,
+    showPlayback,
+    showNextWallpaper,
+    showFavorite,
+    showOpenSource,
+    showWidgets,
+    showPlugins,
+    showQuickNavigation,
+    ...itemOrder,
+    showStatusBar,
+    showStatusBarPlayback,
+    showStatusBarWallpaper,
+    showStatusBarLibrary,
+    showStatusBarSync,
+    showStatusBarWidgets,
+  ]);
 }
 
 String? _optionalString(Object? value) {
@@ -392,6 +596,13 @@ String _normalizeDownloadQuality(Object? value) {
     'balanced' || '平衡' => 'balanced',
     'spaceSaver' || '节省空间' => 'spaceSaver',
     _ => 'original',
+  };
+}
+
+String _normalizeImportMinResolution(Object? value) {
+  return switch (_optionalString(value)) {
+    'matchDisplay' || 'fhd' || 'qhd' || 'uhd' || 'any' => value! as String,
+    _ => 'matchDisplay',
   };
 }
 

@@ -1128,5 +1128,93 @@
   "galleryTileSizeHint": "Adjust preview tile size in the gallery",
   "tileSizeCompact": "Compact",
   "tileSizeComfortable": "Comfortable",
-  "tileSizeLarge": "Large"
+  "tileSizeLarge": "Large",
+  "pluginManageInAccountSync": "Manage in Account & Sync",
+  "saveAction": "Save",
+  "wallpaperSyncDeviceAliasLabel": "Device name in wallpaper sync",
+  "wallpaperSyncDeviceAliasHint": "Leave blank for default device name",
+  "wallpaperSyncAutoSendDesktopTitle": "Automatically send desktop changes",
+  "wallpaperSyncAutoSendDesktopSubtitle": "Automatically share new local desktop wallpapers with target devices.",
+  "wallpaperSyncRespectManualTitle": "Respect manual wallpaper choice",
+  "wallpaperSyncRespectManualSubtitle": "Skip older remote live-desktop updates when this device was changed more recently.",
+  "accountPlanLifetime": "Still Cloud Lifetime",
+  "accountPlanFree": "Free account (Cloud sync inactive)",
+  "accountPlanPreview": "Still Cloud Preview",
+  "accountPlanSelfHosted": "Self-hosted server",
+  "billingLifetimeActiveSummary": "Still Cloud Lifetime is active on this account (metadata, preferences, and wallpaper records sync across devices).",
+  "billingCheckoutConfirming": "Confirming payment — Cloud sync will unlock automatically once confirmed…",
+  "trayNoWallpaperSelected": "No wallpaper active",
+  "trayPauseRotation": "Pause Rotation",
+  "trayResumeRotation": "Resume Rotation",
+  "trayNextWallpaper": "Next Wallpaper",
+  "trayFavoriteCurrent": "Favorite Current Wallpaper",
+  "trayRemoveFavorite": "Unfavorite Current Wallpaper",
+  "trayWidgetsSubmenu": "Desktop Widgets",
+  "trayPluginsSubmenu": "Plugins",
+  "trayQuickNavigationSubmenu": "Quick Navigation",
+  "trayOpenStill": "Open Still",
+  "trayQuit": "Quit Still",
+  "trayCustomizationTitle": "Tray Menu & Status Bar",
+  "trayCustomizationSubtitle": "Choose which live controls and indicators appear in the system tray menu and bottom status bar.",
+  "trayResetDefaults": "Reset Defaults",
+  "trayMenuItemsHeading": "Tray Menu Items",
+  "trayItemCurrentWallpaper": "Current Wallpaper",
+  "trayItemPlayback": "Rotation Toggle",
+  "statusBarShowTitle": "Show bottom status bar",
+  "statusBarShowSubtitle": "Display live rotation, wallpaper, widgets, and sync status along the window bottom.",
+  "statusBarLibraryCountLabel": "Library Count",
+  "statusBarSyncStatusLabel": "Sync Status",
+  "downloadingUpdateStatus": "Downloading {version} and verifying checksum…",
+  "verifyingUpdateStatus": "Verifying package integrity and staging update…",
+  "updateReadyToInstallStatus": "{version} verified via SHA-256 and ready — restart Still to complete installation.",
+  "installingUpdateStatus": "Launching updater helper and closing Still…",
+  "downloadAndInstallUpdate": "Download & Update",
+  "restartToInstallUpdate": "Restart to Update",
+  "openInBrowser": "Open in browser",
+  "updateManagedByFlatpak": "This installation is managed by Flatpak; update using your package manager.",
+  "updateManagedBySnap": "This installation is managed by Snap; update using your package manager.",
+  "updateManagedByDeb": "Installed as a system package; update via your package manager or latest .deb.",
+  "updateManagedByPackageManager": "Install location is read-only or package-managed; please update via package manager or browser download.",
+  "trayRotationActive": "Rotation Active",
+  "trayRotationPaused": "Rotation Paused",
+  "statusBarRotating": "Rotating",
+  "statusBarPaused": "Paused",
+  "importMinResolution": "Minimum wallpaper resolution",
+  "@importMinResolution": {
+    "description": "Settings label for importMinResolution"
+  },
+  "importMinResolutionHint": "Applies when importing new wallpapers and during automatic desktop rotation (favorites and local folders remain available).",
+  "@importMinResolutionHint": {
+    "description": "Settings label for importMinResolutionHint"
+  },
+  "resolutionMatchDisplay": "Match primary display (≥80%)",
+  "@resolutionMatchDisplay": {
+    "description": "Settings label for resolutionMatchDisplay"
+  },
+  "resolutionFhd": "1080p Full HD (1920×1080+)",
+  "@resolutionFhd": {
+    "description": "Settings label for resolutionFhd"
+  },
+  "resolutionQhd": "2K QHD (2560×1440+)",
+  "@resolutionQhd": {
+    "description": "Settings label for resolutionQhd"
+  },
+  "resolutionUhd": "4K UHD (3840×2160+)",
+  "@resolutionUhd": {
+    "description": "Settings label for resolutionUhd"
+  },
+  "resolutionAny": "Any resolution",
+  "@resolutionAny": {
+    "description": "Settings label for resolutionAny"
+  },
+  "importLandscapeOnly": "Prefer landscape wallpapers",
+  "@importLandscapeOnly": {
+    "description": "Settings label for importLandscapeOnly"
+  },
+  "importLandscapeOnlyHint": "Skip portrait or tall vertical images when importing from online sources and during desktop rotation.",
+  "@importLandscapeOnlyHint": {
+    "description": "Settings label for importLandscapeOnlyHint"
+  },
+  "settingsDedicationTitle": "For Vespera",
+  "settingsDedicationEyebrow": "FOR"
 }

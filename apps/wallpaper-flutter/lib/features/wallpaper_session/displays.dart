@@ -78,6 +78,7 @@ final class WallpaperDisplays extends ChangeNotifier
     required this.migrateIdentities,
     required this.invalidateUndo,
     this.onDataChanged,
+    this.onStateChanged,
   });
 
   final WallpaperPlatform platform;
@@ -85,6 +86,7 @@ final class WallpaperDisplays extends ChangeNotifier
   final Future<void> Function(Map<String, String>) migrateIdentities;
   final VoidCallback invalidateUndo;
   final void Function(WallpaperDisplayData)? onDataChanged;
+  final void Function(WallpaperDisplayData)? onStateChanged;
   List<DisplayDescriptor> _displays = const [];
   WallpaperPlatformCapabilities? _capabilities;
   // These retain the last ordinal snapshot while enumeration is unavailable.
@@ -234,10 +236,14 @@ final class WallpaperDisplays extends ChangeNotifier
               desired;
   }
 
-  void rememberWallpaper(String? targetId, String assetId) {
+  void rememberWallpaper(
+    String? targetId,
+    String assetId, {
+    bool notifyPersistence = true,
+  }) {
     final ids = targetId == null ? _displays.map((d) => d.id) : [targetId];
     for (final id in ids) _bindings[id] = assetId;
-    _changed();
+    _stateChanged(notifyPersistence: notifyPersistence);
   }
 
   void restoreBindings(Map<String, String> bindings, {String? targetId}) {
@@ -252,12 +258,12 @@ final class WallpaperDisplays extends ChangeNotifier
         _bindings[id] = value;
       }
     }
-    _changed();
+    _stateChanged();
   }
 
   void replaceWallpaperBindings(Map<String, String> bindings) {
     _bindings = Map.of(bindings);
-    _changed();
+    _stateChanged();
   }
 
   void removeAssets(Set<String> ids) {
@@ -371,7 +377,7 @@ final class WallpaperDisplays extends ChangeNotifier
         : indexForId(displayForTarget(null)!.id);
   }
 
-  void _changed() {
+  void _syncOrdinalMaps() {
     if (_displays.isNotEmpty) {
       _ordinalBindings = {
         for (var i = 0; i < _displays.length; i++)
@@ -381,6 +387,16 @@ final class WallpaperDisplays extends ChangeNotifier
         for (var i = 0; i < _displays.length; i++) i + 1: fitForIndex(i + 1),
       };
     }
+  }
+
+  void _stateChanged({bool notifyPersistence = true}) {
+    _syncOrdinalMaps();
+    if (notifyPersistence) (onStateChanged ?? onDataChanged)?.call(data);
+    _notify();
+  }
+
+  void _changed() {
+    _syncOrdinalMaps();
     onDataChanged?.call(data);
     _notify();
   }

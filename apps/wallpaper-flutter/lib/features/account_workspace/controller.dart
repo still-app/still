@@ -107,7 +107,9 @@ final class AccountWorkspaceController extends ChangeNotifier {
     return billing == null || !billing.available;
   }
 
-  bool get syncBusy => _session.busy || !accepting;
+  bool get authBusy => _session.busy || !accepting;
+  bool get syncing => _replication.syncing;
+  bool get syncBusy => _session.busy || _replication.syncing || !accepting;
   bool get syncApplyingRemote => _replication.applyingRemote;
   String? get syncError => _session.error ?? _replication.error;
   String? get syncAccountDisplayName => _session.account?.displayName;
@@ -185,6 +187,7 @@ final class AccountWorkspaceController extends ChangeNotifier {
 
   void startBackground() => _replication.start();
   void notifyLocalChange() => _replication.schedule();
+  void notifyRoutineLocalChange() => _replication.scheduleRoutine();
   Future<void> signIn({bool register = false, String? idpHint}) =>
       _track(_signIn(register: register, idpHint: idpHint));
   Future<void> _signIn({bool register = false, String? idpHint}) async {
@@ -269,7 +272,10 @@ final class AccountWorkspaceController extends ChangeNotifier {
 
   Future<void> signOut() => _track(_signOut());
   Future<void> _signOut() async {
+    if (!accepting || _session.busy) return;
     _stopCheckoutPolling();
+    _replication.cancel();
+    await _replication.pending;
     if (await _session.signOut()) {
       _replication.reset();
       _tools.clear();
@@ -299,6 +305,9 @@ final class AccountWorkspaceController extends ChangeNotifier {
     required String clientId,
     required bool allowInsecurePrivateNetwork,
   }) async {
+    if (!accepting || _session.busy) return false;
+    _replication.cancel();
+    await _replication.pending;
     final success = await _session.configure(
       SyncServiceConfiguration(
         cloudBaseUrl: cloudBaseUrl,
@@ -321,7 +330,7 @@ final class AccountWorkspaceController extends ChangeNotifier {
   Future<void> _synchronizeNow() async {
     if (!accepting) return;
     _session.error = null;
-    await _replication.synchronize();
+    await _replication.synchronize(manual: true);
   }
 
   Future<void> refreshSyncDevices() => _track(_tools.refreshDevices());
@@ -329,6 +338,9 @@ final class AccountWorkspaceController extends ChangeNotifier {
   Future<void> exportCloudAccountData() => _track(_tools.export());
   Future<bool> deleteCloudAccount() => _track(_deleteCloudAccount());
   Future<bool> _deleteCloudAccount() async {
+    if (!accepting || _session.busy) return false;
+    _replication.cancel();
+    await _replication.pending;
     final success = await _tools.delete();
     if (success) {
       _replication.reset();
@@ -406,11 +418,23 @@ final class AccountWorkspaceController extends ChangeNotifier {
     _changed();
   }
 
+  void abortNetworkForQuit() {
+    _stopCheckoutPolling();
+    _replication.cancel();
+    if (_session.service case final PortableOidcSyncService service) {
+      service.close(force: true);
+    }
+  }
+
   Future<void> suspend() async {
     _stopCheckoutPolling();
     _replication.cancel();
     final sessionDrain = _session.suspend();
-    await Future.wait<void>([sessionDrain, ..._pending.toList()]);
+    await Future.wait<void>([
+      sessionDrain,
+      _replication.pending,
+      ..._pending.toList(),
+    ]);
   }
 
   void resume() {

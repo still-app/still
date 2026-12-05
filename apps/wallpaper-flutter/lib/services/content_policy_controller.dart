@@ -41,6 +41,56 @@ class ContentPolicyController extends ChangeNotifier {
   bool isEnabled(String id) => activePluginId == id;
   bool hasSeen(String id) => _seenHistory.contains(id);
 
+  int? seenRank(String id) {
+    var index = 0;
+    for (final seen in _seenHistory) {
+      if (seen == id) return index;
+      index++;
+    }
+    return null;
+  }
+
+  Map<String, int> exportSeenRanks() {
+    if (_seenHistory.isEmpty) return const {};
+    final ranks = <String, int>{};
+    var index = 0;
+    for (final id in _seenHistory) {
+      ranks[id] = index++;
+    }
+    return ranks;
+  }
+
+  void ensureEmittedThrough(
+    Iterable<String> orderedIds,
+    String targetId, {
+    int tailBuffer = 24,
+  }) {
+    if (_disposed || _visible.contains(targetId)) return;
+    final list = orderedIds.toList(growable: false);
+    final targetIndex = list.indexOf(targetId);
+    if (targetIndex < 0) return;
+    final end = (targetIndex + tailBuffer).clamp(0, list.length);
+    var changed = false;
+    for (var i = 0; i < end; i++) {
+      final id = list[i];
+      if (_emitted.add(id)) {
+        _buffer.remove(id);
+        _visible.add(id);
+        _recordSeen(id);
+        changed = true;
+      } else if (!_visible.contains(id)) {
+        _buffer.remove(id);
+        _visible.add(id);
+        _recordSeen(id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      _continuation = null;
+      _notify();
+    }
+  }
+
   void restoreSeenHistory(Iterable<String> ids) {
     for (final raw in ids) {
       final id = raw.trim();

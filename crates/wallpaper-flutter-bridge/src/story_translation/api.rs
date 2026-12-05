@@ -1,7 +1,6 @@
 //! OpenAI-compatible chat transport. Local service is an explicit execution
 //! location, with loopback-only, proxy-free connections and no cloud fallback.
 use super::{Configuration, Execution};
-use crate::http_client::{self, HttpError, Method};
 use serde_json::{Value, json};
 use std::{
     net::SocketAddr,
@@ -12,6 +11,7 @@ use std::{
     time::Duration,
 };
 use url::{Host, Url};
+use wallpaper_host_support::http_client::{self, HttpError, Method};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(180);

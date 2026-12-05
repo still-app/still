@@ -265,15 +265,50 @@ jobs:
                       "sha256": sums[f"still-{tag}-linux-x64-portable.tar.xz"],
                       "packageType": "portable-tar-xz",
                   },
+                  "linux-portable": {
+                      "url": f"{base_url}/still-{tag}-linux-x64-portable.tar.xz",
+                      "sha256": sums[f"still-{tag}-linux-x64-portable.tar.xz"],
+                      "packageType": "portable-tar-xz",
+                  },
+                  "linux-appimage": {
+                      "url": f"{base_url}/still-{tag}-linux-x86_64.AppImage",
+                      "sha256": sums[f"still-{tag}-linux-x86_64.AppImage"],
+                      "packageType": "appimage",
+                  },
+                  "linux-deb": {
+                      "url": f"{base_url}/still-{tag}-linux-amd64.deb",
+                      "sha256": sums[f"still-{tag}-linux-amd64.deb"],
+                      "packageType": "deb",
+                  },
                   "macos": {
                       "url": f"{base_url}/still-{tag}-macos-universal.dmg",
                       "sha256": sums[f"still-{tag}-macos-universal.dmg"],
                       "packageType": "dmg",
                   },
+                  "macos-dmg": {
+                      "url": f"{base_url}/still-{tag}-macos-universal.dmg",
+                      "sha256": sums[f"still-{tag}-macos-universal.dmg"],
+                      "packageType": "dmg",
+                  },
+                  "macos-tarball": {
+                      "url": f"{base_url}/still-{tag}-macos-universal.tar.xz",
+                      "sha256": sums[f"still-{tag}-macos-universal.tar.xz"],
+                      "packageType": "app-tar-xz",
+                  },
                   "windows": {
                       "url": f"{base_url}/still-{tag}-windows-x64-setup.exe",
                       "sha256": sums[f"still-{tag}-windows-x64-setup.exe"],
                       "packageType": "installer-exe",
+                  },
+                  "windows-installer": {
+                      "url": f"{base_url}/still-{tag}-windows-x64-setup.exe",
+                      "sha256": sums[f"still-{tag}-windows-x64-setup.exe"],
+                      "packageType": "installer-exe",
+                  },
+                  "windows-portable": {
+                      "url": f"{base_url}/still-{tag}-windows-x64-portable.zip",
+                      "sha256": sums[f"still-{tag}-windows-x64-portable.zip"],
+                      "packageType": "portable-zip",
                   },
               },
           }

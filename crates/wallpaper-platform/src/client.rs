@@ -141,6 +141,9 @@ impl DriverClient {
         records.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(records)
     }
+    pub fn selection(&self) -> Result<store::Selection> {
+        store::selection(&self.paths.root)
+    }
     pub fn active(&self) -> Result<DriverSession> {
         match store::selection(&self.paths.root)? {
             Selection::Disabled => Err(invalid(

@@ -94,11 +94,12 @@ class _FakeBridge implements CoreBridge {
                 arguments['enabled'] as bool;
             return null;
           case 'create_instance':
-            final id = 'inst-${++_seq}';
+            final id = (arguments['id'] as String?) ?? 'inst-${++_seq}';
             instances.add({
               'id': id,
               'plugin_id': arguments['plugin_id'],
               'name': arguments['name'],
+              'content_id': arguments['content_id'],
               'plugin_version': '0.3.0',
               'enabled': true,
               'use_proxy': false,
@@ -163,21 +164,36 @@ void main() {
         'org.wallpaper.source.nasa-apod',
         'org.wallpaper.source.unsplash',
       ]);
+      expect(bridge.instances.map((e) => e['id']), [
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000002',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000003',
+      ]);
+      expect(bridge.instances.map((e) => e['content_id']), [
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000101',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000102',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000103',
+      ]);
       expect(bridge.pluginEnabled['org.wallpaper.source.bing'], isTrue);
       expect(bridge.pluginEnabled['org.wallpaper.source.nasa-apod'], isTrue);
       expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isTrue);
 
       final bingConfig =
-          bridge.savedConfigs.firstWhere((e) => e['id'] == 'inst-1')['config']
+          bridge.savedConfigs.firstWhere(
+                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
+              )['config']
               as Map;
       expect(bingConfig['market'], 'zh-CN');
       expect(bingConfig['quality'], 'uhd');
 
       final unsplashConfig =
-          bridge.savedConfigs.firstWhere((e) => e['id'] == 'inst-3')['config']
+          bridge.savedConfigs.firstWhere(
+                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000003',
+              )['config']
               as Map;
       expect(unsplashConfig['mode'], 'topic');
       expect(unsplashConfig['identifier'], 'wallpapers');
+      expect(unsplashConfig['order_by'], 'popular');
 
       // Second launch never recreates even if the user removed all instances.
       bridge.instances.clear();

@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-05
+
+### Fixed & Improved
+
+- **Gallery scroll position preservation**: Replaced the third-party `SliverMasonryGrid` with a deterministic native `SliverAspectMasonryGridDelegate` + `SliverGrid` layout, preserved visual scroll anchors across refreshes, reopens, and tab switches, and revealed the initial window upfront to stop unintended jumps back to the top.
+- **Unified desktop resolution & orientation filtering**: Added import resolution thresholds (`importMinResolution`, including a `2K+` quick chip) and landscape-only filtering (`importLandscapeOnly`) enforced both at Rust import ingestion (`wallpaper-sources`) and rotation planning (`wallpaper-storage`).
+- **Duplicate default sources & assets cleanup**: Switched built-in default source and content IDs to deterministic UUIDs, added structural deduplication in cloud sync, and added SQLite Schema Migration v13 to merge duplicate sources and clean duplicate assets automatically on startup.
+- **Unsplash curation quality (`v0.3.4`)**: Defaulted Unsplash browsing to `popular` with config schema migration (`1 -> 2`) and 12-locale labels.
+- **Tray "Open source" & Settings polish**: Added a cross-platform native tray `Open source` (`open_source`) action with platform icons on Windows, macOS, and Linux, added the corresponding Settings chip, and added the left-column `for Vespera` monoline vector dedication card with one-shot MG stroke choreography and zero idle CPU overhead.
+- **Release manifest variants**: Expanded `latest-release.json` platform keys in `.github/workflows/release.yml` for per-package-type in-app update selection across Windows, macOS, and Linux.
+
 ## [0.1.1] - 2026-12-04
 
 ### Fixed & Improved
@@ -27,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **LAN & Still Cloud sync**: Direct LAN pairing over mDNS + TLS 1.3 with 6-digit PINs, plus optional account sync and wallpaper relay via self-hosted or hosted [Still Cloud](https://github.com/still-app/still-cloud).
 - **12 UI languages**: English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português, Italiano, Русский, and العربية (RTL).
 
-[Unreleased]: https://github.com/still-app/still/compare/v0.1.1...main
+[Unreleased]: https://github.com/still-app/still/compare/v0.1.2...main
+[0.1.2]: https://github.com/still-app/still/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/still-app/still/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/still-app/still/releases/tag/v0.1.0

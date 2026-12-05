@@ -119,6 +119,7 @@ final class ApplicationPresentation {
         setWidgetEnabled: state.widgetsWorkspace.setPluginEnabled,
         onManageWidgets: () => state.selectPluginPage(widgets.route),
         widgetsChanges: state.widgetsWorkspace,
+        onManageAccountSync: () => state.selectSection(AppSection.accountSync),
       ),
     );
     contributions.attach(plugins);

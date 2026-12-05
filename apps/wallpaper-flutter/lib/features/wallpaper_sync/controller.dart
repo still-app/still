@@ -267,6 +267,11 @@ class WallpaperSyncController extends ChangeNotifier {
     _safeNotify();
   }
 
+  void abortNetworkForQuit() {
+    _outbox.cancelPending();
+    _runtime.abortNetwork();
+  }
+
   Future<void> suspend() async {
     if (_suspended) return;
     _suspended = true;
@@ -315,8 +320,11 @@ class WallpaperSyncController extends ChangeNotifier {
     }
   }
 
-  Future<void> applyPluginConfiguration(Map<String, Object?> config) async {
-    if (_disposed) return;
+  Future<void> migrateLegacyPluginConfigIfUnset(
+    Map<String, Object?> config,
+  ) async {
+    if (_disposed || config.isEmpty) return;
+    if (await File(store.stateFilePath).exists()) return;
     await initialize();
     if (_disposed) return;
     final merged = mergePluginConfigIntoSyncState(_state, config);
@@ -487,6 +495,26 @@ class WallpaperSyncController extends ChangeNotifier {
     await _updateState(_state.copyWith(receiveEnabled: enabled));
     _runtime.discovery.announceNow();
   }
+
+  String? get localDeviceAlias => _state.localDeviceAlias;
+
+  Future<void> setLocalDeviceAlias(String? alias) async {
+    final trimmed = alias?.trim();
+    final next = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    if (next == _state.localDeviceAlias) return;
+    await _updateState(
+      next == null
+          ? _state.copyWith(clearLocalDeviceAlias: true)
+          : _state.copyWith(localDeviceAlias: next),
+    );
+    _runtime.discovery.announceNow();
+  }
+
+  Future<void> setAutoSendDesktop(bool enabled) =>
+      _updateState(_state.copyWith(autoSendDesktop: enabled));
+
+  Future<void> setRespectManualOverride(bool enabled) =>
+      _updateState(_state.copyWith(respectManualOverride: enabled));
 
   Future<void> setAutoApplyLive(bool enabled) =>
       _updateState(_state.copyWith(autoApplyLive: enabled));

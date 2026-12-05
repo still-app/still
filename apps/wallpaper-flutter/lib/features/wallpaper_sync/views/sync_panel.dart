@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n.dart';
@@ -102,6 +104,11 @@ class WallpaperSyncPanel extends StatelessWidget {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 6),
+          _DeviceAliasField(
+            initialAlias: controller.localDeviceAlias ?? '',
+            onSubmitted: controller.setLocalDeviceAlias,
+          ),
+          const SizedBox(height: 8),
           StillGlassSwitchListTile(
             key: const ValueKey('wallpaper-sync-lan-switch'),
             contentPadding: EdgeInsets.zero,
@@ -130,6 +137,24 @@ class WallpaperSyncPanel extends StatelessWidget {
             subtitle: Text(l10n.wallpaperSyncReceiveSubtitle),
             value: controller.receiveEnabled,
             onChanged: controller.setReceiveEnabled,
+          ),
+          StillGlassSwitchListTile(
+            key: const ValueKey('wallpaper-sync-auto-send-switch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.publish_outlined),
+            title: Text(l10n.wallpaperSyncAutoSendDesktopTitle),
+            subtitle: Text(l10n.wallpaperSyncAutoSendDesktopSubtitle),
+            value: controller.autoSendDesktop,
+            onChanged: controller.setAutoSendDesktop,
+          ),
+          StillGlassSwitchListTile(
+            key: const ValueKey('wallpaper-sync-respect-manual-switch'),
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.touch_app_outlined),
+            title: Text(l10n.wallpaperSyncRespectManualTitle),
+            subtitle: Text(l10n.wallpaperSyncRespectManualSubtitle),
+            value: controller.respectManualOverride,
+            onChanged: controller.setRespectManualOverride,
           ),
         ],
       ),
@@ -358,6 +383,78 @@ class WallpaperSyncPanel extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _DeviceAliasField extends StatefulWidget {
+  const _DeviceAliasField({
+    required this.initialAlias,
+    required this.onSubmitted,
+  });
+
+  final String initialAlias;
+  final Future<void> Function(String?) onSubmitted;
+
+  @override
+  State<_DeviceAliasField> createState() => _DeviceAliasFieldState();
+}
+
+class _DeviceAliasFieldState extends State<_DeviceAliasField> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialAlias,
+  );
+  bool _dirty = false;
+
+  @override
+  void didUpdateWidget(covariant _DeviceAliasField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_dirty && widget.initialAlias != _controller.text) {
+      _controller.text = widget.initialAlias;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final trimmed = _controller.text.trim();
+    setState(() => _dirty = false);
+    await widget.onSubmitted(trimmed.isEmpty ? null : trimmed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Row(
+      children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('wallpaper-sync-device-alias-field'),
+            controller: _controller,
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: l10n.wallpaperSyncDeviceAliasLabel,
+              hintText: l10n.wallpaperSyncDeviceAliasHint,
+            ),
+            onChanged: (_) => setState(
+              () => _dirty = _controller.text.trim() != widget.initialAlias,
+            ),
+            onSubmitted: (_) => unawaited(_save()),
+          ),
+        ),
+        if (_dirty) ...[
+          const SizedBox(width: 8),
+          FilledButton.tonal(
+            key: const ValueKey('wallpaper-sync-device-alias-save'),
+            onPressed: () => unawaited(_save()),
+            child: Text(l10n.saveAction),
+          ),
+        ],
+      ],
     );
   }
 }

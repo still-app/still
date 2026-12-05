@@ -14,12 +14,14 @@ final class ApplicationPersistence extends ChangeNotifier {
     required this.snapshots,
     required this.beforeFlush,
     required this.onLocalChange,
+    this.onRoutineLocalChange,
     required this.onError,
   });
   final AppStateRepository repository;
   final ApplicationSnapshotReader snapshots;
   final Future<void> Function() beforeFlush;
   final VoidCallback onLocalChange;
+  final VoidCallback? onRoutineLocalChange;
   final void Function(String event, Object error) onError;
   final Set<Future<void>> _pending = {};
   Timer? _stateTimer, _settingsTimer;
@@ -42,6 +44,18 @@ final class ApplicationPersistence extends ChangeNotifier {
       () => unawaited(_save(false)),
     );
     onLocalChange();
+  }
+
+  /// Debounces routine background rotation state (history + last binding)
+  /// without forcing immediate cloud sync on every 30-second tick.
+  void scheduleRoutineState() {
+    if (!_accepting || _disposed || !_stateReady) return;
+    _stateTimer?.cancel();
+    _stateTimer = Timer(
+      const Duration(milliseconds: 500),
+      () => unawaited(_save(false)),
+    );
+    (onRoutineLocalChange ?? onLocalChange).call();
   }
 
   /// Debounces local-only UI state (scroll position, browse seed, seen history)

@@ -9,31 +9,29 @@ rust-version.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-image.workspace = true
-sha2.workspace = true
-base64.workspace = true
-ureq.workspace = true
-quick-xml.workspace = true
-rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring", "pem"] }
-x509-parser = { version = "0.18.1", features = ["verify"] }
-tempfile.workspace = true
-zip = { version = "2.4", default-features = false, features = ["deflate"] }
 age.workspace = true
 chrono = { workspace = true, features = ["clock"] }
+image.workspace = true
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "ring", "pem"] }
 serde.workspace = true
 serde_json.workspace = true
-uuid.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 url.workspace = true
+uuid.workspace = true
 wallpaper-core = { path = "../wallpaper-core" }
+wallpaper-host-support = { path = "../wallpaper-host-support" }
+wallpaper-imaging = { path = "../wallpaper-imaging" }
+wallpaper-platform = { path = "../wallpaper-platform" }
 wallpaper-plugin-registry = { path = "../wallpaper-plugin-registry" }
 wallpaper-plugin-sdk = { path = "../wallpaper-plugin-sdk" }
 wallpaper-source-host = { path = "../wallpaper-source-host" }
+wallpaper-sources = { path = "../wallpaper-sources" }
 wallpaper-storage = { path = "../wallpaper-storage" }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
+wallpaper-widgets = { path = "../wallpaper-widgets" }
+x509-parser = { version = "0.18.1", features = ["verify"] }
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-wat.workspace = true
-wallpaper-plugin-image-fit = { path = "../../plugins/image-fit" }
 tempfile.workspace = true
+wat.workspace = true

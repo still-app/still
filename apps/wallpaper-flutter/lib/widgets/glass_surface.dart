@@ -6,7 +6,7 @@ class StillGlassSurface extends StatelessWidget {
   const StillGlassSurface({
     required this.child,
     this.border,
-    this.blurSigma = 52,
+    this.blurSigma = 14,
     this.surfaceOpacity = 0.68,
     this.surfaceColor,
     this.foregroundColor,

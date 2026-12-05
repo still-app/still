@@ -9,16 +9,19 @@ import '../../../models/image_processor.dart';
 import '../../../models/wallpaper_asset.dart';
 import '../../../theme/still_design_system.dart';
 import '../../../widgets/wallpaper_image.dart';
+import 'dock_action_error.dart';
 
 class DockImageFitPanel extends StatelessWidget {
   const DockImageFitPanel({
     super.key,
     required this.preview,
     required this.asset,
+    this.actions,
     this.onClose,
   });
   final ImagePreviewCapability preview;
   final WallpaperAsset asset;
+  final WallpaperActions? actions;
   final VoidCallback? onClose;
 
   static IconData _iconForOption(ImageProcessingChoice option) {
@@ -48,68 +51,71 @@ class DockImageFitPanel extends StatelessWidget {
           for (final option in state.options)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
-              child: InkWell(
-                key: ValueKey('image-fit-${option.key}'),
-                onTap: state.canSelect
-                    ? () => preview.selectChoice(option)
-                    : null,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: option.key == state.choice?.key
-                        ? Colors.white.withValues(alpha: 0.14)
-                        : Colors.white.withValues(alpha: 0.04),
-                    border: Border.all(
-                      color: option.key == state.choice?.key
-                          ? Colors.white.withValues(alpha: 0.42)
-                          : Colors.white.withValues(alpha: 0.10),
-                      width: hairline,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: ValueKey('image-fit-${option.key}'),
+                  onTap: state.canSelect
+                      ? () => preview.selectChoice(option)
+                      : null,
+                  child: Ink(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _iconForOption(option),
-                        size: 18,
+                    decoration: BoxDecoration(
+                      color: option.key == state.choice?.key
+                          ? Colors.white.withValues(alpha: 0.14)
+                          : Colors.white.withValues(alpha: 0.04),
+                      border: Border.all(
                         color: option.key == state.choice?.key
-                            ? Colors.white
-                            : theme.colorScheme.onSurfaceVariant,
+                            ? Colors.white.withValues(alpha: 0.42)
+                            : Colors.white.withValues(alpha: 0.10),
+                        width: hairline,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              option.label(language),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: option.key == state.choice?.key
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                            if (option.description(language).isNotEmpty)
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _iconForOption(option),
+                          size: 18,
+                          color: option.key == state.choice?.key
+                              ? Colors.white
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
                               Text(
-                                option.description(language),
+                                option.label(language),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: option.key == state.choice?.key
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
                               ),
-                          ],
+                              if (option.description(language).isNotEmpty)
+                                Text(
+                                  option.description(language),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                      if (option.key == state.choice?.key)
-                        const Padding(
-                          padding: EdgeInsetsDirectional.only(start: 8),
-                          child: Icon(Icons.check, size: 16),
-                        ),
-                    ],
+                        if (option.key == state.choice?.key)
+                          const Padding(
+                            padding: EdgeInsetsDirectional.only(start: 8),
+                            child: Icon(Icons.check, size: 16),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -255,7 +261,10 @@ class DockImageFitPanel extends StatelessWidget {
                           key: const ValueKey('save-image-fit-default'),
                           onPressed: state.canSelect
                               ? () => unawaited(
-                                  preview.saveAsDefault(state.choice!),
+                                  _saveDefaultAndReapply(
+                                    context,
+                                    state.choice!,
+                                  ),
                                 )
                               : null,
                           style: OutlinedButton.styleFrom(
@@ -266,7 +275,9 @@ class DockImageFitPanel extends StatelessWidget {
                         ),
                       TextButton(
                         key: const ValueKey('reset-image-fit-preview'),
-                        onPressed: state.canSelect ? preview.resetChoice : null,
+                        onPressed: state.canSelect
+                            ? () => _resetChoiceAndReapply(context)
+                            : null,
                         style: TextButton.styleFrom(
                           minimumSize: const Size(0, 34),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -283,6 +294,51 @@ class DockImageFitPanel extends StatelessWidget {
       );
     },
   );
+
+  Future<void> _saveDefaultAndReapply(
+    BuildContext context,
+    ImageProcessingChoice choice,
+  ) async {
+    try {
+      await preview.saveAsDefault(choice);
+      final desktopActions = actions;
+      if (desktopActions != null &&
+          desktopActions.view.canSetDesktop &&
+          !desktopActions.view.applyingDesktop &&
+          desktopActions.isDesktop(asset, desktopActions.view.target)) {
+        await desktopActions.applyDesktop(
+          asset,
+          target: desktopActions.view.target,
+          choice: choice,
+        );
+      }
+    } catch (error) {
+      if (!context.mounted) return;
+      showWallpaperActionError(context, error);
+    }
+  }
+
+  void _resetChoiceAndReapply(BuildContext context) {
+    preview.resetChoice();
+    final desktopActions = actions;
+    if (desktopActions != null &&
+        desktopActions.view.canSetDesktop &&
+        !desktopActions.view.applyingDesktop &&
+        desktopActions.isDesktop(asset, desktopActions.view.target)) {
+      unawaited(
+        desktopActions
+            .applyDesktop(
+              asset,
+              target: desktopActions.view.target,
+              choice: null,
+            )
+            .catchError((Object error) {
+              if (!context.mounted) return;
+              showWallpaperActionError(context, error);
+            }),
+      );
+    }
+  }
 }
 
 class _ImageFitPreview extends StatefulWidget {
@@ -312,10 +368,13 @@ class _ImageFitPreviewState extends State<_ImageFitPreview> {
   Object? _error;
   int _generation = 0;
 
+  Timer? _renderTimer;
+
   @override
   void initState() {
     super.initState();
-    _startRender();
+    _rendering = widget.target != null;
+    _scheduleRender(immediate: true);
   }
 
   @override
@@ -325,8 +384,29 @@ class _ImageFitPreviewState extends State<_ImageFitPreview> {
         oldWidget.choice?.key != widget.choice?.key ||
         oldWidget.target?.id != widget.target?.id ||
         oldWidget.configurationRevision != widget.configurationRevision) {
-      _startRender();
+      _scheduleRender();
     }
+  }
+
+  @override
+  void dispose() {
+    _renderTimer?.cancel();
+    _renderTimer = null;
+    super.dispose();
+  }
+
+  void _scheduleRender({bool immediate = false}) {
+    _renderTimer?.cancel();
+    if (immediate) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startRender();
+      });
+      return;
+    }
+    _renderTimer = Timer(const Duration(milliseconds: 80), () {
+      _renderTimer = null;
+      if (mounted) _startRender();
+    });
   }
 
   void _startRender() {
@@ -437,7 +517,7 @@ class _ImageFitPreviewState extends State<_ImageFitPreview> {
         final image = WallpaperImage(
           path: _original ? widget.asset.assetPath : path,
           revision: _original ? widget.asset.contentHash : path,
-          cacheWidth: 1280,
+          cacheWidth: 720,
           fit: BoxFit.contain,
         );
         if (bounds.maxHeight < 170) {

@@ -1,6 +1,7 @@
 use super::{
-    RuleEvent, WallpaperResult, backups, content_policy, default_history_limit, enhancement,
-    library_metadata, plugin_ui, sources, story_translation, wallpaper_transactions, widgets,
+    RuleEvent, WallpaperResult, app_update, backups, content_policy, default_history_limit,
+    enhancement, library_metadata, plugin_ui, sources, story_translation, wallpaper_transactions,
+    widgets,
 };
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -9,6 +10,24 @@ use wallpaper_core::{
     RotationRule,
     automation::{AutomationConfig, LegacyRotationPreferences},
 };
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub(super) enum NativeDesktopCommand {
+    Capabilities,
+    ListDisplays,
+    CurrentDesktopWallpapers,
+    CaptureDesktopState,
+    RestoreDesktopState {
+        snapshot: serde_json::Value,
+    },
+    SetDesktop {
+        image: PathBuf,
+        placement: wallpaper_core::Placement,
+        #[serde(default)]
+        display: Option<String>,
+    },
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
@@ -221,6 +240,16 @@ pub(super) enum BridgeRequest {
         key: String,
         value: String,
     },
+    AppUpdate {
+        root: PathBuf,
+        #[serde(flatten)]
+        command: app_update::Command,
+    },
+    NativeDesktop {
+        #[serde(flatten)]
+        command: NativeDesktopCommand,
+    },
+    TrimMemory,
 }
 
 fn default_backfill_palette_limit() -> usize {

@@ -1,4 +1,5 @@
 pub mod library;
+pub mod metadata_cleanup;
 pub mod palette;
 pub mod portable;
 pub mod private_storage;

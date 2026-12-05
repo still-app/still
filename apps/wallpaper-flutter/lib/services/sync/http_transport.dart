@@ -30,11 +30,11 @@ class SyncHttpTransport {
   HttpClient _acquireClient() {
     if (!_usesDefaultHttpClient) {
       final client = _httpClientFactory();
-      client.connectionTimeout = const Duration(seconds: 12);
+      client.connectionTimeout = const Duration(seconds: 8);
       return client;
     }
     return _sharedClient ??= HttpClient()
-      ..connectionTimeout = const Duration(seconds: 12)
+      ..connectionTimeout = const Duration(seconds: 8)
       ..idleTimeout = const Duration(seconds: 45)
       ..maxConnectionsPerHost = 4;
   }
@@ -136,7 +136,7 @@ class SyncHttpTransport {
     required Future<StoredSyncSession> Function(StoredSyncSession)
     refreshSession,
     Map<String, Object?>? body,
-    Duration timeout = const Duration(seconds: 20),
+    Duration timeout = const Duration(seconds: 15),
     void Function(void Function())? registerAbort,
   }) async {
     final value = await authorizedJsonValue(
@@ -162,7 +162,7 @@ class SyncHttpTransport {
     refreshSession,
     Map<String, Object?>? body,
     bool allowEmpty = false,
-    Duration timeout = const Duration(seconds: 20),
+    Duration timeout = const Duration(seconds: 15),
     void Function(void Function())? registerAbort,
   }) async {
     final session = await resolveSession();
@@ -329,7 +329,7 @@ class SyncHttpTransport {
     String? bearerToken,
     Map<String, Object?>? body,
     bool allowEmpty = false,
-    Duration timeout = const Duration(seconds: 20),
+    Duration timeout = const Duration(seconds: 15),
     void Function(void Function())? registerAbort,
   }) async {
     final shared = _usesDefaultHttpClient;

@@ -17,6 +17,15 @@
     "identifier": {
       "label": "Tema, búsqueda o URL"
     },
+    "order_by": {
+      "label": "Orden",
+      "description": "Se aplica a los modos Tema y Feed; Popular prioriza fotografías seleccionadas.",
+      "options": {
+        "popular": "Popular (Selección)",
+        "latest": "Más recientes",
+        "oldest": "Más antiguas"
+      }
+    },
     "content_filter": {
       "label": "Filtro de contenido",
       "options": {

@@ -86,10 +86,13 @@ WallpaperAsset? resolveHistoryAsset({
   return null;
 }
 
-/// Windows exposes `DISPLAY#Default_Monitor#...` when monitors sleep or wake
-/// asynchronously during desktop rotation.
-bool isSyntheticFallbackDisplayId(String id) =>
-    id.toLowerCase().contains('display#default_monitor#');
+/// Windows exposes `DISPLAY#Default_Monitor#...` or `legacy_monitor_*` when
+/// monitors sleep, wake, or predate native EDID/device-path display IDs.
+bool isSyntheticFallbackDisplayId(String id) {
+  final lower = id.toLowerCase();
+  return lower.contains('display#default_monitor#') ||
+      lower.startsWith('legacy_monitor_');
+}
 
 /// Resolves a stored journal display ID against active [displays] and known
 /// legacy [aliases].

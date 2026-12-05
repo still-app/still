@@ -17,6 +17,15 @@
     "identifier": {
       "label": "Tópico, busca ou URL"
     },
+    "order_by": {
+      "label": "Ordem",
+      "description": "Aplica-se aos modos Tópico e Feed; Popular prioriza favoritos selecionados.",
+      "options": {
+        "popular": "Popular (Curadoria)",
+        "latest": "Mais recentes",
+        "oldest": "Mais antigas"
+      }
+    },
     "content_filter": {
       "label": "Filtro de conteúdo",
       "options": {

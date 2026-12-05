@@ -56,7 +56,7 @@ void main() {
       );
       expect(f.core.renders.single, containsPair('width', 1920));
       expect(f.core.renders.single, containsPair('height', 1200));
-      expect(f.core.renders.single, containsPair('preview_max_edge', 1600));
+      expect(f.core.renders.single, containsPair('preview_max_edge', 720));
       expect(f.preview.view.busy, isFalse);
       expect(f.core.writes, 0);
       expect(f.platform.calls, isEmpty);

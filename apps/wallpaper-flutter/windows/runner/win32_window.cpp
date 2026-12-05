@@ -20,7 +20,8 @@ namespace {
 
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
-constexpr int kResizeBorderThickness = 8;
+constexpr int kResizeBorderThickness = 6;
+constexpr int kTopResizeBorderThickness = 4;
 
 /// Registry key for app theme preference.
 ///
@@ -246,12 +247,13 @@ Win32Window::MessageHandler(HWND hwnd,
       GetWindowRect(hwnd, &window_rect);
       const double scale_factor = GetDpiForWindow(hwnd) / 96.0;
       const int resize_border = Scale(kResizeBorderThickness, scale_factor);
+      const int top_resize_border = Scale(kTopResizeBorderThickness, scale_factor);
       const int pointer_x = GET_X_LPARAM(lparam);
       const int pointer_y = GET_Y_LPARAM(lparam);
 
       const bool left = pointer_x < window_rect.left + resize_border;
       const bool right = pointer_x >= window_rect.right - resize_border;
-      const bool top = pointer_y < window_rect.top + resize_border;
+      const bool top = pointer_y < window_rect.top + top_resize_border;
       const bool bottom = pointer_y >= window_rect.bottom - resize_border;
 
       if (top && left) return HTTOPLEFT;
@@ -284,11 +286,15 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
     case WM_SIZE: {
+      if (wparam == SIZE_MINIMIZED) {
+        return 0;
+      }
       RECT rect = GetClientArea();
-      if (child_content_ != nullptr) {
-        // Size and position the child window.
-        MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
-                   rect.bottom - rect.top, TRUE);
+      const int width = rect.right - rect.left;
+      const int height = rect.bottom - rect.top;
+      if (child_content_ != nullptr && width > 0 && height > 0) {
+        // Size and position the child window only when non-minimized with valid area.
+        MoveWindow(child_content_, rect.left, rect.top, width, height, TRUE);
       }
       return 0;
     }

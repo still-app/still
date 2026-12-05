@@ -58,10 +58,16 @@ class StillApp extends StatefulWidget {
 class _StillAppState extends State<StillApp> {
   late final StillAppState _state;
   late final ApplicationPresentation _presentation;
+  late final int _defaultImageCacheMaxEntries;
+  late final int _defaultImageCacheMaxBytes;
+  Timer? _backgroundTrimTimer;
 
   @override
   void initState() {
     super.initState();
+    final imageCache = PaintingBinding.instance.imageCache;
+    _defaultImageCacheMaxEntries = imageCache.maximumSize;
+    _defaultImageCacheMaxBytes = imageCache.maximumSizeBytes;
     _state = StillAppState(
       wallpaperService: widget.wallpaperService,
       stateRepository: widget.stateRepository,
@@ -77,6 +83,8 @@ class _StillAppState extends State<StillApp> {
     _presentation = ApplicationPresentation(_state);
     _state.settingsWorkspace.locale.addListener(_syncNativeLocale);
     _syncNativeLocale();
+    WindowControl.windowVisible.addListener(_handleWindowVisibilityChanged);
+    _handleWindowVisibilityChanged();
     WindowControl.setSystemEventHandlers(
       onSystemWake: _state.handleSystemResume,
       onDisplaysChanged: _state.handleDisplayMetricsChanged,
@@ -94,15 +102,53 @@ class _StillAppState extends State<StillApp> {
     if (widget.initialLaunchArguments.isNotEmpty)
       await _state.handleExternalCommand(widget.initialLaunchArguments);
     if (mounted) await widget.onInitialized?.call();
+    if (mounted && !WindowControl.windowVisible.value) {
+      _reclaimHiddenMemory();
+    }
   }
 
   @override
   void dispose() {
+    _backgroundTrimTimer?.cancel();
+    _backgroundTrimTimer = null;
+    WindowControl.windowVisible.removeListener(_handleWindowVisibilityChanged);
     WindowControl.clearSystemEventHandlers();
     _state.settingsWorkspace.locale.removeListener(_syncNativeLocale);
+    final imageCache = PaintingBinding.instance.imageCache;
+    imageCache.maximumSize = _defaultImageCacheMaxEntries;
+    imageCache.maximumSizeBytes = _defaultImageCacheMaxBytes;
     _presentation.dispose();
     _state.dispose();
     super.dispose();
+  }
+
+  void _reclaimHiddenMemory() {
+    if (!mounted || WindowControl.windowVisible.value) return;
+    final imageCache = PaintingBinding.instance.imageCache;
+    imageCache.maximumSize = 0;
+    imageCache.maximumSizeBytes = 0;
+    imageCache.clear();
+    imageCache.clearLiveImages();
+    unawaited(_state.trimMemory().whenComplete(WindowControl.trimWorkingSet));
+  }
+
+  void _handleWindowVisibilityChanged() {
+    final visible = WindowControl.windowVisible.value;
+    _state.setWindowVisible(visible);
+    if (visible) {
+      _backgroundTrimTimer?.cancel();
+      _backgroundTrimTimer = null;
+      final imageCache = PaintingBinding.instance.imageCache;
+      imageCache.maximumSize = _defaultImageCacheMaxEntries;
+      imageCache.maximumSizeBytes = _defaultImageCacheMaxBytes;
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reclaimHiddenMemory());
+    _backgroundTrimTimer?.cancel();
+    _backgroundTrimTimer = Timer(
+      const Duration(milliseconds: 1500),
+      _reclaimHiddenMemory,
+    );
   }
 
   void _syncNativeLocale() {
@@ -121,30 +167,41 @@ class _StillAppState extends State<StillApp> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<Locale?>(
-      valueListenable: _state.settingsWorkspace.locale,
-      builder: (context, locale, _) => MaterialApp(
-        onGenerateTitle: (context) => context.l10n.appName,
-        debugShowCheckedModeBanner: false,
-        locale: locale,
-        localizationsDelegates: const [
-          AppLocalizations.delegate,
-          ...GlobalMaterialLocalizations.delegates,
-        ],
-        supportedLocales: AppLocalizations.supportedLocales,
-        localeResolutionCallback: (preferred, _) =>
-            resolveSupportedLocale(preferred?.toLanguageTag()),
-        theme: StillTheme.build(Brightness.light),
-        darkTheme: StillTheme.build(Brightness.dark),
-        themeMode: ThemeMode.system,
-        home: ListenableBuilder(
-          listenable: _state.pluginsWorkspace,
-          builder: (context, _) => PluginI18nScope(
-            registry: _state.pluginsWorkspace.i18n,
-            child: MaterialStillShell(
-              state: _state,
-              contributions: _presentation.contributions,
-            ),
+    return ValueListenableBuilder<bool>(
+      valueListenable: WindowControl.windowVisible,
+      builder: (context, visible, child) =>
+          TickerMode(enabled: visible, child: child!),
+      child: ValueListenableBuilder<Locale?>(
+        valueListenable: _state.settingsWorkspace.locale,
+        builder: (context, locale, _) => MaterialApp(
+          onGenerateTitle: (context) => context.l10n.appName,
+          debugShowCheckedModeBanner: false,
+          locale: locale,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          localeResolutionCallback: (preferred, _) =>
+              resolveSupportedLocale(preferred?.toLanguageTag()),
+          theme: StillTheme.build(Brightness.light),
+          darkTheme: StillTheme.build(Brightness.dark),
+          themeMode: ThemeMode.system,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: WindowControl.windowVisible,
+            builder: (context, visible, _) {
+              if (!visible) return const SizedBox.shrink();
+              return ListenableBuilder(
+                listenable: _state.pluginsWorkspace,
+                builder: (context, _) => PluginI18nScope(
+                  registry: _state.pluginsWorkspace.i18n,
+                  child: MaterialStillShell(
+                    state: _state,
+                    contributions: _presentation.contributions,
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),

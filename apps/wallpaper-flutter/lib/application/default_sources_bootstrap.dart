@@ -9,6 +9,8 @@ const String defaultSourcesBootstrapSettingKey = 'sources.default_bootstrap_v1';
 class DefaultSourceSpec {
   const DefaultSourceSpec({
     required this.pluginId,
+    required this.defaultInstanceId,
+    required this.defaultContentId,
     required this.enName,
     required this.zhName,
     required this.enContentName,
@@ -17,6 +19,8 @@ class DefaultSourceSpec {
   });
 
   final String pluginId;
+  final String defaultInstanceId;
+  final String defaultContentId;
   final String enName;
   final String zhName;
   final String enContentName;
@@ -57,6 +61,8 @@ Future<bool> bootstrapDefaultSources({
   final specs = <DefaultSourceSpec>[
     DefaultSourceSpec(
       pluginId: 'org.wallpaper.source.bing',
+      defaultInstanceId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
+      defaultContentId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000101',
       enName: 'Bing',
       zhName: '必应每日壁纸',
       enContentName: 'Daily',
@@ -65,6 +71,8 @@ Future<bool> bootstrapDefaultSources({
     ),
     const DefaultSourceSpec(
       pluginId: 'org.wallpaper.source.nasa-apod',
+      defaultInstanceId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000002',
+      defaultContentId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000102',
       enName: 'NASA APOD',
       zhName: 'NASA 每日天文一图',
       enContentName: 'Archive',
@@ -73,6 +81,8 @@ Future<bool> bootstrapDefaultSources({
     ),
     const DefaultSourceSpec(
       pluginId: 'org.wallpaper.source.unsplash',
+      defaultInstanceId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000003',
+      defaultContentId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000103',
       enName: 'Unsplash',
       zhName: 'Unsplash',
       enContentName: 'Wallpapers',
@@ -80,6 +90,7 @@ Future<bool> bootstrapDefaultSources({
       config: {
         'mode': 'topic',
         'identifier': 'wallpapers',
+        'order_by': 'popular',
         'content_filter': 'high',
       },
     ),
@@ -97,8 +108,10 @@ Future<bool> bootstrapDefaultSources({
     });
     final instanceId = await bridge.request('sources', {
       'command': 'create_instance',
+      'id': spec.defaultInstanceId,
       'plugin_id': spec.pluginId,
       'name': name,
+      'content_id': spec.defaultContentId,
       'content_name': contentName,
       'create_default_content': true,
     });

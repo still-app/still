@@ -96,6 +96,9 @@ fn run_headless(paths: PortablePaths) -> Result<(), String> {
 }
 
 fn main() {
+    #[cfg(windows)]
+    wallpaper_platform::windows_native::enable_per_monitor_dpi_awareness();
+
     let Ok(options) = parse_args() else {
         std::process::exit(2);
     };

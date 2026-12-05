@@ -1,0 +1,30 @@
+[package]
+name = "wallpaper-imaging"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+url.workspace = true
+uuid.workspace = true
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+wallpaper-core = { path = "../wallpaper-core" }
+wallpaper-host-support = { path = "../wallpaper-host-support" }
+wallpaper-plugin-registry = { path = "../wallpaper-plugin-registry" }
+wallpaper-plugin-sdk = { path = "../wallpaper-plugin-sdk" }
+wallpaper-storage = { path = "../wallpaper-storage" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true
+wallpaper-plugin-image-fit = { path = "../../plugins/image-fit" }
+wat.workspace = true

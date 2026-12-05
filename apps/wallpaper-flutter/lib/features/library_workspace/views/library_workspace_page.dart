@@ -4,7 +4,6 @@ import 'dart:ui' show ImageFilter, TileMode;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../capabilities/image_preview.dart';
@@ -16,6 +15,7 @@ import '../../../widgets/glass_surface.dart';
 import '../../../widgets/wallpaper_image.dart';
 import '../controller.dart';
 import '../presentation/slots.dart';
+import 'aspect_masonry_layout.dart';
 import 'library_toolbar.dart';
 import 'tile_guide_frame.dart';
 import 'wallpaper_detail_card.dart';
@@ -79,10 +79,16 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
   late double _lastScrollOffset = widget.controller.scrollOffsetFor(
     widget.view.activeView,
   );
+  late int _lastHandledScrollRequest =
+      widget.controller.scrollRequestListenable.value;
+  bool _needsSavedOffsetRestore = false;
   Size? _viewport;
   @override
   void initState() {
     super.initState();
+    _needsSavedOffsetRestore =
+        widget.view.visible.isEmpty &&
+        widget.controller.scrollOffsetFor(widget.view.activeView) > 0;
     _scroll.addListener(_scrolled);
     widget.controller.scrollRequestListenable.addListener(_revealSelected);
     _scheduleLoad();
@@ -95,18 +101,178 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
       oldWidget.controller.scrollRequestListenable.removeListener(
         _revealSelected,
       );
+      _lastHandledScrollRequest =
+          widget.controller.scrollRequestListenable.value;
       widget.controller.scrollRequestListenable.addListener(_revealSelected);
     }
     if (oldWidget.view.activeView != widget.view.activeView) {
       _dockControlsOpen.value = false;
+      _needsSavedOffsetRestore =
+          widget.view.visible.isEmpty &&
+          widget.controller.scrollOffsetFor(widget.view.activeView) > 0;
     }
-    if (_tileKeys.length > widget.view.visible.length + 64) {
-      final keepIds = {for (final asset in widget.view.visible) asset.id};
-      _tileKeys.removeWhere((id, _) => !keepIds.contains(id));
+    _preserveScrollAcrossUpdate(oldWidget);
+    if (_tileKeys.length >
+        widget.view.visible.length + widget.view.earlierVisible.length + 64) {
+      final keepKeys = <String>{
+        for (var i = 0; i < widget.view.visible.length; i++)
+          _tileMapKey('forward', i, widget.view.visible[i].id),
+        for (var i = 0; i < widget.view.earlierVisible.length; i++)
+          _tileMapKey('earlier', i, widget.view.earlierVisible[i].id),
+      };
+      _tileKeys.removeWhere((key, _) => !keepKeys.contains(key));
     }
   }
 
+  void _preserveScrollAcrossUpdate(_LibrarySurface oldWidget) {
+    if (_needsSavedOffsetRestore && widget.view.visible.isNotEmpty) {
+      _needsSavedOffsetRestore = false;
+      final savedOffset = widget.controller.scrollOffsetFor(
+        widget.view.activeView,
+      );
+      if (savedOffset > 0 &&
+          widget.view.scrollRequestVersion == _lastHandledScrollRequest) {
+        final expectedRequest = widget.view.scrollRequestVersion;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted ||
+              !_scroll.hasClients ||
+              _lastHandledScrollRequest != expectedRequest ||
+              widget.controller.scrollRequestListenable.value !=
+                  expectedRequest) {
+            return;
+          }
+          final clamped = savedOffset.clamp(
+            _scroll.position.minScrollExtent,
+            _scroll.position.maxScrollExtent,
+          );
+          if ((_scroll.offset - clamped).abs() > 0.5) {
+            _scroll.jumpTo(clamped.toDouble());
+          }
+        });
+      }
+      return;
+    }
+    final viewportWidth = _viewport?.width;
+    if (oldWidget.view.activeView != widget.view.activeView ||
+        oldWidget.view.visible.isEmpty ||
+        widget.view.visible.isEmpty ||
+        listEquals(oldWidget.view.visible, widget.view.visible) ||
+        !_scroll.hasClients ||
+        _scroll.offset <= 0 ||
+        viewportWidth == null ||
+        viewportWidth <= 0 ||
+        widget.view.scrollRequestVersion !=
+            oldWidget.view.scrollRequestVersion) {
+      return;
+    }
+    final oldLayout = SliverAspectMasonryGridLayout(
+      crossAxisCount: masonryColumnsForExtent(
+        viewportWidth,
+        oldWidget.view.tileSize,
+      ),
+      crossAxisExtent: viewportWidth,
+      aspectRatios: [for (final a in oldWidget.view.visible) a.tileAspectRatio],
+      reverseCrossAxis: false,
+    );
+    final newLayout = SliverAspectMasonryGridLayout(
+      crossAxisCount: masonryColumnsForExtent(
+        viewportWidth,
+        widget.view.tileSize,
+      ),
+      crossAxisExtent: viewportWidth,
+      aspectRatios: [for (final a in widget.view.visible) a.tileAspectRatio],
+      reverseCrossAxis: false,
+    );
+    final currentOffset = _scroll.offset;
+    final oldAnchorIndex = oldLayout
+        .getMinChildIndexForScrollOffset(currentOffset)
+        .clamp(0, oldWidget.view.visible.length - 1);
+    final oldAnchorTop = oldLayout.scrollOffsetForIndex(oldAnchorIndex);
+    final oldAnchorId = oldWidget.view.visible[oldAnchorIndex].id;
+
+    if (oldAnchorIndex < widget.view.visible.length &&
+        widget.view.visible[oldAnchorIndex].id == oldAnchorId &&
+        (newLayout.scrollOffsetForIndex(oldAnchorIndex) - oldAnchorTop).abs() <
+            0.5) {
+      return;
+    }
+
+    int? newAnchorIndex;
+    var bestDistance = widget.view.visible.length + 1;
+    for (var i = 0; i < widget.view.visible.length; i++) {
+      if (widget.view.visible[i].id != oldAnchorId) continue;
+      final distance = (i - oldAnchorIndex).abs();
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        newAnchorIndex = i;
+      }
+    }
+    var referenceOldTop = oldAnchorTop;
+    if (newAnchorIndex == null) {
+      final newIndexById = <String, int>{};
+      for (var i = 0; i < widget.view.visible.length; i++) {
+        newIndexById.putIfAbsent(widget.view.visible[i].id, () => i);
+      }
+      for (var i = oldAnchorIndex + 1; i < oldWidget.view.visible.length; i++) {
+        final match = newIndexById[oldWidget.view.visible[i].id];
+        if (match != null) {
+          newAnchorIndex = match;
+          referenceOldTop = oldLayout.scrollOffsetForIndex(i);
+          break;
+        }
+      }
+    }
+    if (newAnchorIndex == null) return;
+
+    final targetOffset =
+        newLayout.scrollOffsetForIndex(newAnchorIndex) +
+        (currentOffset - referenceOldTop);
+    final expectedRequest = widget.view.scrollRequestVersion;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_scroll.hasClients ||
+          _lastHandledScrollRequest != expectedRequest ||
+          widget.controller.scrollRequestListenable.value != expectedRequest) {
+        return;
+      }
+      final clamped = targetOffset.clamp(
+        _scroll.position.minScrollExtent,
+        _scroll.position.maxScrollExtent,
+      );
+      if ((_scroll.offset - clamped).abs() > 0.5) {
+        _scroll.jumpTo(clamped.toDouble());
+      }
+    });
+  }
+
+  static String _tileMapKey(String bucket, int index, String id) =>
+      '$bucket:$index:$id';
+
+  GlobalKey _keyForTile(String bucket, int index, String id) =>
+      _tileKeys.putIfAbsent(
+        _tileMapKey(bucket, index, id),
+        () => GlobalKey(debugLabel: 'tile-$bucket-$index-$id'),
+      );
+
+  BuildContext? _selectedTileContext(WallpaperAsset selected) {
+    final slot = widget.controller.selectedSlotIndex;
+    if (slot >= 0) {
+      final slotCtx =
+          _tileKeys[_tileMapKey('forward', slot, selected.id)]?.currentContext;
+      if (slotCtx != null) return slotCtx;
+    }
+    for (final entry in _tileKeys.entries) {
+      if (entry.key.endsWith(':${selected.id}') &&
+          entry.value.currentContext != null) {
+        return entry.value.currentContext;
+      }
+    }
+    return null;
+  }
+
   void _revealSelected() {
+    _lastHandledScrollRequest = widget.controller.scrollRequestListenable.value;
+    _needsSavedOffsetRestore = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final view = widget.controller.view;
@@ -115,7 +281,7 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
       final duration = MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 280);
-      final targetContext = _tileKeys[selected.id]?.currentContext;
+      final targetContext = _selectedTileContext(selected);
       if (targetContext != null) {
         unawaited(
           Scrollable.ensureVisible(
@@ -128,12 +294,33 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
         return;
       }
       if (!_scroll.hasClients) return;
-      final index = view.selectedIndex;
+      final index =
+          (widget.controller.selectedSlotIndex >= 0 &&
+              widget.controller.selectedSlotIndex < view.visible.length &&
+              view.visible[widget.controller.selectedSlotIndex].id ==
+                  selected.id)
+          ? widget.controller.selectedSlotIndex
+          : view.selectedIndex;
       final total = view.visible.length;
       if (index < 0 || total <= 1) return;
       final maxExtent = _scroll.position.maxScrollExtent;
       if (maxExtent <= 0) return;
-      final estimated = (index / (total - 1) * maxExtent).clamp(0.0, maxExtent);
+      final viewportWidth = _viewport?.width;
+      final double estimated;
+      if (viewportWidth != null && viewportWidth > 0) {
+        final layout = SliverAspectMasonryGridLayout(
+          crossAxisCount: masonryColumnsForExtent(viewportWidth, view.tileSize),
+          crossAxisExtent: viewportWidth,
+          aspectRatios: [for (final a in view.visible) a.tileAspectRatio],
+          reverseCrossAxis: false,
+        );
+        estimated =
+            (layout.scrollOffsetForIndex(index) -
+                    _scroll.position.viewportDimension * 0.22)
+                .clamp(0.0, maxExtent);
+      } else {
+        estimated = (index / (total - 1) * maxExtent).clamp(0.0, maxExtent);
+      }
       if (duration == Duration.zero) {
         _scroll.jumpTo(estimated);
       } else {
@@ -146,7 +333,7 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
               )
               .then((_) {
                 if (!mounted) return;
-                final mountedContext = _tileKeys[selected.id]?.currentContext;
+                final mountedContext = _selectedTileContext(selected);
                 if (mountedContext != null) {
                   unawaited(
                     Scrollable.ensureVisible(
@@ -163,9 +350,6 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
     });
   }
 
-  GlobalKey _keyForTile(String id) =>
-      _tileKeys.putIfAbsent(id, () => GlobalKey(debugLabel: 'tile-$id'));
-
   @override
   void dispose() {
     widget.controller.scrollRequestListenable.removeListener(_revealSelected);
@@ -176,6 +360,11 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
 
   void _scrolled() {
     final isHome = widget.view.activeView == LibraryView.home;
+    if (widget.view.visible.isEmpty ||
+        (isHome && widget.controller.bootstrapping)) {
+      _scheduleLoad();
+      return;
+    }
     final offset = _scroll.offset;
     if (isHome && (offset < _lastScrollOffset - 4 || offset < 0)) {
       _userScrolledUp = true;
@@ -345,7 +534,8 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
                                       .isNotEmpty)
                                 _WallpaperMasonry(
                                   controller: widget.controller,
-                                  tileKeyFor: _keyForTile,
+                                  tileKeyFor: (index, id) =>
+                                      _keyForTile('earlier', index, id),
                                   wallpapers:
                                       widget.controller.view.earlierVisible,
                                   allowEmptyPlaceholder: false,
@@ -355,7 +545,8 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
                                     ? _centerKey
                                     : null,
                                 controller: widget.controller,
-                                tileKeyFor: _keyForTile,
+                                tileKeyFor: (index, id) =>
+                                    _keyForTile('forward', index, id),
                                 wallpapers: widget.controller.view.visible,
                               ),
                               if (widget.view.activeView == LibraryView.home)
@@ -564,40 +755,9 @@ class _WallpaperMasonry extends StatelessWidget {
   });
 
   final LibraryWorkspaceController controller;
-  final GlobalKey Function(String id) tileKeyFor;
+  final GlobalKey Function(int index, String id) tileKeyFor;
   final List<WallpaperAsset> wallpapers;
   final bool allowEmptyPlaceholder;
-
-  static int _columnsForExtent(double width, String tileSize) {
-    return switch (tileSize) {
-      'large' =>
-        width >= 2400
-            ? 4
-            : width >= 1600
-            ? 3
-            : width >= 900
-            ? 2
-            : 1,
-      'compact' =>
-        width >= 2560
-            ? 6
-            : width >= 1920
-            ? 5
-            : width >= 1280
-            ? 4
-            : width >= 760
-            ? 3
-            : 2,
-      _ =>
-        width >= 2400
-            ? 5
-            : width >= 1600
-            ? 4
-            : width >= 900
-            ? 3
-            : 2,
-    };
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -666,42 +826,45 @@ class _WallpaperMasonry extends StatelessWidget {
     final totalCount = wallpapers.length;
     final playing = controller.view.playing;
     final tileSize = controller.view.tileSize;
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final columnCount = _columnsForExtent(
-          constraints.crossAxisExtent,
-          tileSize,
-        );
-        final indices = {
-          for (var index = 0; index < wallpapers.length; index++)
-            'wallpaper-${wallpapers[index].id}': index,
-        };
-        return SliverMasonryGrid(
-          gridDelegate: SliverSimpleGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columnCount,
-          ),
-          delegate: SliverChildBuilderDelegate(
-            (context, index) {
-              final asset = wallpapers[index];
-              return _MasonryImage(
-                key: ValueKey('wallpaper-${asset.id}'),
-                tileKey: tileKeyFor(asset.id),
-                asset: asset,
-                positionIndex: index + 1,
-                totalCount: totalCount,
-                playing: playing,
-                selectionListenable: controller.selectionFor(asset.id),
-                onTap: () => controller.toggleSelection(asset.id),
-                onFavorite: () => controller.toggleFavorite(asset.id),
-              );
-            },
-            childCount: wallpapers.length,
-            addAutomaticKeepAlives: false,
-            findChildIndexCallback: (key) =>
-                key is ValueKey<String> ? indices[key.value] : null,
-          ),
-        );
-      },
+    final indices = {
+      for (var index = 0; index < wallpapers.length; index++)
+        'wallpaper-$index-${wallpapers[index].id}': index,
+    };
+    final firstSlotByAssetId = <String, int>{};
+    for (var index = 0; index < wallpapers.length; index++) {
+      firstSlotByAssetId.putIfAbsent(wallpapers[index].id, () => index);
+    }
+    final aspectRatios = List<double>.generate(
+      wallpapers.length,
+      (index) => wallpapers[index].tileAspectRatio,
+      growable: false,
+    );
+    return SliverGrid(
+      gridDelegate: SliverAspectMasonryGridDelegate(
+        aspectRatios: aspectRatios,
+        tileSize: tileSize,
+      ),
+      delegate: SliverChildBuilderDelegate(
+        (context, index) {
+          final asset = wallpapers[index];
+          return _MasonryImage(
+            key: ValueKey('wallpaper-$index-${asset.id}'),
+            tileKey: tileKeyFor(index, asset.id),
+            isPrimaryAssetSlot: firstSlotByAssetId[asset.id] == index,
+            asset: asset,
+            positionIndex: index + 1,
+            totalCount: totalCount,
+            playing: playing,
+            selectionListenable: controller.selectionFor(asset.id),
+            onTap: () => controller.toggleSelection(asset.id, slotIndex: index),
+            onFavorite: () => controller.toggleFavorite(asset.id),
+          );
+        },
+        childCount: wallpapers.length,
+        addAutomaticKeepAlives: false,
+        findChildIndexCallback: (key) =>
+            key is ValueKey<String> ? indices[key.value] : null,
+      ),
     );
   }
 }
@@ -709,6 +872,7 @@ class _WallpaperMasonry extends StatelessWidget {
 class _MasonryImage extends StatelessWidget {
   const _MasonryImage({
     required this.tileKey,
+    required this.isPrimaryAssetSlot,
     required this.asset,
     required this.positionIndex,
     required this.totalCount,
@@ -720,6 +884,7 @@ class _MasonryImage extends StatelessWidget {
   });
 
   final GlobalKey tileKey;
+  final bool isPrimaryAssetSlot;
   final WallpaperAsset asset;
   final int positionIndex;
   final int totalCount;
@@ -746,6 +911,7 @@ class _MasonryImage extends StatelessWidget {
         onFavorite: onFavorite,
       ),
       builder: (context, selected, child) => Semantics(
+        key: isPrimaryAssetSlot ? ValueKey('wallpaper-${asset.id}') : null,
         button: true,
         selected: selected,
         label: asset.title,
@@ -813,7 +979,7 @@ class _MasonryTileSurfaceState extends State<_MasonryTileSurface> {
             final thumbScale = maxEdge > 1280 ? 1280 / maxEdge : 1.0;
             final estimatedThumbWidth = (sourceWidth * thumbScale).round();
             // Buckets avoid repeated decodes during the dock's layout animation.
-            final maxDecodeWidth = sourceWidth.clamp(256, 1920);
+            final maxDecodeWidth = sourceWidth.clamp(256, 768);
             final decodeWidth =
                 (((sourceWidth * coverScale).ceil() + 127) ~/ 128 * 128).clamp(
                   256,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -15,6 +16,7 @@ import '../../services/local_library_repository.dart';
 import '../../services/local_taste_profile.dart';
 import '../../services/source_manager.dart';
 import '../../services/wallpaper_history_projection.dart';
+import '../settings_workspace/preferences.dart';
 import 'catalog.dart';
 import 'core_sync.dart';
 import 'dock_slices.dart';
@@ -24,6 +26,7 @@ import 'view_state.dart';
 import 'watch_coordinator.dart';
 
 export 'catalog.dart' show LibraryCatalogSnapshot;
+export 'core_sync.dart' show CoreHistoryEvent;
 export 'dock_slices.dart';
 export 'view_state.dart';
 
@@ -46,6 +49,7 @@ class LibraryWorkspaceController extends ChangeNotifier {
     (int, int) Function()? primaryDisplaySize,
     LocalTasteProfile? tasteProfile,
     bool Function()? isBootstrapping,
+    ValueListenable<SettingsPreferences>? preferencesListenable,
     String Function()? tileSize,
     void Function(String)? onTileSizeChanged,
     VoidCallback? onLocalPersistenceChanged,
@@ -58,10 +62,13 @@ class LibraryWorkspaceController extends ChangeNotifier {
        _coreHidden = CoreHiddenAssets(core),
        _primaryDisplaySize = primaryDisplaySize,
        _isBootstrapping = isBootstrapping,
+       _preferencesListenable = preferencesListenable,
        _tileSize = tileSize,
+       _lastObservedTileSize = preferencesListenable?.value.galleryTileSize,
        _onTileSizeChanged = onTileSizeChanged,
        _onLocalPersistenceChanged = onLocalPersistenceChanged,
        taste = tasteProfile ?? LocalTasteProfile(storagePath: '') {
+    _preferencesListenable?.addListener(_preferencesChanged);
     _catalog = LibraryCatalog(metadata: metadata, initialAssets: initialAssets);
     _catalog.setSourceLabels(_sources);
     _coreSync = LibraryCoreSync(
@@ -104,15 +111,31 @@ class LibraryWorkspaceController extends ChangeNotifier {
   final Set<String> _banned = {};
   final (int, int) Function()? _primaryDisplaySize;
   final bool Function()? _isBootstrapping;
+  final ValueListenable<SettingsPreferences>? _preferencesListenable;
   final String Function()? _tileSize;
+  String? _lastObservedTileSize;
   final void Function(String)? _onTileSizeChanged;
   final VoidCallback? _onLocalPersistenceChanged;
   bool get bootstrapping => _isBootstrapping?.call() ?? false;
-  String get tileSize => _tileSize?.call() ?? 'comfortable';
+  String get tileSize =>
+      _tileSize?.call() ??
+      _preferencesListenable?.value.galleryTileSize ??
+      'comfortable';
+
+  void _preferencesChanged() {
+    if (_disposed) return;
+    final next = _preferencesListenable?.value.galleryTileSize;
+    if (next == null || next == _lastObservedTileSize) return;
+    _lastObservedTileSize = next;
+    _emit({LibraryChangeDomain.diagnostics});
+  }
+
   void setTileSize(String value) {
     if (_disposed) return;
     _onTileSizeChanged?.call(value);
-    _emit({LibraryChangeDomain.diagnostics});
+    if (_preferencesListenable == null) {
+      _emit({LibraryChangeDomain.diagnostics});
+    }
   }
 
   void notifyTileSizeChanged() {
@@ -134,8 +157,19 @@ class LibraryWorkspaceController extends ChangeNotifier {
   bool _accepting = true, _disposed = false, _projecting = false, _busy = false;
   bool _importing = false;
   int _reconciledPolicyGeneration = -1, _scrollRequestVersion = 0;
+  int _selectedSlotIndex = -1;
+  bool _galleryOrderLoaded = false;
+  bool _galleryCursorLoaded = false;
+  bool _coreCatalogHydrated = false;
+  String? _lastPersistedGalleryOrderSignature;
+  String? _lastPersistedGalleryCursor;
   AutomationController? _automation;
   WallpaperAsset? Function()? _currentDesktopAsset;
+
+  int get selectedSlotIndex => _selectedSlotIndex;
+
+  static const galleryOrderSettingKey = 'automation.gallery_order';
+  static const galleryCursorSettingKey = 'automation.gallery_cursor';
 
   void attachCurrentDesktop(WallpaperAsset? Function() resolver) {
     _currentDesktopAsset = resolver;
@@ -165,6 +199,9 @@ class LibraryWorkspaceController extends ChangeNotifier {
   LibraryViewState get view => _view;
   LibraryCatalogSnapshot get catalog => _catalog.snapshot;
   List<WallpaperAsset> get assets => catalog.assets;
+  List<WallpaperAsset> get allMatched =>
+      _feed.allMatched.isNotEmpty ? _feed.allMatched : _visible;
+  List<CoreHistoryEvent> get recentCoreHistory => _coreSync.recentCoreHistory;
   List<WallpaperSource> get sourceChoices => List.unmodifiable(_sourceChoices);
   Map<String, String> get identityMigration =>
       localStore is LocalLibraryIdentityMigration
@@ -325,6 +362,7 @@ class LibraryWorkspaceController extends ChangeNotifier {
         _watch.start(reconcile: false);
       }
       await _readOptional('metadata', metadata.load);
+      await _loadPersistedGalleryOrder();
       final local = await localStore.scan();
       _catalog.replaceLocal(local);
       _captureDiagnostics();
@@ -334,6 +372,7 @@ class LibraryWorkspaceController extends ChangeNotifier {
       // source hydration and policy ordering have independent failure domains.
       _project({LibraryChangeDomain.catalog});
       await _readAuxiliary(loadPolicy: true);
+      _coreCatalogHydrated = true;
       _applySavedState(restored, migrations);
       _project({
         LibraryChangeDomain.catalog,
@@ -343,7 +382,60 @@ class LibraryWorkspaceController extends ChangeNotifier {
     });
     if (!_disposed && _accepting) {
       await _feed.loadSavedPage();
+      if (_activeView == LibraryView.home && _feed.allMatched.isNotEmpty) {
+        final matched = _feed.allMatched;
+        var expanded = false;
+        if (_selectedSlotIndex >= 0 && _selectedSlotIndex < matched.length) {
+          expanded = _feed.ensureAssetVisible(
+            matched[_selectedSlotIndex].id,
+            preferredSlot: _selectedSlotIndex,
+          );
+        } else if (restored.homeScrollOffset > 0) {
+          final targetSlot = ((restored.homeScrollOffset / 120).ceil() + 24)
+              .clamp(0, matched.length - 1);
+          expanded = _feed.ensureAssetVisible(
+            matched[targetSlot].id,
+            preferredSlot: targetSlot,
+          );
+        }
+        if (expanded) {
+          _emit({LibraryChangeDomain.catalog});
+        }
+      }
       _watch.start(reconcile: false);
+    }
+  }
+
+  Future<void> _loadPersistedGalleryOrder() async {
+    _galleryOrderLoaded = true;
+    _galleryCursorLoaded = true;
+    if (!core.available) return;
+    try {
+      final raw = await core.request('get_setting', const {
+        'key': galleryOrderSettingKey,
+      });
+      if (raw is String && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          final ids = decoded.whereType<String>().toList(growable: false);
+          if (ids.isNotEmpty) {
+            _feed.setPersistedOrder(ids);
+            _lastPersistedGalleryOrderSignature = ids.join('|');
+          }
+        }
+      }
+      final rawCursor = await core.request('get_setting', const {
+        'key': galleryCursorSettingKey,
+      });
+      if (rawCursor is String && rawCursor.isNotEmpty) {
+        final parsed = int.tryParse(rawCursor.trim());
+        if (parsed != null && parsed >= 0) {
+          _selectedSlotIndex = parsed;
+          _lastPersistedGalleryCursor = '$parsed';
+        }
+      }
+    } catch (_) {
+      // Missing or unparseable order/cursor starts cleanly from slot 0.
     }
   }
 
@@ -534,7 +626,7 @@ class LibraryWorkspaceController extends ChangeNotifier {
 
   void rerankFeed() {
     if (_disposed) return;
-    _reconcileHomeFeed(reset: true);
+    _reconcileHomeFeed(reset: true, clearPersistedOrder: true);
     unawaited(_feed.ensureBufferedPage().catchError(_failed));
     _emit({LibraryChangeDomain.catalog});
   }
@@ -579,19 +671,97 @@ class LibraryWorkspaceController extends ChangeNotifier {
 
   (int, int) get _displayBounds => _primaryDisplaySize?.call() ?? (0, 0);
 
-  void _reconcileHomeFeed({bool reset = false}) {
+  void _reconcileHomeFeed({
+    bool reset = false,
+    bool clearPersistedOrder = false,
+  }) {
     final (minW, minH) = _displayBounds;
+    final homeQuery = _queries[LibraryView.home]!;
+    if (clearPersistedOrder) {
+      _lastPersistedGalleryOrderSignature = null;
+    }
     _projecting = true;
     _feed.reconcile(
       catalog.assets,
-      _queries[LibraryView.home]!,
+      homeQuery,
       _sourceChoices,
       reset: reset,
+      clearPersistedOrder: clearPersistedOrder,
       bannedIds: _banned,
       minDisplayWidth: minW,
       minDisplayHeight: minH,
     );
+    final isUnfilteredHome =
+        homeQuery.search.trim().isEmpty &&
+        homeQuery.sourceFilters == null &&
+        !homeQuery.hasAestheticFilters;
+    if (_coreCatalogHydrated &&
+        _galleryOrderLoaded &&
+        !clearPersistedOrder &&
+        isUnfilteredHome &&
+        !_feed.hasPersistedOrder &&
+        _feed.allMatched.isNotEmpty &&
+        !_feed.shouldReinterleaveInitialFeed) {
+      _feed.lockSequence();
+    } else if (_coreCatalogHydrated &&
+        _galleryOrderLoaded &&
+        !clearPersistedOrder &&
+        isUnfilteredHome &&
+        _feed.hasPersistedOrder) {
+      _feed.lockSequence(interleaveFavorites: false);
+    }
     _projecting = false;
+    _persistGalleryOrderIfNeeded(homeQuery);
+  }
+
+  void _persistGalleryOrderIfNeeded(LibraryQuery homeQuery) {
+    if (!_coreCatalogHydrated ||
+        !_galleryOrderLoaded ||
+        !core.available ||
+        !_accepting ||
+        _disposed) {
+      return;
+    }
+    if (homeQuery.search.trim().isNotEmpty ||
+        homeQuery.sourceFilters != null ||
+        homeQuery.hasAestheticFilters) {
+      return;
+    }
+    final ordered = _feed.allMatched;
+    if (ordered.isEmpty) return;
+    final ids = [for (final asset in ordered) asset.id];
+    final signature = ids.join('|');
+    if (signature == _lastPersistedGalleryOrderSignature) return;
+    _lastPersistedGalleryOrderSignature = signature;
+    unawaited(
+      core
+          .request('set_setting', {
+            'key': galleryOrderSettingKey,
+            'value': jsonEncode(ids),
+          })
+          .catchError((Object _) => null),
+    );
+  }
+
+  void _persistGalleryCursorIfNeeded(int slot) {
+    if (!_galleryCursorLoaded ||
+        !core.available ||
+        !_accepting ||
+        _disposed ||
+        slot < 0) {
+      return;
+    }
+    final value = '$slot';
+    if (value == _lastPersistedGalleryCursor) return;
+    _lastPersistedGalleryCursor = value;
+    unawaited(
+      core
+          .request('set_setting', {
+            'key': galleryCursorSettingKey,
+            'value': value,
+          })
+          .catchError((Object _) => null),
+    );
   }
 
   void setScrollOffset(double value, {LibraryView? view}) {
@@ -611,18 +781,57 @@ class LibraryWorkspaceController extends ChangeNotifier {
     }
   }
 
-  void select(String? id, {bool reveal = false}) {
+  void select(String? id, {bool reveal = false, int? slotIndex}) {
     if (_disposed || id != null && !catalog.byId.containsKey(id)) return;
-    if (id == _selectedId && !reveal) return;
+    final list = _activeView == LibraryView.home ? _feed.allMatched : _visible;
+    int nextSlot = -1;
+    if (id != null) {
+      if (slotIndex != null &&
+          slotIndex >= 0 &&
+          slotIndex < list.length &&
+          list[slotIndex].id == id) {
+        nextSlot = slotIndex;
+      } else if (_selectedSlotIndex >= 0 &&
+          _selectedSlotIndex < list.length &&
+          list[_selectedSlotIndex].id == id) {
+        nextSlot = _selectedSlotIndex;
+      } else {
+        nextSlot = list.indexWhere((asset) => asset.id == id);
+      }
+    }
+    var expanded = false;
+    if (reveal && id != null && _activeView == LibraryView.home) {
+      expanded = _feed.ensureAssetVisible(
+        id,
+        preferredSlot: nextSlot >= 0 ? nextSlot : null,
+      );
+    }
+    if (id == _selectedId &&
+        nextSlot == _selectedSlotIndex &&
+        !reveal &&
+        !expanded) {
+      return;
+    }
     _selectedId = id;
+    _selectedSlotIndex = nextSlot;
+    if (nextSlot >= 0 && _activeView == LibraryView.home) {
+      _persistGalleryCursorIfNeeded(nextSlot);
+    }
     if (reveal && id != null) {
       _scrollRequestVersion++;
       _tracker.bumpScrollRequest(_scrollRequestVersion);
     }
-    _emit({LibraryChangeDomain.selection, LibraryChangeDomain.persistence});
+    _emit({
+      if (expanded) LibraryChangeDomain.catalog,
+      LibraryChangeDomain.selection,
+      LibraryChangeDomain.persistence,
+    });
   }
 
-  void toggleSelection(String id) => select(_selectedId == id ? null : id);
+  void toggleSelection(String id, {int? slotIndex}) => select(
+    _selectedId == id ? null : id,
+    slotIndex: _selectedId == id ? null : slotIndex,
+  );
 
   void clearSelectionIfHidden() {
     if (_disposed || _selectedId == null) return;
@@ -635,23 +844,68 @@ class LibraryWorkspaceController extends ChangeNotifier {
 
   void locateSelected() {
     if (_disposed || _selectedId == null) return;
-    select(_selectedId, reveal: true);
+    select(
+      _selectedId,
+      reveal: true,
+      slotIndex: _selectedSlotIndex >= 0 ? _selectedSlotIndex : null,
+    );
   }
 
-  /// Steps sequentially through the currently visible gallery order.
+  int? recordAppliedSlot(String id, {int? sequenceSlot}) {
+    if (_disposed) return null;
+    final list = _feed.allMatched;
+    if (list.isEmpty) return null;
+    int slot = -1;
+    if (sequenceSlot != null &&
+        sequenceSlot >= 0 &&
+        sequenceSlot < list.length &&
+        list[sequenceSlot].id == id) {
+      slot = sequenceSlot;
+    } else {
+      final start = (_selectedSlotIndex + 1).clamp(0, list.length);
+      for (var step = 0; step < list.length; step++) {
+        final idx = (start + step) % list.length;
+        if (list[idx].id == id) {
+          slot = idx;
+          break;
+        }
+      }
+    }
+    if (slot >= 0) {
+      _selectedSlotIndex = slot;
+      _persistGalleryCursorIfNeeded(slot);
+      if (slot >= list.length - 12) {
+        unawaited(ensureMore(nearEnd: true));
+      }
+      return slot;
+    }
+    return null;
+  }
+
+  /// Steps sequentially through the canonical gallery order (all matched items
+  /// on Home, or the active Saved/Favorites slice).
   WallpaperAsset? stepSelection(int delta) {
     if (_disposed) return null;
-    final list = _visible;
+    final useFullHomeOrder =
+        _activeView == LibraryView.home &&
+        _queries[LibraryView.home]!.search.trim().isEmpty;
+    final list = useFullHomeOrder ? _feed.allMatched : _visible;
     if (list.isEmpty) return null;
-    final current = _selectedId == null
-        ? -1
-        : list.indexWhere((a) => a.id == _selectedId);
+    final current =
+        (_selectedId != null &&
+            _selectedSlotIndex >= 0 &&
+            _selectedSlotIndex < list.length &&
+            list[_selectedSlotIndex].id == _selectedId)
+        ? _selectedSlotIndex
+        : (_selectedId == null
+              ? -1
+              : list.indexWhere((a) => a.id == _selectedId));
     final nextIndex = current < 0
         ? (delta >= 0 ? 0 : list.length - 1)
         : (current + delta) % list.length;
     final next = list[nextIndex];
-    select(next.id, reveal: true);
-    if (_activeView == LibraryView.home && nextIndex >= list.length - 6) {
+    select(next.id, reveal: true, slotIndex: nextIndex);
+    if (_activeView == LibraryView.home && nextIndex >= list.length - 12) {
       unawaited(ensureMore(nearEnd: true));
     }
     return next;
@@ -762,6 +1016,11 @@ class LibraryWorkspaceController extends ChangeNotifier {
       LibraryChangeDomain.persistence,
       if (clearSelection) LibraryChangeDomain.selection,
     });
+    if (value && _galleryOrderLoaded) {
+      _feed.promoteFavoriteInSequence(id, afterSlot: _selectedSlotIndex);
+      _persistGalleryOrderIfNeeded(_queries[LibraryView.home]!);
+      _emit(const {});
+    }
   }
 
   Future<void> ensureMore({bool nearEnd = false}) => _loadFeed(() async {
@@ -888,6 +1147,7 @@ class LibraryWorkspaceController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _accepting = false;
+    _preferencesListenable?.removeListener(_preferencesChanged);
     _automation?.removeListener(_automaticWallpaperChanged);
     _watch.dispose();
     _feed.dispose();

@@ -7,6 +7,7 @@ abstract final class WindowControl {
   static const _channel = MethodChannel('com.still.app/window');
   static final StreamController<String> _trayActionsController =
       StreamController<String>.broadcast();
+  static final ValueNotifier<bool> windowVisible = ValueNotifier(true);
   static Future<void> Function()? _onSystemWake;
   static VoidCallback? _onDisplaysChanged;
   static Future<void> Function(List<String> arguments)? _onExternalCommand;
@@ -22,7 +23,10 @@ abstract final class WindowControl {
   static void setTrayActionHandler(void Function(String action)? handler) {
     _onTrayAction = handler;
     if (handler != null) {
-      _ensureMethodCallHandler();
+      if (_hasBinding) {
+        _channelHandlerRegistered = true;
+        _channel.setMethodCallHandler(_handleMethodCall);
+      }
     } else {
       _maybeClearMethodCallHandler();
     }
@@ -91,6 +95,11 @@ abstract final class WindowControl {
             _trayActionsController.add(action);
           }
         }
+      case 'windowVisibilityChanged':
+        final args = call.arguments;
+        if (args is Map) {
+          windowVisible.value = args['visible'] != false;
+        }
     }
   }
 
@@ -131,6 +140,7 @@ abstract final class WindowControl {
         defaultTargetPlatform != TargetPlatform.linux &&
         defaultTargetPlatform != TargetPlatform.macOS)
       return true;
+    _ensureMethodCallHandler();
     final owner = await _channel.invokeMethod<bool>('claimDataRoot', {
       'dataRoot': root,
       'arguments': arguments,
@@ -141,6 +151,9 @@ abstract final class WindowControl {
         code: 'instance_claim_failed',
         message: 'The instance owner did not acknowledge this launch.',
       );
+    if (owner && background) {
+      windowVisible.value = false;
+    }
     return owner;
   }
 
@@ -177,6 +190,34 @@ abstract final class WindowControl {
       await _channel.invokeMethod<void>('updateTrayTooltip', tooltip);
     } on MissingPluginException {
       // Platforms without tray tooltip support can safely ignore updates.
+    }
+  }
+
+  static Future<void> updateTrayMenu(List<Map<String, Object?>> items) async {
+    if (!_hasBinding) return;
+    if (defaultTargetPlatform != TargetPlatform.windows &&
+        defaultTargetPlatform != TargetPlatform.linux &&
+        defaultTargetPlatform != TargetPlatform.macOS) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('updateTrayMenu', items);
+    } on MissingPluginException {
+      // Platforms without dynamic tray menu support safely ignore updates.
+    }
+  }
+
+  static Future<void> trimWorkingSet() async {
+    if (!_hasBinding) return;
+    if (defaultTargetPlatform != TargetPlatform.windows &&
+        defaultTargetPlatform != TargetPlatform.linux &&
+        defaultTargetPlatform != TargetPlatform.macOS) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<void>('trimWorkingSet');
+    } on MissingPluginException {
+      // Ignore in headless/widget tests.
     }
   }
 

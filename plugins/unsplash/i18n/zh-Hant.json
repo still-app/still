@@ -17,6 +17,15 @@
     "identifier": {
       "label": "主題、關鍵字或連結"
     },
+    "order_by": {
+      "label": "排序方式",
+      "description": "適用於主題與動態模式；優先精選高讚攝影作品。",
+      "options": {
+        "popular": "精選熱門",
+        "latest": "最新上傳",
+        "oldest": "最早上傳"
+      }
+    },
     "content_filter": {
       "label": "內容過濾強度",
       "options": {

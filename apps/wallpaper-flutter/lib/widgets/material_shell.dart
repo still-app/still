@@ -23,7 +23,7 @@ double _windowChromeExtent(BuildContext context) =>
       100.0,
     );
 
-class MaterialStillShell extends StatelessWidget {
+class MaterialStillShell extends StatefulWidget {
   const MaterialStillShell({
     required this.state,
     required this.contributions,
@@ -32,6 +32,26 @@ class MaterialStillShell extends StatelessWidget {
 
   final StillAppState state;
   final PluginContributions contributions;
+
+  @override
+  State<MaterialStillShell> createState() => _MaterialStillShellState();
+}
+
+class _MaterialStillShellState extends State<MaterialStillShell> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  StillAppState get state => widget.state;
+  PluginContributions get contributions => widget.contributions;
+
+  void _toggleDrawer() {
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold == null) return;
+    if (scaffold.isDrawerOpen) {
+      scaffold.closeDrawer();
+    } else {
+      scaffold.openDrawer();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,139 +66,144 @@ class MaterialStillShell extends StatelessWidget {
             .page(state.activePluginPage?.key ?? '')
             ?.backdrop
             ?.call(context);
-        final shellScaffold = Scaffold(
-          drawerScrimColor: Colors.transparent,
-          drawer: _MaterialDrawer(state: state, contributions: contributions),
-          bottomNavigationBar: StillStatusBar(state: state),
-          body: Stack(
-            children: [
-              Positioned.fill(
-                child: Column(
-                  children: [
-                    SizedBox(
-                      height: _windowChromeExtent(context),
-                      child: Stack(
-                        fit: StackFit.expand,
+        final shellContent = Stack(
+          children: [
+            Positioned.fill(
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: _windowChromeExtent(context),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        IgnorePointer(
+                          child:
+                              customBackdrop ??
+                              ValueListenableBuilder(
+                                valueListenable:
+                                    state.library.ambientAssetListenable,
+                                builder: (context, ambient, _) {
+                                  if (ambient == null) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Opacity(
+                                    opacity:
+                                        Theme.of(context).brightness ==
+                                            Brightness.dark
+                                        ? 0.34
+                                        : 0.18,
+                                    child: WallpaperImage(
+                                      path: ambient.path,
+                                      revision: ambient.id,
+                                      cacheWidth: 640,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  );
+                                },
+                              ),
+                        ),
+                        _GlassWindowChrome(
+                          actions: contributions
+                              .region('window_actions')
+                              .map((entry) => entry.body)
+                              .toList(),
+                          toolbar: contributions
+                              .page(state.activePluginPage?.key ?? '')
+                              ?.toolbar,
+                          onOpenMenu: _toggleDrawer,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Scaffold(
+                      key: _scaffoldKey,
+                      drawerEnableOpenDragGesture: false,
+                      drawerScrimColor: Colors.black.withValues(alpha: 0.28),
+                      drawer: _MaterialDrawer(
+                        state: state,
+                        contributions: contributions,
+                      ),
+                      bottomNavigationBar: StillStatusBar(state: state),
+                      body: Stack(
                         children: [
-                          IgnorePointer(
-                            child:
-                                customBackdrop ??
-                                ValueListenableBuilder(
-                                  valueListenable:
-                                      state.library.ambientAssetListenable,
-                                  builder: (context, ambient, _) {
-                                    if (ambient == null) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return Opacity(
-                                      opacity:
-                                          Theme.of(context).brightness ==
-                                              Brightness.dark
-                                          ? 0.34
-                                          : 0.18,
-                                      child: WallpaperImage(
-                                        path: ambient.path,
-                                        revision: ambient.id,
-                                        cacheWidth: 640,
-                                        fit: BoxFit.cover,
-                                      ),
-                                    );
-                                  },
-                                ),
+                          Positioned.fill(
+                            child: ClipRect(
+                              child: StillSectionBody(
+                                state: state,
+                                contributions: contributions,
+                              ),
+                            ),
                           ),
-                          Builder(
-                            builder: (context) => _GlassWindowChrome(
-                              actions: contributions
-                                  .region('window_actions')
-                                  .map((entry) => entry.body)
-                                  .toList(),
-                              toolbar: contributions
-                                  .page(state.activePluginPage?.key ?? '')
-                                  ?.toolbar,
-                              onOpenMenu: () =>
-                                  Scaffold.of(context).openDrawer(),
+                          Positioned.fill(
+                            child: InAppWidgetsOverlay(
+                              controller: state.widgetsWorkspace,
+                              hidden:
+                                  state.activePluginPage?.pluginId ==
+                                  WidgetsWorkspacePlugin.id,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    Expanded(
-                      child: ClipRect(
-                        child: StillSectionBody(
-                          state: state,
-                          contributions: contributions,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              Positioned.fill(
-                top: _windowChromeExtent(context),
-                bottom: 0,
-                child: InAppWidgetsOverlay(
-                  controller: state.widgetsWorkspace,
-                  hidden:
-                      state.activePluginPage?.pluginId ==
-                      WidgetsWorkspacePlugin.id,
-                ),
-              ),
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.outlineVariant
-                            .withValues(alpha: 0.32),
-                      ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.outlineVariant
+                          .withValues(alpha: 0.32),
                     ),
                   ),
                 ),
               ),
-              Positioned.fill(
-                child: ListenableBuilder(
-                  listenable: state,
-                  builder: (context, _) {
-                    if (!state.dataOperationsPaused)
-                      return const SizedBox.shrink();
-                    return Material(
-                      color: Theme.of(context).colorScheme.surface,
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(32),
-                          child:
-                              state
-                                  .settingsWorkspace
-                                  .portableDataRestartRequired
-                              ? Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(context.l10n.backupRestoreComplete),
-                                    const SizedBox(height: 12),
-                                    Text(context.l10n.restartRequired),
-                                    const SizedBox(height: 24),
-                                    FilledButton(
-                                      key: const ValueKey(
-                                        'close-restored-session',
-                                      ),
-                                      onPressed: WindowControl.quit,
-                                      child: Text(context.l10n.closeStill),
+            ),
+            Positioned.fill(
+              child: ListenableBuilder(
+                listenable: state,
+                builder: (context, _) {
+                  if (!state.dataOperationsPaused) {
+                    return const SizedBox.shrink();
+                  }
+                  return Material(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child:
+                            state.settingsWorkspace.portableDataRestartRequired
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(context.l10n.backupRestoreComplete),
+                                  const SizedBox(height: 12),
+                                  Text(context.l10n.restartRequired),
+                                  const SizedBox(height: 24),
+                                  FilledButton(
+                                    key: const ValueKey(
+                                      'close-restored-session',
                                     ),
-                                  ],
-                                )
-                              : const CircularProgressIndicator(),
-                        ),
+                                    onPressed: WindowControl.quit,
+                                    child: Text(context.l10n.closeStill),
+                                  ),
+                                ],
+                              )
+                            : const CircularProgressIndicator(),
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
               ),
-            ],
-          ),
+            ),
+          ],
         );
         return ValueListenableBuilder(
           valueListenable: state.library.ambientAssetListenable,
-          child: shellScaffold,
+          child: shellContent,
           builder: (context, ambient, child) => StillAmbientBackdropScope(
             imagePath: ambient?.path,
             imageRevision: ambient?.id,
@@ -309,48 +334,47 @@ class _GlassWindowChrome extends StatelessWidget {
           ),
           child: Material(
             color: Colors.transparent,
-            child: Stack(
-              fit: StackFit.expand,
+            child: Row(
               children: [
-                GestureDetector(
-                  key: const ValueKey('window-drag-area'),
-                  behavior: HitTestBehavior.opaque,
-                  onPanStart: (_) => WindowControl.startDrag(),
-                  onDoubleTap: WindowControl.toggleMaximize,
-                  child: const SizedBox.expand(),
+                if (isMacOS) controls,
+                _ChromeButton(
+                  key: const ValueKey('open-menu-button'),
+                  tooltip: context.l10n.openMenu,
+                  onPressed: onOpenMenu,
+                  icon: Icons.view_sidebar_outlined,
                 ),
-                Row(
-                  children: [
-                    if (isMacOS) controls,
-                    _ChromeButton(
-                      tooltip: context.l10n.openMenu,
-                      onPressed: onOpenMenu,
-                      icon: Icons.view_sidebar_outlined,
-                    ),
-                    for (final action in actions) action(context),
-                    if (toolbar != null)
-                      Expanded(
-                        child: Align(
+                for (final action in actions) action(context),
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      GestureDetector(
+                        key: const ValueKey('window-drag-area'),
+                        behavior: HitTestBehavior.opaque,
+                        onPanStart: (_) => WindowControl.startDrag(),
+                        onDoubleTap: WindowControl.toggleMaximize,
+                        child: const SizedBox.expand(),
+                      ),
+                      if (toolbar != null)
+                        Align(
                           alignment: Alignment.centerRight,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 4),
                             child: toolbar!(context),
                           ),
                         ),
-                      )
-                    else
-                      const Spacer(),
-                    if (!isMacOS) ...[
-                      Container(
-                        width: hairline,
-                        height: 18,
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        color: colorScheme.onSurface.withValues(alpha: 0.14),
-                      ),
-                      controls,
                     ],
-                  ],
+                  ),
                 ),
+                if (!isMacOS) ...[
+                  Container(
+                    width: hairline,
+                    height: 18,
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    color: colorScheme.onSurface.withValues(alpha: 0.14),
+                  ),
+                  controls,
+                ],
               ],
             ),
           ),
@@ -395,6 +419,7 @@ class _WindowControls extends StatelessWidget {
 
 class _ChromeButton extends StatelessWidget {
   const _ChromeButton({
+    super.key,
     required this.tooltip,
     required this.onPressed,
     required this.icon,
@@ -466,65 +491,62 @@ class _MaterialDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: EdgeInsets.only(top: _windowChromeExtent(context)),
-      child: StillGlassSurface(
-        key: const ValueKey('glass-navigation'),
-        blurSigma: 28,
-        surfaceColor: colorScheme.brightness == Brightness.dark
-            ? StillPalette.dockCharcoal
-            : colorScheme.surface,
-        surfaceOpacity: colorScheme.brightness == Brightness.dark ? 0.80 : 0.86,
-        border: Border(
-          right: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: .42),
-          ),
-          left: BorderSide(color: colorScheme.onSurface.withValues(alpha: .08)),
+    return StillGlassSurface(
+      key: const ValueKey('glass-navigation'),
+      blurSigma: 28,
+      surfaceColor: colorScheme.brightness == Brightness.dark
+          ? StillPalette.dockCharcoal
+          : colorScheme.surface,
+      surfaceOpacity: colorScheme.brightness == Brightness.dark ? 0.80 : 0.86,
+      border: Border(
+        right: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: .42),
         ),
-        child: ListenableBuilder(
-          listenable: Listenable.merge([state, contributions]),
-          builder: (context, _) {
-            final destinations = contributions.destinations;
-            final route = state.activePluginPage;
-            final selected = destinations.indexWhere(
-              (page) => page.route.key == route?.key,
-            );
-            return NavigationDrawer(
-              tilePadding: EdgeInsets.zero,
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              shadowColor: Colors.transparent,
-              surfaceTintColor: Colors.transparent,
-              selectedIndex: selected < 0 ? null : selected,
-              onDestinationSelected: (index) {
-                Navigator.of(context).pop();
-                state.selectPluginPage(destinations[index].route);
-              },
-              children: [
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: StillWordmark(),
+        left: BorderSide(color: colorScheme.onSurface.withValues(alpha: .08)),
+      ),
+      child: ListenableBuilder(
+        listenable: Listenable.merge([state, contributions]),
+        builder: (context, _) {
+          final destinations = contributions.destinations;
+          final route = state.activePluginPage;
+          final selected = destinations.indexWhere(
+            (page) => page.route.key == route?.key,
+          );
+          return NavigationDrawer(
+            tilePadding: EdgeInsets.zero,
+            backgroundColor: Colors.transparent,
+            elevation: 0,
+            shadowColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
+            selectedIndex: selected < 0 ? null : selected,
+            onDestinationSelected: (index) {
+              Navigator.of(context).pop();
+              state.selectPluginPage(destinations[index].route);
+            },
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: StillWordmark(),
+                ),
+              ),
+              for (final page in destinations)
+                NavigationDrawerDestination(
+                  key: ValueKey('navigation-${page.route.key}'),
+                  icon: Icon(pluginUiIcon(page.route.icon)),
+                  selectedIcon: Icon(
+                    pluginUiIcon(page.route.icon, selected: true),
+                  ),
+                  label: _drawerLabel(
+                    page.route.label(
+                      Localizations.localeOf(context).toLanguageTag(),
+                    ),
                   ),
                 ),
-                for (final page in destinations)
-                  NavigationDrawerDestination(
-                    key: ValueKey('navigation-${page.route.key}'),
-                    icon: Icon(pluginUiIcon(page.route.icon)),
-                    selectedIcon: Icon(
-                      pluginUiIcon(page.route.icon, selected: true),
-                    ),
-                    label: _drawerLabel(
-                      page.route.label(
-                        Localizations.localeOf(context).toLanguageTag(),
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     );
   }

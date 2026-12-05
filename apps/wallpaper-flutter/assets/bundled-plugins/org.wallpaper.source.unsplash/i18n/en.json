@@ -17,6 +17,15 @@
     "identifier": {
       "label": "Topic, query, or URL"
     },
+    "order_by": {
+      "label": "Sort order",
+      "description": "Applies to Topic and Feed modes; Popular surfaces curated favorites first.",
+      "options": {
+        "popular": "Popular (Curated)",
+        "latest": "Latest",
+        "oldest": "Oldest"
+      }
+    },
     "content_filter": {
       "label": "Content filter",
       "options": {

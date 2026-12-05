@@ -17,6 +17,15 @@
     "identifier": {
       "label": "Thème, mot-clé ou URL"
     },
+    "order_by": {
+      "label": "Ordre de tri",
+      "description": "S'applique aux modes Sujet et Flux ; Populaire affiche d'abord les favoris sélectionnés.",
+      "options": {
+        "popular": "Populaire (Sélection)",
+        "latest": "Plus récentes",
+        "oldest": "Plus anciennes"
+      }
+    },
     "content_filter": {
       "label": "Filtre de contenu",
       "options": {

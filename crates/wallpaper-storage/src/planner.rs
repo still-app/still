@@ -7,10 +7,36 @@ use uuid::Uuid;
 use wallpaper_core::{
     CandidateSource, HistoryEvent, Placement, PortablePaths, RotationRule, RuleTrigger,
     automation::{AutomationConfig, PolicyAdaptation},
-    rules::{choose_candidate_with_favorites, resolve_rule},
+    rules::{GallerySequence, choose_candidate_with_sequence, resolve_rule},
 };
 
 use crate::{AUTOMATION_SNAPSHOT_KEY, AutomationDocument, Database};
+
+const GALLERY_ORDER_SETTING_KEY: &str = "automation.gallery_order";
+const GALLERY_CURSOR_SETTING_KEY: &str = "automation.gallery_cursor";
+
+fn load_gallery_order(database: &Database) -> Vec<Uuid> {
+    database
+        .setting(GALLERY_ORDER_SETTING_KEY)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+        .map(|items| {
+            items
+                .into_iter()
+                .filter_map(|item| Uuid::parse_str(item.trim()).ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn load_gallery_cursor(database: &Database) -> Option<usize> {
+    database
+        .setting(GALLERY_CURSOR_SETTING_KEY)
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -66,6 +92,8 @@ pub struct RuleAction {
     pub display_ids: Vec<String>,
     pub placement: Placement,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub sequence_slot: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub adaptation: Option<PolicyAdaptation>,
 }
 
@@ -74,6 +102,59 @@ fn file_exists(path: &Path) -> Result<bool, String> {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error.to_string()),
+    }
+}
+
+struct DesktopFilter {
+    landscape_only: bool,
+    min_width: u32,
+    min_height: u32,
+}
+
+impl DesktopFilter {
+    fn load(database: &Database) -> Self {
+        let landscape_only = database
+            .setting("desktop.filter.landscape_only")
+            .ok()
+            .flatten()
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("true"));
+        let min_width = database
+            .setting("desktop.filter.min_width")
+            .ok()
+            .flatten()
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .unwrap_or(0);
+        let min_height = database
+            .setting("desktop.filter.min_height")
+            .ok()
+            .flatten()
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .unwrap_or(0);
+        Self {
+            landscape_only,
+            min_width,
+            min_height,
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.landscape_only || self.min_width > 0 || self.min_height > 0
+    }
+
+    fn matches(&self, asset: &wallpaper_core::Asset) -> bool {
+        if asset.width == 0 || asset.height == 0 {
+            return true;
+        }
+        if self.landscape_only && asset.width <= asset.height {
+            return false;
+        }
+        if self.min_width > 0 && asset.width < self.min_width {
+            return false;
+        }
+        if self.min_height > 0 && asset.height < self.min_height {
+            return false;
+        }
+        true
     }
 }
 
@@ -157,33 +238,6 @@ pub fn plan_rules_in_database(
                 .collect(),
         });
     }
-    let assets = database
-        .list_visible_assets()
-        .map_err(|error| error.to_string())?;
-    let favorites: HashSet<_> = database
-        .favorites()
-        .map_err(|error| error.to_string())?
-        .into_iter()
-        .filter(|favorite| favorite.deleted_at.is_none())
-        .map(|favorite| favorite.asset_id)
-        .collect();
-    // Source membership is many-to-many and may deliberately leave an asset's
-    // provenance unchanged (notably local folders). Use the same live relation
-    // as the library snapshot, including disabled sources' cached images.
-    let mut subscription_assets: BTreeMap<String, HashSet<Uuid>> = BTreeMap::new();
-    for membership in database
-        .source_memberships()
-        .map_err(|error| error.to_string())?
-    {
-        subscription_assets
-            .entry(membership.source_instance_id)
-            .or_default()
-            .insert(membership.asset_id);
-    }
-    let recent = database
-        .recent_asset_ids(1000)
-        .map_err(|error| error.to_string())?;
-
     let mut due_rules = Vec::new();
     let mut decisions = Vec::new();
     let mut next_check_seconds = 24 * 60 * 60;
@@ -231,6 +285,51 @@ pub fn plan_rules_in_database(
         }
     }
 
+    if due_rules.is_empty() {
+        return Ok(RulePlanBatch {
+            actions: vec![],
+            next_check_seconds: next_check_seconds.clamp(1, 24 * 60 * 60),
+            decisions,
+        });
+    }
+
+    let assets = database
+        .list_visible_assets()
+        .map_err(|error| error.to_string())?;
+    let favorites: HashSet<_> = database
+        .favorites()
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .filter(|favorite| favorite.deleted_at.is_none())
+        .map(|favorite| favorite.asset_id)
+        .collect();
+    let needs_subscriptions = due_rules.iter().any(|rule| {
+        rule.sources
+            .iter()
+            .any(|source| matches!(source, CandidateSource::Subscription(_)))
+    });
+    // Source membership is many-to-many and may deliberately leave an asset's
+    // provenance unchanged (notably local folders). Use the same live relation
+    // as the library snapshot, including disabled sources' cached images.
+    let mut subscription_assets: BTreeMap<String, HashSet<Uuid>> = BTreeMap::new();
+    if needs_subscriptions {
+        for membership in database
+            .source_memberships()
+            .map_err(|error| error.to_string())?
+        {
+            subscription_assets
+                .entry(membership.source_instance_id)
+                .or_default()
+                .insert(membership.asset_id);
+        }
+    }
+    let recent = database
+        .recent_asset_ids(assets.len().max(1000))
+        .map_err(|error| error.to_string())?;
+    let gallery_order = load_gallery_order(database);
+    let gallery_cursor = load_gallery_cursor(database);
+    let desktop_filter = DesktopFilter::load(database);
+
     let target_ids = if display_ids.is_empty() {
         vec![String::new()]
     } else {
@@ -273,10 +372,10 @@ pub fn plan_rules_in_database(
             continue;
         };
         decision.display_ids = targets.clone();
-        let candidates: Vec<_> = assets
+        let mut candidates: Vec<_> = assets
             .iter()
             .filter(|asset| {
-                asset.local_path.as_ref().is_some_and(|path| path.is_file())
+                asset.local_path.is_some()
                     && rule.sources.iter().any(|source| match source {
                         CandidateSource::LocalLibrary => true,
                         CandidateSource::Favorites => favorites.contains(&asset.id),
@@ -287,15 +386,41 @@ pub fn plan_rules_in_database(
             })
             .cloned()
             .collect();
+        if desktop_filter.is_active() {
+            let filtered: Vec<_> = candidates
+                .iter()
+                .filter(|asset| {
+                    favorites.contains(&asset.id)
+                        || asset
+                            .source_plugin_id
+                            .as_deref()
+                            .is_none_or(|pid| pid == "org.wallpaper.source.local-folders")
+                        || desktop_filter.matches(asset)
+                })
+                .cloned()
+                .collect();
+            if !filtered.is_empty() {
+                candidates = filtered;
+            }
+        }
         decision.candidate_count = candidates.len();
         let seed = u64::from_le_bytes(
             rule.id.as_bytes()[..8]
                 .try_into()
                 .expect("UUID prefix has eight bytes"),
         ) ^ utc_now.timestamp_nanos_opt().unwrap_or_default() as u64;
-        let Some(asset) =
-            choose_candidate_with_favorites(rule, &candidates, &recent, &favorites, seed)
-        else {
+        let Some((asset, sequence_slot)) = choose_candidate_with_sequence(
+            rule,
+            &candidates,
+            &recent,
+            &favorites,
+            GallerySequence {
+                order: &gallery_order,
+                cursor: gallery_cursor,
+            },
+            seed,
+            |asset| asset.local_path.as_ref().is_some_and(|path| path.is_file()),
+        ) else {
             decision.reason = "no_candidate";
             continue;
         };
@@ -314,6 +439,7 @@ pub fn plan_rules_in_database(
             source_page_url: asset.source_page_url.clone(),
             display_ids: targets,
             placement: rule.placement,
+            sequence_slot,
             adaptation: automation
                 .as_ref()
                 .and_then(|document| {

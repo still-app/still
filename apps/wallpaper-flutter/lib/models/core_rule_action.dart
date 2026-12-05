@@ -9,6 +9,7 @@ class CoreRuleAction {
     required this.sourcePageUrl,
     required this.displayIds,
     required this.placement,
+    this.sequenceSlot,
     this.adaptation = const {},
   });
 
@@ -34,6 +35,7 @@ class CoreRuleAction {
             )
           : const [],
       placement: placement ?? WallpaperPlacement.fill,
+      sequenceSlot: (json['sequenceSlot'] as num?)?.toInt(),
       adaptation: json['adaptation'] is Map
           ? Map<String, Object?>.from(json['adaptation'] as Map)
           : const {},
@@ -47,6 +49,7 @@ class CoreRuleAction {
   final String? sourcePageUrl;
   final List<String> displayIds;
   final WallpaperPlacement placement;
+  final int? sequenceSlot;
   final Map<String, Object?> adaptation;
   bool get usesDisplayDefault => adaptation['type'] == 'display_default';
   String? get processorChoiceKey => adaptation['type'] == 'processor'

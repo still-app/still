@@ -168,9 +168,18 @@ final class WallpaperSessionPreview extends ChangeNotifier
 
   @override
   Future<void> saveAsDefault(ImageProcessingChoice choice) async {
-    final display = displays.view.previewDisplay;
+    final screen = displays.view;
+    final display = screen.previewDisplay;
     if (display == null || !view.canSaveDefault) return;
-    await processing.select(choice, display.id);
+    if (screen.targetId case final targetId?) {
+      await processing.selectForDisplays(choice, [
+        targetId,
+      ], updateGlobal: screen.displays.length <= 1);
+    } else {
+      await processing.selectForDisplays(choice, [
+        for (final d in screen.displays) d.id,
+      ], updateGlobal: true);
+    }
     _temporaryChoice = null;
     refresh();
   }
@@ -195,7 +204,9 @@ final class WallpaperSessionPreview extends ChangeNotifier
     _synchronize();
     final job = _PreviewRender(selected, _revision);
     _renders.add(job);
-    refresh();
+    scheduleMicrotask(() {
+      if (!_disposed) refresh();
+    });
     bool cancelled() {
       final current = displays.displayForTarget(display.id);
       return job.cancelled ||
@@ -208,7 +219,19 @@ final class WallpaperSessionPreview extends ChangeNotifier
     }
 
     try {
-      final input = await application.materialize(asset);
+      String? fastPreviewInput;
+      if (selected.id != 'original' &&
+          !selected.usesEnhancement &&
+          asset.width * asset.height > 2000000) {
+        final thumb = asset.thumbnailPath;
+        if (thumb != null && thumb.isNotEmpty && thumb != asset.assetPath) {
+          final thumbFile = File(thumb);
+          if (thumbFile.isAbsolute && await thumbFile.exists()) {
+            fastPreviewInput = thumbFile.path;
+          }
+        }
+      }
+      final input = fastPreviewInput ?? await application.materialize(asset);
       if (cancelled()) return null;
       return await processing.render(
         input,

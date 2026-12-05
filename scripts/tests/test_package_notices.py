@@ -13,7 +13,7 @@ class NativeNoticeTests(unittest.TestCase):
         lock = hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest()
         self.assertIn(f"Cargo.lock SHA256: {lock}", notice,
                       "Regenerate locked notices with python scripts/package_notices.py")
-        amd = (ROOT / "crates/wallpaper-flutter-bridge/src/enhancement/AMD-FSR-LICENSE.txt")
+        amd = (ROOT / "crates/wallpaper-imaging/src/enhancement/AMD-FSR-LICENSE.txt")
         self.assertIn(amd.read_text(encoding="utf-8"), notice)
         for required in ("=== rcgen 0.14.10 ===", "=== x509-parser 0.18.1 ===",
                          "Copyright (c) 2019-2026 est31", "Copyright (c) 2017 Pierre Chifflier",

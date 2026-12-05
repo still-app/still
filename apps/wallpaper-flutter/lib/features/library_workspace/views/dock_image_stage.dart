@@ -30,7 +30,7 @@ int dockImagePixelWidth(
       (renderedWidth * MediaQuery.devicePixelRatioOf(context) / 128).ceil() *
       128;
   final floorWidth = math.min(768, safeAssetWidth);
-  final ceilingWidth = math.min(2560, safeAssetWidth);
+  final ceilingWidth = math.min(1600, safeAssetWidth);
   return pixels.clamp(floorWidth, math.max(floorWidth, ceilingWidth));
 }
 
@@ -54,8 +54,8 @@ class DockBackgroundBackdrop extends StatelessWidget {
           ClipRect(
             child: ImageFiltered(
               imageFilter: ImageFilter.blur(
-                sigmaX: 24,
-                sigmaY: 24,
+                sigmaX: 12,
+                sigmaY: 12,
                 tileMode: TileMode.clamp,
               ),
               child: WallpaperImage(
@@ -63,7 +63,7 @@ class DockBackgroundBackdrop extends StatelessWidget {
                 fallbackPath: asset.assetPath,
                 revision: asset.id,
                 fit: BoxFit.cover,
-                cacheWidth: 256,
+                cacheWidth: 160,
               ),
             ),
           ),
@@ -303,8 +303,8 @@ class _LiveFitStageFrame extends StatelessWidget {
                   ClipRect(
                     child: ImageFiltered(
                       imageFilter: ImageFilter.blur(
-                        sigmaX: 18,
-                        sigmaY: 18,
+                        sigmaX: 10,
+                        sigmaY: 10,
                         tileMode: TileMode.clamp,
                       ),
                       child: WallpaperImage(
@@ -312,7 +312,7 @@ class _LiveFitStageFrame extends StatelessWidget {
                         fallbackPath: asset.assetPath,
                         revision: asset.id,
                         fit: BoxFit.cover,
-                        cacheWidth: 256,
+                        cacheWidth: 160,
                       ),
                     ),
                   ),

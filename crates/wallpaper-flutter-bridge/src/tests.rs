@@ -600,3 +600,52 @@ fn manual_and_rule_results_share_history_without_changing_automation_configurati
         opened["value"]["config"]
     );
 }
+
+#[test]
+fn render_image_request_deserializes_optional_preview_max_edge() {
+    let root = tempdir().unwrap();
+    for edge in [128, 2048] {
+        let request: BridgeRequest = serde_json::from_value(serde_json::json!({
+            "operation": "render_image",
+            "root": root.path(),
+            "plugin_id": "missing",
+            "option": "original",
+            "input": root.path().join("missing.png"),
+            "width": 800,
+            "height": 600,
+            "preview_max_edge": edge
+        }))
+        .unwrap();
+        assert!(matches!(
+            request,
+            BridgeRequest::RenderImage {
+                preview_max_edge: Some(value),
+                ..
+            } if value == edge
+        ));
+    }
+    let request: BridgeRequest = serde_json::from_value(serde_json::json!({
+        "operation": "render_image",
+        "root": root.path(),
+        "plugin_id": "missing",
+        "option": "original",
+        "input": root.path().join("missing.png"),
+        "width": 800,
+        "height": 600
+    }))
+    .unwrap();
+    assert!(matches!(
+        request,
+        BridgeRequest::RenderImage {
+            preview_max_edge: None,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn trim_memory_request_clears_plugin_caches() {
+    let trimmed = call(serde_json::json!({"operation": "trim_memory"}));
+    assert_eq!(trimmed["ok"], true, "{trimmed}");
+    assert_eq!(trimmed["value"]["trimmed"], true);
+}

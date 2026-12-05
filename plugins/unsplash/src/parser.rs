@@ -172,10 +172,14 @@ impl Photo {
         if let Some(color) = self.color {
             metadata.insert("unsplash.color".into(), serde_json::json!(color));
         }
+        let (title, description) = resolve_title_and_description(
+            self.description.as_deref(),
+            self.alt_description.as_deref(),
+        );
         WallpaperItem {
             id: self.id,
-            title: self.description.clone().or(self.alt_description.clone()),
-            description: self.description.or(self.alt_description),
+            title,
+            description,
             author: Some(Author {
                 name: self.user.name.clone(),
                 url: Some(author_url),
@@ -212,6 +216,103 @@ impl Photo {
             .flatten()
             .collect(),
             metadata,
+        }
+    }
+}
+
+fn sanitize_human_text(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() || is_technical_metadata_dump(trimmed) {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
+fn is_technical_metadata_dump(text: &str) -> bool {
+    let upper = text.to_ascii_uppercase();
+    let fits_markers = [
+        "SIMPLE =",
+        "SIMPLE=",
+        "BITPIX =",
+        "BITPIX=",
+        "NAXIS =",
+        "NAXIS1 =",
+        "XTENSION=",
+        "CRVAL1",
+        "TELESCOP=",
+        "TELESCOP =",
+        "INSTRUME=",
+        "INSTRUME =",
+        "BSCALE =",
+        "BZERO =",
+        "FITS STANDARD",
+    ];
+    let marker_hits = fits_markers
+        .iter()
+        .filter(|marker| upper.contains(**marker))
+        .count();
+    if marker_hits >= 2 || (upper.contains("SIMPLE") && upper.contains("BITPIX")) {
+        return true;
+    }
+
+    let kv_tokens = text.split_whitespace().filter(|tok| *tok == "=").count();
+    let uppercase_keys = text
+        .split(|c: char| c.is_whitespace() || c == '=')
+        .filter(|tok| {
+            tok.len() >= 3
+                && tok.len() <= 16
+                && tok
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+                && tok.bytes().any(|b| b.is_ascii_uppercase())
+        })
+        .count();
+    kv_tokens >= 4 && uppercase_keys >= 5
+}
+
+fn first_title_clause(text: &str) -> String {
+    let first_line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or(text);
+    let compact: String = first_line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if compact.chars().count() <= 96 {
+        return compact;
+    }
+    let truncated: String = compact.chars().take(93).collect();
+    format!("{}...", truncated.trim_end())
+}
+
+fn resolve_title_and_description(
+    raw_description: Option<&str>,
+    raw_alt_description: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let clean_desc = sanitize_human_text(raw_description);
+    let clean_alt = sanitize_human_text(raw_alt_description);
+
+    match (clean_desc, clean_alt) {
+        (None, None) => (None, None),
+        (None, Some(alt)) => (Some(first_title_clause(&alt)), None),
+        (Some(desc), None) => {
+            if !desc.contains('\n') && desc.chars().count() <= 96 {
+                (Some(desc), None)
+            } else {
+                (Some(first_title_clause(&desc)), Some(desc))
+            }
+        }
+        (Some(desc), Some(alt)) => {
+            if desc.eq_ignore_ascii_case(&alt) {
+                if !desc.contains('\n') && desc.chars().count() <= 96 {
+                    (Some(desc), None)
+                } else {
+                    (Some(first_title_clause(&desc)), Some(desc))
+                }
+            } else if !desc.contains('\n') && desc.chars().count() <= 96 {
+                (Some(desc), Some(alt))
+            } else {
+                (Some(first_title_clause(&alt)), Some(desc))
+            }
         }
     }
 }

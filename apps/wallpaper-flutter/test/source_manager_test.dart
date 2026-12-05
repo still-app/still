@@ -426,6 +426,24 @@ void main() {
     expect(bridge.calls.first['cursor'], 'page-2');
     expect(bridge.calls.first['limit'], 12);
   });
+
+  test(
+    'downloadPolicy quality original is passed untouched to import requests',
+    () async {
+      final bridge = _SourceBridge();
+      final manager = SourceManager(
+        bridge,
+        downloadPolicy: DownloadPolicy(quality: () => 'original'),
+      )..instances = [_instance('good')];
+      addTearDown(manager.dispose);
+
+      await manager.updateLibrary({'plugin-good'});
+      final importCall = bridge.calls.firstWhere(
+        (call) => call['command'] == 'import',
+      );
+      expect(importCall['quality'], 'original');
+    },
+  );
 }
 
 class _PartialSuccessBridge implements CoreBridge {

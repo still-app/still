@@ -259,6 +259,96 @@ void main() {
       expect(state.accountWorkspace.syncDevices.single.id, 'local-device');
     },
   );
+
+  test('source sync deduplicates remote default source_instance and source_content with matching config', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'still-source-dedup-sync-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final core = _SourceSyncCore();
+    final localId = await core.request('sources', {
+      'command': 'create_instance',
+      'plugin_id': _SourceSyncCore.pluginId,
+      'name': 'Bing',
+    }) as String;
+    await core.request('sources', {
+      'command': 'save_instance',
+      'id': localId,
+      'name': 'Bing',
+      'enabled': true,
+      'use_proxy': false,
+      'config': {'market': 'zh-CN', 'quality': 'uhd'},
+    });
+
+    const remoteInstanceId = 'remote-bing-instance-uuid';
+    const remoteContentId = 'remote-bing-content-uuid';
+    final transport = _StateSyncTransport()
+      ..remote = [
+        RemoteSyncChange(
+          sequence: 1,
+          deviceId: 'remote-device',
+          clientChangeId: '44444444-4444-4444-8444-444444444444',
+          entityType: 'source_instance',
+          entityId: remoteInstanceId,
+          operation: 'upsert',
+          payload: const {
+            'pluginId': _SourceSyncCore.pluginId,
+            'name': 'Bing',
+            'enabled': true,
+            'config': {'quality': 'uhd', 'market': 'zh-CN'},
+          },
+          changedAt: DateTime.utc(2026, 12, 3),
+          receivedAt: DateTime.utc(2026, 12, 3, 0, 0, 1),
+        ),
+        RemoteSyncChange(
+          sequence: 2,
+          deviceId: 'remote-device',
+          clientChangeId: '55555555-5555-4555-8555-555555555555',
+          entityType: 'source_content',
+          entityId: remoteContentId,
+          operation: 'upsert',
+          payload: const {
+            'instanceId': remoteInstanceId,
+            'name': 'Daily',
+            'enabled': true,
+            'config': <String, Object?>{},
+          },
+          changedAt: DateTime.utc(2026, 12, 3),
+          receivedAt: DateTime.utc(2026, 12, 3, 0, 0, 2),
+        ),
+      ];
+
+    final state = StillAppState(
+      wallpaperService: WallpaperApplicationService(
+        paths: PortablePaths.discover(root: directory.path),
+        platform: const _SyncWallpaperPlatform(),
+      ),
+      stateRepository: _SyncMemoryRepository(
+        state: const PersistedAppState(),
+        settings: const PersistedAppSettings(
+          syncEnabled: true,
+          syncCategories: {
+            'favorites': false,
+            'history': false,
+            'rotation': false,
+            'sources': true,
+            'preferences': false,
+          },
+        ),
+      ),
+      localLibraryRepository: const _SyncLocalLibrary(),
+      coreBridge: core,
+      syncService: transport,
+      initialWallpapers: const [],
+    );
+    addTearDown(state.dispose);
+    await state.initialize();
+
+    expect(state.sources.instances.length, 1);
+    expect(state.sources.instances.single.id, localId);
+    expect(state.accountWorkspace.lastSyncAt, isNotNull);
+    expect(state.accountWorkspace.syncError, isNull);
+  });
 }
 
 class _SourceSyncCore extends MemoryCoreBridge {

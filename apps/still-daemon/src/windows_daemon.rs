@@ -7,13 +7,13 @@ use std::os::windows::fs::MetadataExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, OnceLock};
 
 use wallpaper_core::PortablePaths;
 use wallpaper_storage::RuleEvent;
 
-use crate::service::DaemonService;
+use crate::service::{DaemonService, load_tray_menu_prefs};
 
 type Handle = *mut c_void;
 type Hwnd = Handle;
@@ -24,20 +24,21 @@ type Hmenu = Handle;
 const WM_NULL: u32 = 0x0000;
 const WM_DESTROY: u32 = 0x0002;
 const WM_CLOSE: u32 = 0x0010;
-const WM_ENDSESSION: u32 = 0x0016;
 const WM_QUERYENDSESSION: u32 = 0x0011;
+const WM_ENDSESSION: u32 = 0x0016;
+const WM_SETTINGCHANGE: u32 = 0x001A;
 const WM_COMMAND: u32 = 0x0111;
 const WM_TIMER: u32 = 0x0113;
-const WM_LBUTTONUP: u32 = 0x0202;
-const WM_LBUTTONDBLCLK: u32 = 0x0203;
-const WM_RBUTTONUP: u32 = 0x0205;
 const WM_DISPLAYCHANGE: u32 = 0x007E;
+const WM_CONTEXTMENU: u32 = 0x007B;
 const WM_POWERBROADCAST: u32 = 0x0218;
 const PBT_APMRESUMESUSPEND: usize = 0x0007;
 const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
 
 const WM_TRAY_MESSAGE: u32 = 0x8001;
 const WM_DAEMON_WORK_DONE: u32 = 0x8002;
+const NIN_SELECT: u32 = 0x0400;
+const NIN_KEYSELECT: u32 = 0x0401;
 
 const CMD_TRAY_SHOW: usize = 41001;
 const CMD_TRAY_QUIT: usize = 41002;
@@ -50,18 +51,28 @@ const TIMER_ROTATION_CHECK: usize = 0x5354_4431;
 const NIM_ADD: u32 = 0x0000_0000;
 const NIM_MODIFY: u32 = 0x0000_0001;
 const NIM_DELETE: u32 = 0x0000_0002;
+const NIM_SETVERSION: u32 = 0x0000_0004;
 const NIF_MESSAGE: u32 = 0x0000_0001;
 const NIF_ICON: u32 = 0x0000_0002;
 const NIF_TIP: u32 = 0x0000_0004;
+const NIF_SHOWTIP: u32 = 0x0000_0080;
+const NOTIFYICON_VERSION_4: u32 = 4;
 
 const MF_STRING: u32 = 0x0000_0000;
+const MF_GRAYED: u32 = 0x0000_0001;
 const MF_SEPARATOR: u32 = 0x0000_0800;
-const TPM_RIGHTBUTTON: u32 = 0x0002;
+const TPM_LEFTBUTTON: u32 = 0x0000;
+const TPM_LEFTALIGN: u32 = 0x0000;
+const TPM_RIGHTALIGN: u32 = 0x0008;
+const TPM_NONOTIFY: u32 = 0x0080;
+const TPM_RETURNCMD: u32 = 0x0100;
+const SM_MENUDROPALIGNMENT: i32 = 40;
 
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
 const WAIT_OBJECT_0: u32 = 0;
 const WAIT_ABANDONED: u32 = 0x0000_0080;
+const WAIT_TIMEOUT: u32 = 0x0000_0102;
 const FILE_ID_INFO_CLASS: i32 = 18;
 const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const IDI_APPLICATION: *const u16 = 32512 as *const u16;
@@ -196,6 +207,8 @@ const _: () = {
 unsafe extern "system" {
     fn GetCurrentProcess() -> Handle;
     fn GetModuleHandleW(lp_module_name: *const u16) -> Hinstance;
+    fn LoadLibraryW(lp_lib_file_name: *const u16) -> Handle;
+    fn GetProcAddress(h_module: Handle, lp_proc_name: *const u8) -> Handle;
     fn CloseHandle(h_object: Handle) -> i32;
     fn CreateMutexW(
         lp_mutex_attributes: Handle,
@@ -286,7 +299,9 @@ unsafe extern "system" {
         prc_rect: Handle,
     ) -> i32;
     fn GetCursorPos(lp_point: *mut Point) -> i32;
+    fn GetSystemMetrics(n_index: i32) -> i32;
     fn SetForegroundWindow(h_wnd: Hwnd) -> i32;
+    fn SetMenuDefaultItem(h_menu: Hmenu, u_item: u32, f_by_pos: u32) -> i32;
     fn AllowSetForegroundWindow(dw_process_id: u32) -> i32;
     fn SetPropW(h_wnd: Hwnd, lp_string: *const u16, h_data: Handle) -> i32;
     fn RemovePropW(h_wnd: Hwnd, lp_string: *const u16) -> Handle;
@@ -404,9 +419,9 @@ fn sibling_desktop_exe() -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
-fn launch_desktop_ui(root: &Path) {
+fn launch_desktop_ui(root: &Path) -> Handle {
     let Some(desktop) = sibling_desktop_exe() else {
-        return;
+        return ptr::null_mut();
     };
     let mut command = format!(
         "{} --portable-root {}",
@@ -434,6 +449,7 @@ fn launch_desktop_ui(root: &Path) {
             &mut pi,
         )
     };
+    command.clear();
     if launched != 0 {
         unsafe {
             if pi.dw_process_id != 0 {
@@ -442,17 +458,52 @@ fn launch_desktop_ui(root: &Path) {
             if !pi.h_thread.is_null() {
                 CloseHandle(pi.h_thread);
             }
-            if !pi.h_process.is_null() {
-                CloseHandle(pi.h_process);
-            }
+        }
+        return pi.h_process;
+    }
+    ptr::null_mut()
+}
+
+fn enable_modern_context_menu_theme() {
+    let lib_name = to_wide("uxtheme.dll");
+    let uxtheme = unsafe {
+        let existing = GetModuleHandleW(lib_name.as_ptr());
+        if !existing.is_null() {
+            existing
+        } else {
+            LoadLibraryW(lib_name.as_ptr())
+        }
+    };
+    if uxtheme.is_null() {
+        return;
+    }
+    unsafe {
+        let set_mode = GetProcAddress(uxtheme, 135usize as *const u8);
+        if !set_mode.is_null() {
+            let func: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(set_mode);
+            let _ = func(1);
+        }
+        let flush = GetProcAddress(uxtheme, 136usize as *const u8);
+        if !flush.is_null() {
+            let func: unsafe extern "system" fn() = std::mem::transmute(flush);
+            func();
         }
     }
-    command.clear();
+}
+
+enum DaemonCommand {
+    TimerCheck,
+    WakeCheck,
+    DisplayCheck,
+    NextWallpaper,
+    TogglePlayback,
+    ToggleFavorite,
 }
 
 struct DaemonState {
     service: Arc<DaemonService>,
-    worker_busy: Arc<AtomicBool>,
+    work_tx: Sender<DaemonCommand>,
+    desktop_process: Handle,
     chinese: bool,
     hwnd: Hwnd,
     hicon: Hicon,
@@ -461,7 +512,17 @@ struct DaemonState {
     taskbar_created_msg: u32,
     identity: String,
     tooltip: String,
+    rotation_enabled: bool,
+    current_title: Option<String>,
+    current_favorited: bool,
     mutex: Handle,
+}
+
+struct DaemonWorkOutcome {
+    next_check_seconds: Option<u64>,
+    enabled: bool,
+    current_title: Option<String>,
+    current_favorited: bool,
 }
 
 impl DaemonState {
@@ -523,8 +584,15 @@ impl DaemonState {
         if self.hicon.is_null() {
             self.load_icon();
         }
-        let data = self.make_notify_data(NIF_MESSAGE | NIF_ICON | NIF_TIP);
+        let data = self.make_notify_data(NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP);
         self.tray_added = unsafe { Shell_NotifyIconW(NIM_ADD, &data) != 0 };
+        if self.tray_added {
+            let mut version_data = self.make_notify_data(0);
+            version_data.u_timeout_or_version = NOTIFYICON_VERSION_4;
+            unsafe {
+                Shell_NotifyIconW(NIM_SETVERSION, &version_data);
+            }
+        }
     }
 
     fn remove_tray_icon(&mut self) {
@@ -538,12 +606,16 @@ impl DaemonState {
     }
 
     fn update_tooltip(&mut self, enabled: bool, title: Option<&str>) {
-        let mut parts = vec!["Still"];
+        let status = if self.chinese {
+            if enabled { "轮换中" } else { "已暂停" }
+        } else if enabled {
+            "Rotating"
+        } else {
+            "Paused"
+        };
+        let mut parts = vec!["Still", status];
         if let Some(title) = title.map(str::trim).filter(|t| !t.is_empty()) {
             parts.push(title);
-        }
-        if enabled {
-            parts.push("▶");
         }
         let next = parts.join(" · ");
         if next == self.tooltip {
@@ -551,7 +623,7 @@ impl DaemonState {
         }
         self.tooltip = next;
         if self.tray_added {
-            let data = self.make_notify_data(NIF_TIP);
+            let data = self.make_notify_data(NIF_TIP | NIF_SHOWTIP);
             unsafe {
                 Shell_NotifyIconW(NIM_MODIFY, &data);
             }
@@ -568,32 +640,157 @@ impl DaemonState {
         }
     }
 
-    fn dispatch_work<F>(&self, work: F)
-    where
-        F: FnOnce(&DaemonService) -> Option<(u64, bool, Option<String>)> + Send + 'static,
-    {
-        if self
-            .worker_busy
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return;
+    fn enqueue_work(&self, command: DaemonCommand) {
+        let _ = self.work_tx.send(command);
+    }
+
+    fn launch_desktop(&mut self) {
+        if !self.desktop_process.is_null() {
+            let status = unsafe { WaitForSingleObject(self.desktop_process, 0) };
+            if status == WAIT_TIMEOUT {
+                return;
+            }
+            unsafe {
+                CloseHandle(self.desktop_process);
+            }
+            self.desktop_process = ptr::null_mut();
         }
-        let service = Arc::clone(&self.service);
-        let busy = Arc::clone(&self.worker_busy);
-        let hwnd_raw = self.hwnd as usize;
-        std::thread::spawn(move || {
-            let result = work(&service);
-            busy.store(false, Ordering::Release);
+        self.desktop_process = launch_desktop_ui(&self.service.paths().root);
+    }
+}
+
+fn run_command(service: &DaemonService, command: DaemonCommand) -> Option<DaemonWorkOutcome> {
+    match command {
+        DaemonCommand::TimerCheck => match service.run_event(RuleEvent::Timer, false) {
+            Ok(out) => Some(DaemonWorkOutcome {
+                next_check_seconds: Some(out.next_check_seconds),
+                enabled: out.enabled,
+                current_title: out.current_title,
+                current_favorited: out.current_favorited,
+            }),
+            Err(_) => Some(DaemonWorkOutcome {
+                next_check_seconds: Some(60),
+                enabled: false,
+                current_title: None,
+                current_favorited: false,
+            }),
+        },
+        DaemonCommand::WakeCheck => match service.run_event(RuleEvent::Wake, false) {
+            Ok(out) => Some(DaemonWorkOutcome {
+                next_check_seconds: Some(out.next_check_seconds),
+                enabled: out.enabled,
+                current_title: out.current_title,
+                current_favorited: out.current_favorited,
+            }),
+            Err(_) => Some(DaemonWorkOutcome {
+                next_check_seconds: Some(60),
+                enabled: false,
+                current_title: None,
+                current_favorited: false,
+            }),
+        },
+        DaemonCommand::DisplayCheck => {
+            match service.run_event(RuleEvent::DisplayConnected, false) {
+                Ok(out) => Some(DaemonWorkOutcome {
+                    next_check_seconds: Some(out.next_check_seconds),
+                    enabled: out.enabled,
+                    current_title: out.current_title,
+                    current_favorited: out.current_favorited,
+                }),
+                Err(_) => None,
+            }
+        }
+        DaemonCommand::NextWallpaper => {
+            service
+                .run_event(RuleEvent::Manual, true)
+                .ok()
+                .map(|out| DaemonWorkOutcome {
+                    next_check_seconds: Some(out.next_check_seconds),
+                    enabled: out.enabled,
+                    current_title: out.current_title,
+                    current_favorited: out.current_favorited,
+                })
+        }
+        DaemonCommand::TogglePlayback => {
+            let (enabled, title) = service.toggle_playback().ok()?;
+            if enabled && let Ok(out) = service.run_event(RuleEvent::Timer, false) {
+                return Some(DaemonWorkOutcome {
+                    next_check_seconds: Some(out.next_check_seconds),
+                    enabled: out.enabled,
+                    current_title: out.current_title,
+                    current_favorited: out.current_favorited,
+                });
+            }
+            let (_, latest_title, favorited) = service.tray_summary();
+            Some(DaemonWorkOutcome {
+                next_check_seconds: Some(3600),
+                enabled,
+                current_title: latest_title.or(title),
+                current_favorited: favorited,
+            })
+        }
+        DaemonCommand::ToggleFavorite => {
+            let (enabled, title, favorited) = service.toggle_favorite_summary().ok()?;
+            Some(DaemonWorkOutcome {
+                next_check_seconds: None,
+                enabled,
+                current_title: title,
+                current_favorited: favorited,
+            })
+        }
+    }
+}
+
+fn spawn_daemon_worker(service: Arc<DaemonService>, hwnd: Hwnd) -> Sender<DaemonCommand> {
+    let (tx, rx) = mpsc::channel::<DaemonCommand>();
+    let hwnd_raw = hwnd as usize;
+    std::thread::spawn(move || {
+        let mut pending = std::collections::VecDeque::<DaemonCommand>::new();
+        loop {
+            let next = if let Some(cmd) = pending.pop_front() {
+                cmd
+            } else {
+                let Ok(cmd) = rx.recv() else {
+                    break;
+                };
+                cmd
+            };
+            while let Ok(queued) = rx.try_recv() {
+                pending.push_back(queued);
+            }
+            if matches!(next, DaemonCommand::TimerCheck) && !pending.is_empty() {
+                // Skip stale periodic checks when an interactive user command
+                // or newer check is already queued right behind it.
+                continue;
+            }
+            let result = run_command(&service, next);
             let boxed = result.map(Box::new);
             let ptr_val = boxed.map(Box::into_raw).unwrap_or(ptr::null_mut()) as isize;
             let posted = unsafe { PostMessageW(hwnd_raw as Hwnd, WM_DAEMON_WORK_DONE, 0, ptr_val) };
             if posted == 0 && ptr_val != 0 {
-                // Reclaim payload if window already destroyed before PostMessageW.
-                drop(unsafe { Box::from_raw(ptr_val as *mut (u64, bool, Option<String>)) });
+                drop(unsafe { Box::from_raw(ptr_val as *mut DaemonWorkOutcome) });
             }
-            trim_working_set();
-        });
+            while let Ok(queued) = rx.try_recv() {
+                pending.push_back(queued);
+            }
+            if pending.is_empty() {
+                trim_working_set();
+            }
+        }
+    });
+    tx
+}
+
+fn handle_tray_command(state: &mut DaemonState, hwnd: Hwnd, cmd: usize) {
+    match cmd {
+        CMD_TRAY_SHOW => state.launch_desktop(),
+        CMD_TRAY_NEXT => state.enqueue_work(DaemonCommand::NextWallpaper),
+        CMD_TRAY_TOGGLE_PLAYBACK => state.enqueue_work(DaemonCommand::TogglePlayback),
+        CMD_TRAY_FAVORITE => state.enqueue_work(DaemonCommand::ToggleFavorite),
+        CMD_TRAY_QUIT => unsafe {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        },
+        _ => {}
     }
 }
 
@@ -618,9 +815,14 @@ unsafe extern "system" fn daemon_wnd_proc(
     match msg {
         WM_DAEMON_WORK_DONE => {
             if l_param != 0 {
-                let outcome = unsafe { Box::from_raw(l_param as *mut (u64, bool, Option<String>)) };
-                state.arm_timer(outcome.0);
-                state.update_tooltip(outcome.1, outcome.2.as_deref());
+                let outcome = unsafe { Box::from_raw(l_param as *mut DaemonWorkOutcome) };
+                if let Some(seconds) = outcome.next_check_seconds {
+                    state.arm_timer(seconds);
+                }
+                state.rotation_enabled = outcome.enabled;
+                state.current_title = outcome.current_title.clone();
+                state.current_favorited = outcome.current_favorited;
+                state.update_tooltip(outcome.enabled, outcome.current_title.as_deref());
             }
             trim_working_set();
             0
@@ -629,127 +831,209 @@ unsafe extern "system" fn daemon_wnd_proc(
             unsafe {
                 KillTimer(hwnd, TIMER_ROTATION_CHECK);
             }
-            state.dispatch_work(|service| match service.run_event(RuleEvent::Timer, false) {
-                Ok(out) => Some((out.next_check_seconds, out.enabled, out.current_title)),
-                Err(_) => Some((60, false, None)),
-            });
+            state.enqueue_work(DaemonCommand::TimerCheck);
+            0
+        }
+        WM_SETTINGCHANGE => {
+            enable_modern_context_menu_theme();
             0
         }
         WM_POWERBROADCAST
             if w_param == PBT_APMRESUMEAUTOMATIC || w_param == PBT_APMRESUMESUSPEND =>
         {
-            state.dispatch_work(|service| match service.run_event(RuleEvent::Wake, false) {
-                Ok(out) => Some((out.next_check_seconds, out.enabled, out.current_title)),
-                Err(_) => Some((60, false, None)),
-            });
+            state.enqueue_work(DaemonCommand::WakeCheck);
             1
         }
         WM_DISPLAYCHANGE => {
-            state.dispatch_work(|service| {
-                match service.run_event(RuleEvent::DisplayConnected, false) {
-                    Ok(out) => Some((out.next_check_seconds, out.enabled, out.current_title)),
-                    Err(_) => None,
-                }
-            });
+            state.enqueue_work(DaemonCommand::DisplayCheck);
             0
         }
         WM_TRAY_MESSAGE => {
-            let event = l_param as u32;
-            if event == WM_LBUTTONUP || event == WM_LBUTTONDBLCLK {
-                launch_desktop_ui(&state.service.paths().root);
-            } else if event == WM_RBUTTONUP {
-                let mut cursor = Point { x: 0, y: 0 };
-                unsafe {
-                    GetCursorPos(&mut cursor);
-                    let menu = CreatePopupMenu();
-                    if !menu.is_null() {
-                        let open_label = to_wide(if state.chinese {
-                            "打开 Still"
-                        } else {
-                            "Open Still"
-                        });
-                        let next_label = to_wide(if state.chinese {
-                            "下一张壁纸"
-                        } else {
-                            "Next Wallpaper"
-                        });
-                        let toggle_label = to_wide(if state.chinese {
-                            "播放 / 暂停轮换"
-                        } else {
-                            "Play / Pause Rotation"
-                        });
-                        let fav_label = to_wide(if state.chinese {
-                            "收藏当前壁纸"
-                        } else {
-                            "Favorite Current"
-                        });
-                        let quit_label = to_wide(if state.chinese {
-                            "退出 Still"
-                        } else {
-                            "Quit Still"
-                        });
+            let event = (l_param as usize & 0xFFFF) as u32;
+            match event {
+                NIN_SELECT | NIN_KEYSELECT => state.launch_desktop(),
+                WM_CONTEXTMENU => {
+                    enable_modern_context_menu_theme();
+                    let mut x = (w_param & 0xFFFF) as u16 as i16 as i32;
+                    let mut y = ((w_param >> 16) & 0xFFFF) as u16 as i16 as i32;
+                    if x == 0 && y == 0 {
+                        let mut cursor = Point { x: 0, y: 0 };
+                        unsafe {
+                            GetCursorPos(&mut cursor);
+                        }
+                        x = cursor.x;
+                        y = cursor.y;
+                    }
+                    let prefs = load_tray_menu_prefs(state.service.paths());
+                    unsafe {
+                        let menu = CreatePopupMenu();
+                        if !menu.is_null() {
+                            let open_label = to_wide(if state.chinese {
+                                "打开 Still"
+                            } else {
+                                "Open Still"
+                            });
+                            AppendMenuW(menu, MF_STRING, CMD_TRAY_SHOW, open_label.as_ptr());
+                            SetMenuDefaultItem(menu, CMD_TRAY_SHOW as u32, 0);
+                            AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+                            let mut last_was_separator = true;
 
-                        AppendMenuW(menu, MF_STRING, CMD_TRAY_SHOW, open_label.as_ptr());
-                        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-                        AppendMenuW(menu, MF_STRING, CMD_TRAY_NEXT, next_label.as_ptr());
-                        AppendMenuW(
-                            menu,
-                            MF_STRING,
-                            CMD_TRAY_TOGGLE_PLAYBACK,
-                            toggle_label.as_ptr(),
-                        );
-                        AppendMenuW(menu, MF_STRING, CMD_TRAY_FAVORITE, fav_label.as_ptr());
-                        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-                        AppendMenuW(menu, MF_STRING, CMD_TRAY_QUIT, quit_label.as_ptr());
+                            for key in &prefs.item_order {
+                                match key.as_str() {
+                                    "currentWallpaper" if prefs.show_current_wallpaper => {
+                                        if !last_was_separator {
+                                            AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+                                        }
+                                        let title_text = match state
+                                            .current_title
+                                            .as_deref()
+                                            .map(str::trim)
+                                            .filter(|t| !t.is_empty())
+                                        {
+                                            Some(title) if title.chars().count() > 34 => {
+                                                let prefix: String =
+                                                    title.chars().take(33).collect();
+                                                format!("{prefix}…")
+                                            }
+                                            Some(title) => title.to_owned(),
+                                            None => if state.chinese {
+                                                "尚未选择桌面壁纸"
+                                            } else {
+                                                "No desktop wallpaper"
+                                            }
+                                            .to_owned(),
+                                        };
+                                        let title_w = to_wide(&title_text);
+                                        AppendMenuW(
+                                            menu,
+                                            MF_STRING | MF_GRAYED,
+                                            0,
+                                            title_w.as_ptr(),
+                                        );
 
-                        SetForegroundWindow(hwnd);
-                        TrackPopupMenu(
-                            menu,
-                            TPM_RIGHTBUTTON,
-                            cursor.x,
-                            cursor.y,
-                            0,
-                            hwnd,
-                            ptr::null_mut(),
-                        );
-                        PostMessageW(hwnd, WM_NULL, 0, 0);
-                        DestroyMenu(menu);
+                                        let status_w = to_wide(if state.chinese {
+                                            if state.rotation_enabled {
+                                                "●  轮换中"
+                                            } else {
+                                                "○  轮换已暂停"
+                                            }
+                                        } else if state.rotation_enabled {
+                                            "●  Rotation Active"
+                                        } else {
+                                            "○  Rotation Paused"
+                                        });
+                                        AppendMenuW(
+                                            menu,
+                                            MF_STRING | MF_GRAYED,
+                                            0,
+                                            status_w.as_ptr(),
+                                        );
+                                        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+                                        last_was_separator = true;
+                                    }
+                                    "nextWallpaper" if prefs.show_next_wallpaper => {
+                                        let next_label = to_wide(if state.chinese {
+                                            "下一张壁纸"
+                                        } else {
+                                            "Next Wallpaper"
+                                        });
+                                        AppendMenuW(
+                                            menu,
+                                            MF_STRING,
+                                            CMD_TRAY_NEXT,
+                                            next_label.as_ptr(),
+                                        );
+                                        last_was_separator = false;
+                                    }
+                                    "playback" if prefs.show_playback => {
+                                        let toggle_label = to_wide(if state.chinese {
+                                            if state.rotation_enabled {
+                                                "⏸  暂停轮换"
+                                            } else {
+                                                "▶  继续轮换"
+                                            }
+                                        } else if state.rotation_enabled {
+                                            "⏸  Pause Rotation"
+                                        } else {
+                                            "▶  Resume Rotation"
+                                        });
+                                        AppendMenuW(
+                                            menu,
+                                            MF_STRING,
+                                            CMD_TRAY_TOGGLE_PLAYBACK,
+                                            toggle_label.as_ptr(),
+                                        );
+                                        last_was_separator = false;
+                                    }
+                                    "favorite" if prefs.show_favorite => {
+                                        let has_current = state
+                                            .current_title
+                                            .as_deref()
+                                            .is_some_and(|t| !t.trim().is_empty());
+                                        let fav_label = to_wide(if state.chinese {
+                                            if state.current_favorited {
+                                                "★  取消收藏当前壁纸"
+                                            } else {
+                                                "☆  收藏当前壁纸"
+                                            }
+                                        } else if state.current_favorited {
+                                            "★  Remove from Favorites"
+                                        } else {
+                                            "☆  Favorite Current"
+                                        });
+                                        let fav_flags =
+                                            MF_STRING | if !has_current { MF_GRAYED } else { 0 };
+                                        AppendMenuW(
+                                            menu,
+                                            fav_flags,
+                                            CMD_TRAY_FAVORITE,
+                                            fav_label.as_ptr(),
+                                        );
+                                        last_was_separator = false;
+                                    }
+                                    _ => {}
+                                }
+                            }
+
+                            if !last_was_separator {
+                                AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+                            }
+                            let quit_label = to_wide(if state.chinese {
+                                "退出 Still"
+                            } else {
+                                "Quit Still"
+                            });
+                            AppendMenuW(menu, MF_STRING, CMD_TRAY_QUIT, quit_label.as_ptr());
+
+                            SetForegroundWindow(hwnd);
+                            let align = if GetSystemMetrics(SM_MENUDROPALIGNMENT) != 0 {
+                                TPM_RIGHTALIGN
+                            } else {
+                                TPM_LEFTALIGN
+                            };
+                            let selected = TrackPopupMenu(
+                                menu,
+                                align | TPM_LEFTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+                                x,
+                                y,
+                                0,
+                                hwnd,
+                                ptr::null_mut(),
+                            ) as usize;
+                            PostMessageW(hwnd, WM_NULL, 0, 0);
+                            DestroyMenu(menu);
+                            if selected != 0 {
+                                handle_tray_command(state, hwnd, selected);
+                            }
+                        }
                     }
                 }
+                _ => {}
             }
             0
         }
         WM_COMMAND => {
-            match w_param & 0xFFFF {
-                CMD_TRAY_SHOW => launch_desktop_ui(&state.service.paths().root),
-                CMD_TRAY_NEXT => {
-                    state.dispatch_work(|service| {
-                        service
-                            .run_event(RuleEvent::Manual, true)
-                            .ok()
-                            .map(|out| (out.next_check_seconds, out.enabled, out.current_title))
-                    });
-                }
-                CMD_TRAY_TOGGLE_PLAYBACK => {
-                    state.dispatch_work(|service| {
-                        let (enabled, title) = service.toggle_playback().ok()?;
-                        if enabled && let Ok(out) = service.run_event(RuleEvent::Timer, false) {
-                            return Some((out.next_check_seconds, out.enabled, out.current_title));
-                        }
-                        Some((3600, enabled, title))
-                    });
-                }
-                CMD_TRAY_FAVORITE => {
-                    state.dispatch_work(|service| {
-                        let _ = service.toggle_favorite_current();
-                        None
-                    });
-                }
-                CMD_TRAY_QUIT => unsafe {
-                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
-                },
-                _ => {}
-            }
+            handle_tray_command(state, hwnd, w_param & 0xFFFF);
             0
         }
         WM_QUERYENDSESSION => 1,
@@ -779,6 +1063,12 @@ unsafe extern "system" fn daemon_wnd_proc(
             }
             state.remove_tray_icon();
             state.destroy_icon();
+            if !state.desktop_process.is_null() {
+                unsafe {
+                    CloseHandle(state.desktop_process);
+                }
+                state.desktop_process = ptr::null_mut();
+            }
             if !state.mutex.is_null() {
                 unsafe {
                     ReleaseMutex(state.mutex);
@@ -876,13 +1166,16 @@ pub fn run(paths: PortablePaths, chinese_override: Option<bool>) -> Result<(), S
         SetPropW(hwnd, id_wide.as_ptr(), 1usize as Handle);
     }
 
+    enable_modern_context_menu_theme();
     let taskbar_msg = unsafe { RegisterWindowMessageW(to_wide("TaskbarCreated").as_ptr()) };
     let service = Arc::new(DaemonService::new(paths));
-    let (enabled, initial_title) = service.status_summary();
+    let (enabled, initial_title, initial_favorited) = service.tray_summary();
+    let work_tx = spawn_daemon_worker(Arc::clone(&service), hwnd);
 
     let mut state = Box::new(DaemonState {
         service,
-        worker_busy: Arc::new(AtomicBool::new(false)),
+        work_tx,
+        desktop_process: ptr::null_mut(),
         chinese: chinese_override.unwrap_or_else(system_uses_chinese),
         hwnd,
         hicon: ptr::null_mut(),
@@ -891,6 +1184,9 @@ pub fn run(paths: PortablePaths, chinese_override: Option<bool>) -> Result<(), S
         taskbar_created_msg: taskbar_msg,
         identity,
         tooltip: String::new(),
+        rotation_enabled: enabled,
+        current_title: initial_title.clone(),
+        current_favorited: initial_favorited,
         mutex,
     });
     state.update_tooltip(enabled, initial_title.as_deref());
@@ -901,11 +1197,8 @@ pub fn run(paths: PortablePaths, chinese_override: Option<bool>) -> Result<(), S
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize);
     }
 
-    // Run initial timer check asynchronously on a worker thread so message loop stays responsive.
-    state.dispatch_work(|service| match service.run_event(RuleEvent::Timer, false) {
-        Ok(out) => Some((out.next_check_seconds, out.enabled, out.current_title)),
-        Err(_) => Some((60, false, None)),
-    });
+    // Run initial timer check asynchronously on the worker thread so message loop stays responsive.
+    state.enqueue_work(DaemonCommand::TimerCheck);
     trim_working_set();
 
     let mut msg = Msg {

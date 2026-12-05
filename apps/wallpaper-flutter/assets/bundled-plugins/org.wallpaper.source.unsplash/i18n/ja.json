@@ -17,6 +17,15 @@
     "identifier": {
       "label": "トピック、検索語、または URL"
     },
+    "order_by": {
+      "label": "並び順",
+      "description": "トピックとフィードモードに適用されます。人気順は厳選作品を優先表示します。",
+      "options": {
+        "popular": "人気順（厳選）",
+        "latest": "新着順",
+        "oldest": "古い順"
+      }
+    },
     "content_filter": {
       "label": "コンテンツフィルター",
       "options": {

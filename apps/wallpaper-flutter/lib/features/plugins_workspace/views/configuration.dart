@@ -197,8 +197,8 @@ class _PluginCenterConfigurationState extends State<PluginCenterConfiguration> {
                 .where((page) => page.placement == 'settings')
                 .firstOrNull ??
             ui.pages.firstOrNull;
-        if (page != null)
-          return PluginUiPage(
+        if (page != null) {
+          final uiWidget = PluginUiPage(
             key: ValueKey('${entry.id}:${page.id}'),
             service: owner.ui,
             pluginId: entry.id,
@@ -207,6 +207,24 @@ class _PluginCenterConfigurationState extends State<PluginCenterConfiguration> {
             configuration: true,
             showTitle: false,
           );
+          if (entry.id == 'org.wallpaper.utility.wallpaper-sync' &&
+              widget.slots.onManageAccountSync != null) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                uiWidget,
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const ValueKey('manage-wallpaper-sync'),
+                  onPressed: _enabled ? widget.slots.onManageAccountSync : null,
+                  icon: const Icon(Icons.sync_outlined),
+                  label: Text(context.l10n.pluginManageInAccountSync),
+                ),
+              ],
+            );
+          }
+          return uiWidget;
+        }
       }
     }
     if (entry.processor case final processor?) {

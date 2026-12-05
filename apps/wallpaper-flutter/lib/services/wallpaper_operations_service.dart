@@ -38,8 +38,10 @@ final class WallpaperOperationsService {
 
   Future<int> recover() async {
     if (!durable) return 0;
+    final hadPending = transactions.hasPending;
+    var settled = 0;
     try {
-      return await transactions.recover(() async {
+      settled = await transactions.recover(() async {
         var identity = 'unavailable';
         try {
           identity = await application.executionIdentity();
@@ -66,8 +68,11 @@ final class WallpaperOperationsService {
           },
         );
       });
+      return settled;
     } finally {
-      await _refreshHistory();
+      if (settled > 0 || hadPending || transactions.hasPending) {
+        await _refreshHistory();
+      }
     }
   }
 

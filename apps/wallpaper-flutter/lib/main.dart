@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'application/bootstrap.dart';
 import 'l10n/l10n.dart';
 import 'platform/launch_options.dart';
 import 'platform/portable_paths.dart';
@@ -12,7 +13,6 @@ import 'services/core_bridge.dart';
 import 'services/data_root_selection.dart';
 import 'services/portable_log_service.dart';
 import 'services/storage_path_resolver.dart';
-import 'services/wallpaper_application_service.dart';
 import 'services/window_control.dart';
 import 'theme/still_components.dart';
 import 'theme/still_design_system.dart';
@@ -26,8 +26,8 @@ void main(List<String> arguments) {
     () {
       WidgetsFlutterBinding.ensureInitialized();
       PaintingBinding.instance.imageCache
-        ..maximumSize = 120
-        ..maximumSizeBytes = 64 << 20;
+        ..maximumSize = 30
+        ..maximumSizeBytes = 12 << 20;
       FlutterError.onError = (details) {
         FlutterError.presentError(details);
         _writeUnhandled(
@@ -150,7 +150,10 @@ class _StillBootstrapState extends State<StillBootstrap> {
           widget.applicationBuilder?.call(paths, contentArguments) ??
           StillApp(
             key: ValueKey('still-data-${paths.root}'),
-            wallpaperService: WallpaperApplicationService(paths: paths),
+            wallpaperService: createDefaultWallpaperService(
+              paths: paths,
+              coreBridge: bootstrapCore,
+            ),
             coreBridge: bootstrapCore,
             logSink: logger,
             initialLaunchArguments: contentArguments.isEmpty

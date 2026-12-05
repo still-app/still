@@ -45,6 +45,7 @@ class PlatformDriverManager
     WallpaperPlatform? nativePlatform,
     AssetBundle? bundledAssets,
     bool? installBundled,
+    this.nativeBundledDriverId,
   }) : _nativePlatform = nativePlatform,
        _trustStore = PlatformDriverTrustStore(paths),
        _bundled = (installBundled ?? nativePlatform == null)
@@ -57,6 +58,7 @@ class PlatformDriverManager
   final PortablePaths paths;
   final WallpaperPlatform? _nativePlatform;
   final BundledPlatformDrivers? _bundled;
+  final String? nativeBundledDriverId;
   Future<void>? _bundleInstallation;
   final PlatformDriverTrustStore _trustStore;
 
@@ -71,6 +73,16 @@ class PlatformDriverManager
   String? get activeDriverId => _activeDriverId;
   bool get usesCustomDriver => _activeManifest != null;
   String get selectionMode => _selectionMode;
+
+  bool get _useNativeInProcess =>
+      _nativePlatform != null &&
+      nativeBundledDriverId != null &&
+      _selectionMode != 'disabled' &&
+      (_selectionMode == 'automatic' ||
+          _selectedDriverId == nativeBundledDriverId);
+
+  WallpaperPlatform? get _fallbackNativePlatform =>
+      nativeBundledDriverId == null ? _nativePlatform : null;
 
   PlatformDriverManifest? get _activeManifest {
     for (final record in _drivers) {
@@ -223,10 +235,14 @@ class PlatformDriverManager
             : 'unsupported_platform:${Platform.operatingSystem}/${PlatformDriverManifest.currentArchitecture}';
         if (supported && authorized && selected) {
           try {
-            runtime = await ScriptWallpaperPlatform(
-              manifest: manifest,
-              trustStore: _trustStore,
-            ).capabilities();
+            runtime =
+                (manifest.id == nativeBundledDriverId &&
+                    _nativePlatform != null)
+                ? await _nativePlatform.capabilities()
+                : await ScriptWallpaperPlatform(
+                    manifest: manifest,
+                    trustStore: _trustStore,
+                  ).capabilities();
             if ((runtime.desktop ||
                     runtime.lockScreen ||
                     manifest.apiVersion == 1) &&
@@ -431,7 +447,10 @@ class PlatformDriverManager
   @override
   Future<WallpaperPlatformCapabilities> capabilities() async {
     await initialize();
-    final native = await _nativePlatform?.capabilities();
+    if (_useNativeInProcess) {
+      return _nativePlatform!.capabilities();
+    }
+    final native = await _fallbackNativePlatform?.capabilities();
     final manifest = _activeManifest;
     if (manifest == null) {
       return native ??
@@ -474,17 +493,23 @@ class PlatformDriverManager
   @override
   Future<List<DisplayDescriptor>> listDisplays() async {
     await initialize();
+    if (_useNativeInProcess) {
+      return await _nativePlatform?.listDisplays() ?? const [];
+    }
     final manifest = _activeManifest;
     if (manifest != null &&
         manifest.commands.containsKey(PlatformDriverOperation.listDisplays)) {
       return _script!.listDisplays();
     }
-    return await _nativePlatform?.listDisplays() ?? const [];
+    return await _fallbackNativePlatform?.listDisplays() ?? const [];
   }
 
   @override
   Future<Map<String, String>> currentDesktopWallpapers() async {
     await initialize();
+    if (_useNativeInProcess) {
+      return await _nativePlatform?.currentDesktopWallpapers() ?? const {};
+    }
     final manifest = _activeManifest;
     if (manifest != null &&
         manifest.commands.containsKey(
@@ -492,14 +517,21 @@ class PlatformDriverManager
         )) {
       return _script!.currentDesktopWallpapers();
     }
-    return await _nativePlatform?.currentDesktopWallpapers() ?? const {};
+    return await _fallbackNativePlatform?.currentDesktopWallpapers() ??
+        const {};
   }
 
   @override
   Future<DesktopWallpaperSnapshot?> captureDesktopState() async {
     await initialize();
+    if (_useNativeInProcess) {
+      final native = _nativePlatform;
+      return native is DesktopStatePlatform
+          ? (native as DesktopStatePlatform).captureDesktopState()
+          : null;
+    }
     if (_activeManifest?.desktop == true) return _script!.captureDesktopState();
-    final native = _nativePlatform;
+    final native = _fallbackNativePlatform;
     return native is DesktopStatePlatform
         ? (native as DesktopStatePlatform).captureDesktopState()
         : null;
@@ -508,8 +540,15 @@ class PlatformDriverManager
   @override
   Future<String> executionIdentity() async {
     await initialize();
+    if (_useNativeInProcess) {
+      final native = _nativePlatform;
+      if (native is WallpaperExecutionIdentity) {
+        return (native as WallpaperExecutionIdentity).executionIdentity();
+      }
+      return 'adapter:${(await capabilities()).adapter}';
+    }
     if (_activeManifest != null) return _script!.executionIdentity();
-    final native = _nativePlatform;
+    final native = _fallbackNativePlatform;
     if (native is WallpaperExecutionIdentity) {
       return (native as WallpaperExecutionIdentity).executionIdentity();
     }
@@ -519,9 +558,18 @@ class PlatformDriverManager
   @override
   Future<void> restoreDesktopState(DesktopWallpaperSnapshot snapshot) async {
     await initialize();
+    if (_useNativeInProcess) {
+      final native = _nativePlatform;
+      if (native is DesktopStatePlatform) {
+        return (native as DesktopStatePlatform).restoreDesktopState(snapshot);
+      }
+      throw const PlatformDriverException(
+        'The active adapter cannot restore native desktop state',
+      );
+    }
     if (_activeManifest?.desktop == true)
       return _script!.restoreDesktopState(snapshot);
-    final native = _nativePlatform;
+    final native = _fallbackNativePlatform;
     if (native is DesktopStatePlatform)
       return (native as DesktopStatePlatform).restoreDesktopState(snapshot);
     throw const PlatformDriverException(
@@ -532,6 +580,9 @@ class PlatformDriverManager
   @override
   Future<String?> currentLockScreenWallpaper() async {
     await initialize();
+    if (_useNativeInProcess) {
+      return _nativePlatform?.currentLockScreenWallpaper();
+    }
     final manifest = _activeManifest;
     if (manifest != null &&
         manifest.commands.containsKey(
@@ -539,7 +590,7 @@ class PlatformDriverManager
         )) {
       return _script!.currentLockScreenWallpaper();
     }
-    return _nativePlatform?.currentLockScreenWallpaper();
+    return _fallbackNativePlatform?.currentLockScreenWallpaper();
   }
 
   @override
@@ -549,6 +600,13 @@ class PlatformDriverManager
     String? displayId,
   }) async {
     await initialize();
+    if (_useNativeInProcess) {
+      return _nativePlatform!.setDesktop(
+        imagePath: imagePath,
+        placement: placement,
+        displayId: displayId,
+      );
+    }
     final manifest = _activeManifest;
     if (manifest?.desktop == true) {
       return _script!.setDesktop(
@@ -557,10 +615,16 @@ class PlatformDriverManager
         displayId: displayId,
       );
     }
-    if (_nativePlatform == null) {
-      throw PlatformDriverException(_detectionError ?? 'driver_unavailable');
+    final fallback = _fallbackNativePlatform;
+    if (fallback == null) {
+      throw PlatformDriverException(
+        _detectionError ??
+            (_selectionMode == 'disabled'
+                ? 'driver_disabled'
+                : 'driver_unavailable'),
+      );
     }
-    return _nativePlatform.setDesktop(
+    return fallback.setDesktop(
       imagePath: imagePath,
       placement: placement,
       displayId: displayId,
@@ -570,14 +634,21 @@ class PlatformDriverManager
   @override
   Future<void> setLockScreen({required String imagePath}) async {
     await initialize();
+    if (_useNativeInProcess) {
+      if (_nativePlatform != null) {
+        return _nativePlatform.setLockScreen(imagePath: imagePath);
+      }
+      throw const PlatformDriverException('lock_screen_unavailable');
+    }
     final manifest = _activeManifest;
     if (manifest?.lockScreen == true) {
       return _script!.setLockScreen(imagePath: imagePath);
     }
-    if (_nativePlatform == null) {
+    final fallback = _fallbackNativePlatform;
+    if (fallback == null) {
       throw const PlatformDriverException('lock_screen_unavailable');
     }
-    return _nativePlatform.setLockScreen(imagePath: imagePath);
+    return fallback.setLockScreen(imagePath: imagePath);
   }
 
   Future<(String, String?)> _readSelection() async {

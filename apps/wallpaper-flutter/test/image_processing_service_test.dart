@@ -98,7 +98,7 @@ void main() {
     ]);
     expect(bridge.renders.first['width'], 3840);
     expect(bridge.renders.first['height'], 2160);
-    expect(bridge.renders.first['preview_max_edge'], 1600);
+    expect(bridge.renders.first['preview_max_edge'], 720);
     expect(bridge.renders.last.containsKey('preview_max_edge'), isFalse);
   });
 
