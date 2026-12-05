@@ -60,6 +60,10 @@ class WallpaperSyncRuntime {
     required void Function(bool paused) onWifiPaused,
     required Future<void> Function()? checkCloudDownloadPolicy,
     required void Function(String sha256) onDesktopAppliedSha256,
+    void Function(String originDeviceId, DateTime sentAtUtc)?
+    onSyncedLiveDesktopOrigin,
+    this.isRotationLeaderEligible,
+    this.activeLeaderOriginDeviceId,
     this.isLanMeshCoveringCloud,
     ByosStorageConfig Function()? byosConfigProvider,
     required this.onChanged,
@@ -98,6 +102,7 @@ class WallpaperSyncRuntime {
       applySyncedDesktop: applySyncedDesktop,
       setAssetFavorite: setFavorite,
       onDesktopAppliedSha256: onDesktopAppliedSha256,
+      onSyncedLiveDesktopOrigin: onSyncedLiveDesktopOrigin,
       onTransferUpdate: upsertTransfer,
       serverClock: serverClock,
       clock: clock,
@@ -107,6 +112,7 @@ class WallpaperSyncRuntime {
       localName: localName,
       localPlatform: Platform.operatingSystem,
       isReceiveEnabled: () => isPluginActive() && isReceiveEnabled(),
+      isRotationLeaderEligible: isRotationLeaderEligible,
       pairedPeers: () => directory.lanPeers,
       onPeerPaired: directory.savePairedPeer,
       onPeerUnpaired: (id) async {
@@ -177,6 +183,8 @@ class WallpaperSyncRuntime {
   final Duration cloudLongPollWait;
   final Duration cloudStandbyPollInterval;
   final bool startCloudPollImmediately;
+  final bool Function()? isRotationLeaderEligible;
+  final String? Function()? activeLeaderOriginDeviceId;
   final bool Function()? isLanMeshCoveringCloud;
   final List<WallpaperAsset> Function() listAssets;
   final String Function() localName;
@@ -388,6 +396,7 @@ class WallpaperSyncRuntime {
             platform: Platform.operatingSystem,
             httpPort: lanTransport.boundPort ?? 0,
             receiveEnabled: isReceiveEnabled(),
+            rotationLeaderEligible: isRotationLeaderEligible?.call() ?? false,
             hosts: _cachedLanHosts,
           ),
           onPeerSeen: _directory.mergeDiscoveredPeer,
@@ -578,6 +587,7 @@ class WallpaperSyncRuntime {
     rememberBlobPath(item.sha256, asset.assetPath);
     final effectiveAtUtc = await _resolveLiveDesktopEffectiveAtUtc(asset, file);
     return {
+      'originDeviceId': activeLeaderOriginDeviceId?.call() ?? deviceId,
       'sentAtUtc': effectiveAtUtc.toIso8601String(),
       'item': item.toJson(),
     };

@@ -38,6 +38,7 @@ class WallpaperSyncController extends ChangeNotifier {
     DownloadPolicy? downloadPolicy,
     Future<LanTlsIdentity> Function()? identityProvider,
     DateTime? Function()? lastManualApplyUtc,
+    bool Function()? isLocalAutomationEnabled,
     bool pluginEnabled = true,
     String? deviceName,
     String lanBindHost = '0.0.0.0',
@@ -62,6 +63,7 @@ class WallpaperSyncController extends ChangeNotifier {
        _cloudAuth = cloudAuth,
        _downloadPolicy = downloadPolicy,
        _externalLastManualApplyUtc = lastManualApplyUtc,
+       _isLocalAutomationEnabled = isLocalAutomationEnabled,
        _pluginEnabled = pluginEnabled,
        _fallbackDeviceName =
            deviceName ?? WallpaperSyncRuntime.defaultDeviceName(),
@@ -93,7 +95,7 @@ class WallpaperSyncController extends ChangeNotifier {
             required targetGroupIds,
             cancelToken,
             existingOutboxAttempts = 0,
-          }) => _sendAssets(
+          }) => _mesh.sendAssets(
             assets: [asset],
             intent: WallpaperSyncIntent.liveDesktop,
             targetMode: targetMode,
@@ -145,6 +147,10 @@ class WallpaperSyncController extends ChangeNotifier {
       onWifiPaused: _setWifiPaused,
       checkCloudDownloadPolicy: _downloadPolicy?.check,
       onDesktopAppliedSha256: _outbox.noteSyncedSha256,
+      onSyncedLiveDesktopOrigin: (origin, at) =>
+          _mesh.noteActiveSyncOrigin(origin, at),
+      isRotationLeaderEligible: () => isLocalRotationLeaderEligible,
+      activeLeaderOriginDeviceId: () => _mesh.lastActiveOriginDeviceId,
       isLanMeshCoveringCloud: () => _mesh.isLanMeshCoveringCloud(),
       byosConfigProvider: () => _byosConfig,
       onChanged: _safeNotify,
@@ -160,6 +166,7 @@ class WallpaperSyncController extends ChangeNotifier {
       outbox: _outbox,
       currentDesktopAsset: _currentDesktopAsset,
       cloudDevices: () => cloudDevices,
+      isLocalRotationEligible: () => isLocalRotationLeaderEligible,
       onChanged: _safeNotify,
       onP2pMetadataChanged: () => onP2pMetadataChanged?.call(),
       clock: _clock,
@@ -176,6 +183,7 @@ class WallpaperSyncController extends ChangeNotifier {
   final WallpaperSyncCloudAuth? _cloudAuth;
   final DownloadPolicy? _downloadPolicy;
   final DateTime? Function()? _externalLastManualApplyUtc;
+  final bool Function()? _isLocalAutomationEnabled;
   final String _fallbackDeviceName;
   final int _defaultLanBindPort;
   final DateTime Function() _clock;
@@ -194,6 +202,8 @@ class WallpaperSyncController extends ChangeNotifier {
   bool _suspended = false;
   bool _disposed = false;
   bool _pollingCloud = false;
+  bool _manualPollingCloud = false;
+  bool? _lastAnnouncedRotationEligible;
   bool _pausedForWifi = false;
   String? _lastError;
 
@@ -220,9 +230,15 @@ class WallpaperSyncController extends ChangeNotifier {
   bool get pausedForWifi => _pausedForWifi;
   bool get hasPendingOutbox => _state.pendingLiveDesktop != null;
   bool get syncing =>
-      _pollingCloud ||
+      _manualPollingCloud ||
       _outbox.flushing ||
       _runtime.transfers.any((t) => t.canCancel);
+  bool get isLocalRotationLeaderEligible =>
+      _pluginEnabled &&
+      !_suspended &&
+      _state.autoSendDesktop &&
+      _state.syncAutomaticRotation &&
+      (_isLocalAutomationEnabled?.call() ?? true);
   Duration get serverClockOffset => _runtime.serverClockOffset;
   WallpaperSyncTargetMode get targetMode => _state.targetMode;
   Set<String> get selectedDeviceIds =>
@@ -500,8 +516,19 @@ class WallpaperSyncController extends ChangeNotifier {
     _runtime.discovery.announceNow();
   }
 
-  Future<void> setAutoSendDesktop(bool enabled) =>
-      _updateState(_state.copyWith(autoSendDesktop: enabled));
+  void handleLocalRotationEligibilityChanged() {
+    if (_disposed) return;
+    final eligible = isLocalRotationLeaderEligible;
+    if (_lastAnnouncedRotationEligible == eligible) return;
+    _lastAnnouncedRotationEligible = eligible;
+    if (_state.lanEnabled) _runtime.discovery.announceNow();
+    _safeNotify();
+  }
+
+  Future<void> setAutoSendDesktop(bool enabled) async {
+    await _updateState(_state.copyWith(autoSendDesktop: enabled));
+    handleLocalRotationEligibilityChanged();
+  }
 
   Future<void> setRespectManualOverride(bool enabled) =>
       _updateState(_state.copyWith(respectManualOverride: enabled));
@@ -509,8 +536,10 @@ class WallpaperSyncController extends ChangeNotifier {
   Future<void> setAutoApplyLive(bool enabled) =>
       _updateState(_state.copyWith(autoApplyLive: enabled));
 
-  Future<void> setSyncAutomaticRotation(bool enabled) =>
-      _updateState(_state.copyWith(syncAutomaticRotation: enabled));
+  Future<void> setSyncAutomaticRotation(bool enabled) async {
+    await _updateState(_state.copyWith(syncAutomaticRotation: enabled));
+    handleLocalRotationEligibilityChanged();
+  }
 
   Future<void> setTargetMode(WallpaperSyncTargetMode mode) =>
       _updateState(_state.copyWith(targetMode: mode));
@@ -564,7 +593,7 @@ class WallpaperSyncController extends ChangeNotifier {
       throw StateError('No active desktop wallpaper to sync');
     }
     _outbox.cancelAutoDebounce();
-    return _sendAssets(
+    return _mesh.sendAssets(
       assets: [resolved],
       intent: WallpaperSyncIntent.liveDesktop,
       targetMode: targetMode ?? _state.targetMode,
@@ -581,7 +610,7 @@ class WallpaperSyncController extends ChangeNotifier {
     List<String>? targetGroupIds,
   }) async {
     if (assets.isEmpty) return const [];
-    return _sendAssets(
+    return _mesh.sendAssets(
       assets: assets,
       intent: WallpaperSyncIntent.collectionCopy,
       targetMode: targetMode ?? _state.targetMode,
@@ -594,10 +623,13 @@ class WallpaperSyncController extends ChangeNotifier {
 
   Future<void> pollCloudNow({int waitSeconds = 0}) async {
     _runtime.wakeCloudPollLoop();
-    await _pollCloudInternal(waitSeconds: waitSeconds);
+    await _pollCloudInternal(waitSeconds: waitSeconds, userInitiated: true);
   }
 
-  Future<CloudPollOutcome?> _pollCloudInternal({int waitSeconds = 0}) async {
+  Future<CloudPollOutcome?> _pollCloudInternal({
+    int waitSeconds = 0,
+    bool userInitiated = false,
+  }) async {
     if (!_pluginEnabled ||
         _suspended ||
         !_state.cloudEnabled ||
@@ -606,7 +638,11 @@ class WallpaperSyncController extends ChangeNotifier {
       return null;
     }
     _pollingCloud = true;
-    _safeNotify();
+    if (userInitiated) {
+      _manualPollingCloud = true;
+      _safeNotify();
+    }
+    final previousError = _lastError;
     try {
       final outcome = await _runtime.inbound.pollCloud(
         waitSeconds: waitSeconds,
@@ -620,7 +656,9 @@ class WallpaperSyncController extends ChangeNotifier {
       return null;
     } finally {
       _pollingCloud = false;
-      _safeNotify();
+      final hadManual = _manualPollingCloud;
+      _manualPollingCloud = false;
+      if (hadManual || _lastError != previousError) _safeNotify();
     }
   }
 
@@ -647,26 +685,6 @@ class WallpaperSyncController extends ChangeNotifier {
     unawaited(_runtime.stopAll());
     super.dispose();
   }
-
-  Future<List<SyncTransferRecord>> _sendAssets({
-    required List<WallpaperAsset> assets,
-    required WallpaperSyncIntent intent,
-    required WallpaperSyncTargetMode targetMode,
-    required List<String> targetDeviceIds,
-    required List<String> targetGroupIds,
-    SyncCancelToken? cancelToken,
-    bool persistFailureToOutbox = false,
-    int existingOutboxAttempts = 0,
-  }) => _mesh.sendAssets(
-    assets: assets,
-    intent: intent,
-    targetMode: targetMode,
-    targetDeviceIds: targetDeviceIds,
-    targetGroupIds: targetGroupIds,
-    cancelToken: cancelToken,
-    persistFailureToOutbox: persistFailureToOutbox,
-    existingOutboxAttempts: existingOutboxAttempts,
-  );
 
   void _handlePairedPeerOnline(LanPeer peer) {
     if (_disposed || !_pluginEnabled || _suspended) return;

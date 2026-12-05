@@ -323,6 +323,7 @@ class StillAppState extends ChangeNotifier {
       library: library,
       wallpaperSession: wallpaperSession,
       lastManualApplyUtc: () => _lastManualDesktopApplyUtc,
+      isLocalAutomationEnabled: () => runtime.enabled,
       onSyncedDesktopApplied: runtime.deferNextRotation,
       downloadPolicy: _downloadPolicy,
     );

@@ -225,6 +225,7 @@ class LanDiscoveryAnnouncement {
     required this.platform,
     required this.httpPort,
     required this.receiveEnabled,
+    this.rotationLeaderEligible = false,
     this.hosts = const [],
     this.protocolVersion = 2,
   });
@@ -234,6 +235,7 @@ class LanDiscoveryAnnouncement {
   final String platform;
   final int httpPort;
   final bool receiveEnabled;
+  final bool rotationLeaderEligible;
   final List<String> hosts;
   final int protocolVersion;
 
@@ -244,6 +246,7 @@ class LanDiscoveryAnnouncement {
     'platform': platform,
     'httpPort': httpPort,
     'receiveEnabled': receiveEnabled,
+    'rotationLeaderEligible': rotationLeaderEligible,
     if (hosts.isNotEmpty) 'hosts': hosts,
   };
 }
@@ -546,6 +549,7 @@ class LanDiscoveryService {
           httpPort: portInt,
           paired: false,
           receiveEnabled: map['receiveEnabled'] != false,
+          rotationLeaderEligible: map['rotationLeaderEligible'] == true,
           online: true,
           lastSeenUtc: now,
         ),

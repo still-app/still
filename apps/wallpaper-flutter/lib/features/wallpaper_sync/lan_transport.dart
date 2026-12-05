@@ -32,6 +32,7 @@ class LanTransport {
     required this.identityProvider,
     required WallpaperSyncPeerStore store,
     required this.bindLocalIdentity,
+    this.isRotationLeaderEligible,
     this.onAckReceived,
     this.onFeedManifestRequested,
     this.onDesktopSnapshotRequested,
@@ -51,6 +52,7 @@ class LanTransport {
   final String localPlatform;
   final String Function() localName;
   final bool Function() isReceiveEnabled;
+  final bool Function()? isRotationLeaderEligible;
   final List<LanPeer> Function() pairedPeers;
   final Future<void> Function(LanPeer) onPeerPaired;
   final Future<void> Function(String) onPeerUnpaired;
@@ -292,6 +294,8 @@ class LanTransport {
   Duration? lastRttForPeer(String deviceId) => _client.lastRttForPeer(deviceId);
   String? preferredHostForPeer(String deviceId) =>
       _client.preferredHostForPeer(deviceId);
+  bool? peerRotationEligible(String deviceId) =>
+      _client.peerRotationEligible(deviceId);
 
   Future<bool> probePeer(
     LanPeer peer, {
@@ -405,7 +409,11 @@ class LanTransport {
         return;
       }
       if (path == '/v2/lan/pair/status' && method == 'GET') {
-        await _json(request, 200, {'paired': true, 'deviceId': localDeviceId});
+        await _json(request, 200, {
+          'paired': true,
+          'deviceId': localDeviceId,
+          'rotationLeaderEligible': isRotationLeaderEligible?.call() ?? false,
+        });
         return;
       }
       if (path == '/v2/lan/desktop' && method == 'GET') {

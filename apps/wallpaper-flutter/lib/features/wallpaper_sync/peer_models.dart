@@ -19,6 +19,7 @@ class LanPeer {
     this.certificatePem,
     this.certificateSha256,
     this.needsRepair = false,
+    this.rotationLeaderEligible = false,
   });
 
   factory LanPeer.fromStorageJson(Map<String, Object?> json) {
@@ -46,12 +47,17 @@ class LanPeer {
       certificatePem: secure ? pem : null,
       certificateSha256: secure ? pin : null,
       needsRepair: !secure || json['needsRepair'] == true,
+      rotationLeaderEligible: json['rotationLeaderEligible'] == true,
     );
   }
   final String deviceId, name, platform, host;
   final List<String> hosts;
   final int httpPort;
-  final bool paired, receiveEnabled, online, needsRepair;
+  final bool paired,
+      receiveEnabled,
+      online,
+      needsRepair,
+      rotationLeaderEligible;
   final DateTime lastSeenUtc;
   final String? certificatePem, certificateSha256;
 
@@ -84,6 +90,7 @@ class LanPeer {
     'online': online,
     'lastSeenUtc': lastSeenUtc.toUtc().toIso8601String(),
     'needsRepair': needsRepair,
+    'rotationLeaderEligible': rotationLeaderEligible,
   };
   Map<String, Object?> toStorageJson() => {
     ...toPublicSummary(),
@@ -104,6 +111,7 @@ class LanPeer {
     String? certificatePem,
     String? certificateSha256,
     bool? needsRepair,
+    bool? rotationLeaderEligible,
   }) => LanPeer(
     deviceId: deviceId,
     name: name ?? this.name,
@@ -118,6 +126,8 @@ class LanPeer {
     certificatePem: certificatePem ?? this.certificatePem,
     certificateSha256: certificateSha256 ?? this.certificateSha256,
     needsRepair: needsRepair ?? this.needsRepair,
+    rotationLeaderEligible:
+        rotationLeaderEligible ?? this.rotationLeaderEligible,
   );
 }
 

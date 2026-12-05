@@ -15,28 +15,46 @@ import 'runtime.dart';
 /// online paired peers.
 ///
 /// Rules:
-/// 1. Standalone (no online paired peers) -> local device leads.
-/// 2. Deterministic consensus: lexicographically smallest `deviceId` among
-///    `{localDeviceId} ∪ onlinePairedPeers` leads, guaranteeing all peers
-///    converge on the same leader without split-brain or server coordination.
-///    Manual desktop changes defer rotation timers rather than diverging the
-///    leader across devices.
+/// 1. Eligibility gate: only online paired peers advertising
+///    `rotationLeaderEligible == true` (active rotation + autoSend +
+///    syncAutomaticRotation on a compatible version) participate. Older peers or
+///    paused/receive-only peers never hijack leadership and cause deadlocks.
+/// 2. Cluster-consistent active-sender consensus: if `preferredActiveLeaderId`
+///    (replicated via LWW `(originDeviceId, sentAtUtc)` on live-desktop syncs)
+///    is among the online eligible participants, all peers converge on that
+///    active device with zero split-brain.
+/// 3. Deterministic failover: otherwise, lexicographically smallest `deviceId`
+///    among online eligible participants leads.
 String electRotationLeader({
   required String localDeviceId,
   required List<LanPeer> onlinePeers,
+  bool localRotationEligible = true,
+  String? preferredActiveLeaderId,
 }) {
-  final activePeers = onlinePeers
-      .where((p) => p.paired && p.online && p.deviceId != localDeviceId)
+  final eligiblePeers = onlinePeers
+      .where(
+        (p) =>
+            p.paired &&
+            p.online &&
+            p.rotationLeaderEligible &&
+            p.deviceId != localDeviceId,
+      )
       .toList(growable: false);
-  if (activePeers.isEmpty) return localDeviceId;
+  if (eligiblePeers.isEmpty) return localDeviceId;
 
-  var leader = localDeviceId;
-  for (final peer in activePeers) {
-    if (peer.deviceId.compareTo(leader) < 0) {
-      leader = peer.deviceId;
-    }
+  final eligibleIds = <String>{
+    if (localRotationEligible) localDeviceId,
+    for (final peer in eligiblePeers) peer.deviceId,
+  };
+  if (eligibleIds.isEmpty) return localDeviceId;
+
+  if (preferredActiveLeaderId != null &&
+      eligibleIds.contains(preferredActiveLeaderId)) {
+    return preferredActiveLeaderId;
   }
-  return leader;
+
+  final sorted = eligibleIds.toList()..sort();
+  return sorted.first;
 }
 
 /// Returns true when every authorized remote cloud device is already reachable
@@ -91,7 +109,13 @@ Future<bool> catchUpLiveDesktopFromOnlinePeers({
     return ra.compareTo(rb);
   });
 
-  ({LanPeer peer, DateTime sentAtUtc, SyncWallpaperItem item})? freshest;
+  ({
+    LanPeer peer,
+    String originDeviceId,
+    DateTime sentAtUtc,
+    SyncWallpaperItem item,
+  })?
+  freshest;
   for (final peer in peers) {
     if (cancelToken?.isCancelled == true) return false;
     try {
@@ -109,8 +133,17 @@ Future<bool> catchUpLiveDesktopFromOnlinePeers({
           : null;
       final effectiveSentAt =
           sentAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+      final rawOrigin = raw['originDeviceId'];
+      final originDeviceId = rawOrigin is String && rawOrigin.isNotEmpty
+          ? rawOrigin
+          : peer.deviceId;
       if (freshest == null || effectiveSentAt.isAfter(freshest.sentAtUtc)) {
-        freshest = (peer: peer, sentAtUtc: effectiveSentAt, item: item);
+        freshest = (
+          peer: peer,
+          originDeviceId: originDeviceId,
+          sentAtUtc: effectiveSentAt,
+          item: item,
+        );
       }
     } on Object {
       // Peer offline or running older protocol without /v2/lan/desktop.
@@ -130,7 +163,7 @@ Future<bool> catchUpLiveDesktopFromOnlinePeers({
   final event = WallpaperSyncEvent(
     eventId:
         'catchup-${freshest.peer.deviceId}-$shaPrefix-${freshest.sentAtUtc.microsecondsSinceEpoch}',
-    originDeviceId: freshest.peer.deviceId,
+    originDeviceId: freshest.originDeviceId,
     sentAtUtc: freshest.sentAtUtc,
     expiresAtUtc: clock().toUtc().add(const Duration(hours: 1)),
     intent: WallpaperSyncIntent.liveDesktop,
@@ -179,6 +212,7 @@ class WallpaperSyncMeshCoordinator {
     required this.outbox,
     required this.currentDesktopAsset,
     required this.cloudDevices,
+    required this.isLocalRotationEligible,
     required this.onChanged,
     required this.onP2pMetadataChanged,
     required this.clock,
@@ -193,13 +227,38 @@ class WallpaperSyncMeshCoordinator {
   final WallpaperSyncOutboundOutbox outbox;
   final WallpaperAsset? Function() currentDesktopAsset;
   final List<SyncDevice> Function() cloudDevices;
+  final bool Function() isLocalRotationEligible;
   final void Function() onChanged;
   final void Function() onP2pMetadataChanged;
   final DateTime Function() clock;
 
   bool _probingPeers = false;
   bool _catchingUpFromPeers = false;
+  String? _lastActiveOriginDeviceId;
+  DateTime? _lastActiveOriginAtUtc;
   final Map<String, NatEndpoint> _peerNatEndpoints = {};
+
+  String? get lastActiveOriginDeviceId => _lastActiveOriginDeviceId;
+
+  /// Commutative LWW merge of the cluster's latest live-desktop sync origin so
+  /// all participating peers converge on the same active sender without
+  /// split-brain.
+  void noteActiveSyncOrigin(String originDeviceId, DateTime atUtc) {
+    if (originDeviceId.isEmpty) return;
+    final utc = atUtc.toUtc();
+    final curAt = _lastActiveOriginAtUtc;
+    final curId = _lastActiveOriginDeviceId;
+    final newer =
+        curAt == null ||
+        utc.isAfter(curAt) ||
+        (utc.isAtSameMomentAs(curAt) &&
+            (curId == null || originDeviceId.compareTo(curId) < 0));
+    if (!newer) return;
+    final changed = _lastActiveOriginDeviceId != originDeviceId;
+    _lastActiveOriginDeviceId = originDeviceId;
+    _lastActiveOriginAtUtc = utc;
+    if (changed && !isDisposed()) onChanged();
+  }
 
   List<LanPeer> get onlinePairedLanPeers {
     final localId = deviceId();
@@ -222,6 +281,8 @@ class WallpaperSyncMeshCoordinator {
     return electRotationLeader(
       localDeviceId: localId,
       onlinePeers: onlinePairedLanPeers,
+      localRotationEligible: isLocalRotationEligible(),
+      preferredActiveLeaderId: _lastActiveOriginDeviceId,
     );
   }
 
@@ -272,7 +333,13 @@ class WallpaperSyncMeshCoordinator {
           if (reachable) {
             if (!peer.online) anyBecameOnline = true;
             directory.mergeDiscoveredPeer(
-              peer.copyWith(online: true, lastSeenUtc: clock().toUtc()),
+              peer.copyWith(
+                online: true,
+                rotationLeaderEligible:
+                    runtime.lanTransport.peerRotationEligible(peer.deviceId) ??
+                    peer.rotationLeaderEligible,
+                lastSeenUtc: clock().toUtc(),
+              ),
             );
             return;
           }
@@ -333,7 +400,13 @@ class WallpaperSyncMeshCoordinator {
     final tcpReachable = await runtime.lanTransport.probePeer(candidatePeer);
     if (!tcpReachable || isDisposed() || !isActive()) return false;
     directory.mergeDiscoveredPeer(
-      candidatePeer.copyWith(online: true, lastSeenUtc: clock().toUtc()),
+      candidatePeer.copyWith(
+        online: true,
+        rotationLeaderEligible:
+            runtime.lanTransport.peerRotationEligible(peer.deviceId) ??
+            candidatePeer.rotationLeaderEligible,
+        lastSeenUtc: clock().toUtc(),
+      ),
     );
     return true;
   }
@@ -587,6 +660,15 @@ class WallpaperSyncMeshCoordinator {
       results.add(
         await runtime.dispatcher.dispatchCloud(event, cancelToken: cancelToken),
       );
+    }
+
+    if (intent == WallpaperSyncIntent.liveDesktop &&
+        results.any(
+          (r) =>
+              r.transferPhase == SyncTransferPhase.receivedVerified ||
+              r.transferPhase == SyncTransferPhase.reusedLocal,
+        )) {
+      noteActiveSyncOrigin(localId, event.sentAtUtc);
     }
 
     if (intent == WallpaperSyncIntent.liveDesktop &&
