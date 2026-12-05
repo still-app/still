@@ -10,6 +10,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private let networkMonitor = NWPathMonitor()
   private var networkType = "unknown"
   private var backgroundLaunchPending = CommandLine.arguments.contains("--background")
+  private var lastReportedVisibility: Bool?
   private var externalCommandsReady = false
   private var externalCommandsClosed = false
   private var queuedExternalCommands: [ExternalCommand] = []
@@ -43,10 +44,13 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     networkMonitor.start(queue: DispatchQueue(label: "com.still.app.network"))
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
-    self.styleMask = [.borderless, .resizable, .closable, .miniaturizable]
+    self.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
     self.titleVisibility = .hidden
     self.titlebarAppearsTransparent = true
     self.isMovableByWindowBackground = true
+    self.standardWindowButton(.closeButton)?.isHidden = true
+    self.standardWindowButton(.miniaturizeButton)?.isHidden = true
+    self.standardWindowButton(.zoomButton)?.isHidden = true
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
     if backgroundLaunchPending {
@@ -107,12 +111,11 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         return
       case "minimize":
         self.miniaturize(nil)
-        self.notifyWindowVisibility(false)
       case "toggleMaximize":
         self.zoom(nil)
       case "close":
         self.orderOut(nil)
-        self.notifyWindowVisibility(false)
+        self.syncWindowVisibility()
       case "quit":
         RunLoop.main.perform(inModes: [.default, .modalPanel, .eventTracking]) {
           (NSApp.delegate as? AppDelegate)?.requestQuit()
@@ -297,12 +300,12 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       object: nil)
     NotificationCenter.default.addObserver(
       self,
-      selector: #selector(windowDidMiniaturize(_:)),
+      selector: #selector(windowVisibilityDidChange(_:)),
       name: NSWindow.didMiniaturizeNotification,
       object: self)
     NotificationCenter.default.addObserver(
       self,
-      selector: #selector(windowDidDeminiaturize(_:)),
+      selector: #selector(windowVisibilityDidChange(_:)),
       name: NSWindow.didDeminiaturizeNotification,
       object: self)
 
@@ -337,16 +340,23 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     windowChannel?.invokeMethod("trayAction", arguments: action)
   }
 
+  private var isWindowEffectivelyVisible: Bool {
+    !backgroundLaunchPending && isVisible && !isMiniaturized
+  }
+
+  private func syncWindowVisibility() {
+    notifyWindowVisibility(isWindowEffectivelyVisible)
+  }
+
   func notifyWindowVisibility(_ visible: Bool) {
+    if lastReportedVisibility == visible { return }
+    lastReportedVisibility = visible
     windowChannel?.invokeMethod("windowVisibilityChanged", arguments: ["visible": visible])
   }
 
-  @objc private func windowDidMiniaturize(_ notification: Notification) {
-    notifyWindowVisibility(false)
-  }
-
-  @objc private func windowDidDeminiaturize(_ notification: Notification) {
-    notifyWindowVisibility(true)
+  @objc private func windowVisibilityDidChange(_ notification: Notification) {
+    guard !backgroundLaunchPending else { return }
+    syncWindowVisibility()
   }
 
   func prepareToQuit(_ completion: @escaping (Error?) -> Void) {
@@ -477,7 +487,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     if isMiniaturized { deminiaturize(nil) }
     makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
-    notifyWindowVisibility(true)
+    syncWindowVisibility()
   }
 
   func finishBackgroundLaunch() {
@@ -485,7 +495,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     backgroundLaunchPending = false
     orderOut(nil)
     alphaValue = 1
-    notifyWindowVisibility(false)
+    syncWindowVisibility()
   }
 
   deinit {
