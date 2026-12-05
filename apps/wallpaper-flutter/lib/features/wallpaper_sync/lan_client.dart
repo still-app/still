@@ -16,13 +16,16 @@ class LanHttpClient {
   final Map<HttpClient, String> _active = {};
   final Map<String, String> _preferredHosts = {};
   final Map<String, Duration> _peerRtt = {};
+  final Map<String, bool> _peerRotationEligible = {};
 
   Duration? lastRttForPeer(String peerId) => _peerRtt[peerId];
   String? preferredHostForPeer(String peerId) => _preferredHosts[peerId];
+  bool? peerRotationEligible(String peerId) => _peerRotationEligible[peerId];
 
   void abortPeer(String peerId) {
     _preferredHosts.remove(peerId);
     _peerRtt.remove(peerId);
+    _peerRotationEligible.remove(peerId);
     for (final entry in _active.entries.toList()) {
       if (entry.value == peerId) {
         entry.key.close(force: true);
@@ -34,6 +37,7 @@ class LanHttpClient {
   void abortAll() {
     _preferredHosts.clear();
     _peerRtt.clear();
+    _peerRotationEligible.clear();
     for (final client in _active.keys.toList()) {
       client.close(force: true);
     }
@@ -216,7 +220,8 @@ class LanHttpClient {
     if (hosts.isEmpty) return false;
     final raceToken = SyncCancelToken();
     cancelToken?.onCancel(raceToken.cancel);
-    final winner = Completer<({String host, Duration rtt})?>();
+    final winner =
+        Completer<({String host, Duration rtt, bool rotationEligible})?>();
     var remaining = hosts.length;
 
     Future<void> probeHost(String host) async {
@@ -240,7 +245,11 @@ class LanHttpClient {
               decoded['paired'] == true &&
               decoded['deviceId'] == peer.deviceId &&
               !winner.isCompleted) {
-            winner.complete((host: host, rtt: sw.elapsed));
+            winner.complete((
+              host: host,
+              rtt: sw.elapsed,
+              rotationEligible: decoded['rotationLeaderEligible'] == true,
+            ));
             raceToken.cancel();
             return;
           }
@@ -263,6 +272,7 @@ class LanHttpClient {
     if (result == null) return false;
     _preferredHosts[peer.deviceId] = result.host;
     _peerRtt[peer.deviceId] = result.rtt;
+    _peerRotationEligible[peer.deviceId] = result.rotationEligible;
     return true;
   }
 

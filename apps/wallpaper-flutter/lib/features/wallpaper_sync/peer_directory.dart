@@ -113,11 +113,22 @@ class WallpaperSyncPeerDirectory {
             hosts: List.unmodifiable(mergedHosts),
             httpPort: discovered.httpPort,
             receiveEnabled: discovered.receiveEnabled,
+            rotationLeaderEligible: discovered.rotationLeaderEligible,
             online: true,
             lastSeenUtc: discovered.lastSeenUtc,
           );
+    final visuallyChanged =
+        existing == null ||
+        existing.online != updated.online ||
+        existing.name != updated.name ||
+        existing.platform != updated.platform ||
+        existing.host != updated.host ||
+        !listEquals(existing.hosts, updated.hosts) ||
+        existing.httpPort != updated.httpPort ||
+        existing.receiveEnabled != updated.receiveEnabled ||
+        existing.rotationLeaderEligible != updated.rotationLeaderEligible;
     _peersById[discovered.deviceId] = updated;
-    onChanged();
+    if (visuallyChanged) onChanged();
     if (becameOnlinePaired) {
       onPairedPeerOnline?.call(updated);
     }
@@ -223,16 +234,18 @@ class WallpaperSyncPeerDirectory {
 
   void markPeersOffline(Set<String> ids) {
     final transitionedPaired = <String>{};
+    var changed = false;
     for (final id in ids) {
       final existing = _peersById[id];
-      if (existing != null) {
-        if (existing.paired && existing.online) {
+      if (existing != null && existing.online) {
+        if (existing.paired) {
           transitionedPaired.add(id);
         }
         _peersById[id] = existing.copyWith(online: false);
+        changed = true;
       }
     }
-    onChanged();
+    if (changed) onChanged();
     if (transitionedPaired.isNotEmpty) {
       onPairedPeerOffline?.call(transitionedPaired);
     }

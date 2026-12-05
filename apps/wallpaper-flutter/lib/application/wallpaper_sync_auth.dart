@@ -46,6 +46,7 @@ WallpaperSyncController buildWallpaperSyncController({
   required LibraryWorkspaceController library,
   required WallpaperSession wallpaperSession,
   required DateTime? Function() lastManualApplyUtc,
+  bool Function()? isLocalAutomationEnabled,
   VoidCallback? onSyncedDesktopApplied,
   DownloadPolicy? downloadPolicy,
 }) {
@@ -95,6 +96,7 @@ WallpaperSyncController buildWallpaperSyncController({
     cloudAuth: cloudAuth,
     downloadPolicy: downloadPolicy,
     lastManualApplyUtc: lastManualApplyUtc,
+    isLocalAutomationEnabled: isLocalAutomationEnabled,
     startCloudPollImmediately: true,
     pluginEnabled: false,
   );

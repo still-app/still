@@ -176,6 +176,7 @@ final class CrossDomainWiring {
 
   void _onAutomationChanged() {
     if (isDisposed()) return;
+    wallpaperSync.handleLocalRotationEligibilityChanged();
     selectionEffects.refreshDetail();
     _tray?.syncTooltip();
     _onNotifySyncIfInitialized();

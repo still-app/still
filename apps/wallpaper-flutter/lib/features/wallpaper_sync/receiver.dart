@@ -58,6 +58,7 @@ class WallpaperSyncReceiver {
     required this.applySyncedDesktop,
     required this.setAssetFavorite,
     this.onDesktopAppliedSha256,
+    this.onSyncedLiveDesktopOrigin,
     this.onTransferUpdate,
     DateTime Function()? serverClock,
     DateTime Function()? clock,
@@ -90,6 +91,8 @@ class WallpaperSyncReceiver {
   final ApplySyncedDesktopCallback applySyncedDesktop;
   final SetSyncedFavoriteCallback setAssetFavorite;
   final void Function(String sha256)? onDesktopAppliedSha256;
+  final void Function(String originDeviceId, DateTime sentAtUtc)?
+  onSyncedLiveDesktopOrigin;
   final void Function(SyncTransferRecord record)? onTransferUpdate;
   final DateTime Function() _clock;
   final DateTime Function() _serverClock;
@@ -376,6 +379,7 @@ class WallpaperSyncReceiver {
         appliedSyncAtUtc: event.sentAtUtc,
       );
       onDesktopAppliedSha256?.call(targetSha);
+      onSyncedLiveDesktopOrigin?.call(event.originDeviceId, event.sentAtUtc);
       _emitFinal(
         record,
         totalBytes,
@@ -399,6 +403,7 @@ class WallpaperSyncReceiver {
     );
     await markEventProcessed(event.eventId, appliedSyncAtUtc: event.sentAtUtc);
     onDesktopAppliedSha256?.call(targetSha);
+    onSyncedLiveDesktopOrigin?.call(event.originDeviceId, event.sentAtUtc);
     _emitFinal(record, totalBytes, transfer, SyncApplyPhase.applied);
     return _receipt(event.eventId, transfer, reusedAll, SyncApplyPhase.applied);
   }

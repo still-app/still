@@ -71,6 +71,7 @@ class _CountingCloudAuth
 
   final List<String> requests = [];
   void Function(String req)? onRequest;
+  Future<void> Function(String method, String path)? beforeResponse;
 
   @override
   Future<CloudHttpResponse> authorizedRequest(
@@ -91,6 +92,9 @@ class _CountingCloudAuth
     final entry = '$method $path';
     requests.add(entry);
     onRequest?.call(entry);
+    if (beforeResponse != null) {
+      await beforeResponse!(method, path);
+    }
     if (method == 'GET' && path.contains('events')) {
       return CloudHttpResponse(
         statusCode: 200,
@@ -260,7 +264,7 @@ void main() {
     }
   });
 
-  test('electRotationLeader is deterministic without split-brain and fails over on offline', () {
+  test('electRotationLeader gates on rotationLeaderEligible, honors cluster-consistent active sender, and fails over cleanly', () {
     final now = DateTime.utc(2026, 12, 5, 12, 0, 0);
     final peerA = LanPeer(
       deviceId: 'dev-a',
@@ -271,6 +275,7 @@ void main() {
       paired: true,
       receiveEnabled: true,
       online: true,
+      rotationLeaderEligible: true,
       lastSeenUtc: now,
     );
     final peerB = LanPeer(
@@ -282,19 +287,54 @@ void main() {
       paired: true,
       receiveEnabled: true,
       online: true,
+      rotationLeaderEligible: true,
       lastSeenUtc: now,
     );
     expect(
       electRotationLeader(localDeviceId: 'dev-b', onlinePeers: const []),
       'dev-b',
     );
-    // Both devices agree on dev-a without split-brain.
+    // Ineligible (e.g. older v0.1.2 or paused) peer must never steal leadership.
+    expect(
+      electRotationLeader(
+        localDeviceId: 'dev-b',
+        onlinePeers: [peerA.copyWith(rotationLeaderEligible: false)],
+      ),
+      'dev-b',
+    );
+    // Both eligible devices agree on dev-a by default tie-breaker.
     expect(
       electRotationLeader(localDeviceId: 'dev-b', onlinePeers: [peerA]),
       'dev-a',
     );
     expect(
       electRotationLeader(localDeviceId: 'dev-a', onlinePeers: [peerB]),
+      'dev-a',
+    );
+    // When dev-b initiated the latest sync, both devices converge on dev-b.
+    expect(
+      electRotationLeader(
+        localDeviceId: 'dev-b',
+        onlinePeers: [peerA],
+        preferredActiveLeaderId: 'dev-b',
+      ),
+      'dev-b',
+    );
+    expect(
+      electRotationLeader(
+        localDeviceId: 'dev-a',
+        onlinePeers: [peerB],
+        preferredActiveLeaderId: 'dev-b',
+      ),
+      'dev-b',
+    );
+    // If dev-b pauses rotation, dev-a immediately takes over.
+    expect(
+      electRotationLeader(
+        localDeviceId: 'dev-a',
+        onlinePeers: [peerB.copyWith(rotationLeaderEligible: false)],
+        preferredActiveLeaderId: 'dev-b',
+      ),
       'dev-a',
     );
     // Automatic failover when dev-a goes offline.
@@ -808,6 +848,197 @@ void main() {
       }
     },
   );
+
+  test('active sender becomes cluster-consistent rotation leader across peers and yields when local automation pauses', () async {
+    final dirWin = await Directory.systemTemp.createTemp('still-ldr-win-');
+    final dirMac = await Directory.systemTemp.createTemp('still-ldr-mac-');
+    try {
+      final pathsWin = PortablePaths.discover(root: dirWin.path);
+      final pathsMac = PortablePaths.discover(root: dirMac.path);
+      await Future.wait([pathsWin.ensureLayout(), pathsMac.ensureLayout()]);
+      final idWin = await testLanIdentity(pathsWin, 'a');
+      final idMac = await testLanIdentity(pathsMac, 'b');
+
+      final imgMac = File('${pathsMac.temporary}/mac.png')
+        ..writeAsBytesSync(_makePng(88));
+      final hashMac = await computeFileSha256(imgMac);
+      final assetMac = _testAsset(
+        id: 'mac-hero',
+        title: 'Mac Initiated',
+        path: imgMac.path,
+        sha256: hashMac,
+      );
+
+      final winAssets = <WallpaperAsset>[];
+      WallpaperAsset? appliedWin;
+      var macAutomationEnabled = true;
+
+      final ctrlWin = WallpaperSyncController(
+        paths: pathsWin,
+        deviceId: '15ad-win',
+        deviceName: 'Win-PC',
+        assets: () => winAssets,
+        currentDesktopAsset: () => appliedWin,
+        isLocalAutomationEnabled: () => true,
+        importFile:
+            ({
+              required filePath,
+              required sha256,
+              required metadata,
+              required favorite,
+            }) async {
+              final copied = await File(filePath)
+                  .copy('${pathsWin.temporary}/$sha256.png');
+              final imported = _testAsset(
+                id: 'win-$sha256',
+                title: metadata.title,
+                path: copied.path,
+                sha256: sha256,
+              );
+              winAssets.add(imported);
+              return imported;
+            },
+        applySyncedDesktop:
+            (
+              asset, {
+              required eventId,
+              required sentAtUtc,
+              required checkAdmission,
+            }) async {
+              appliedWin = asset;
+            },
+        setFavorite: (_, _) async {},
+        identityProvider: () async => idWin,
+        lanBindHost: '127.0.0.1',
+        enableLanDiscovery: false,
+      );
+      final ctrlMac = WallpaperSyncController(
+        paths: pathsMac,
+        deviceId: 'beda-mac',
+        deviceName: 'MacBook',
+        assets: () => [assetMac],
+        currentDesktopAsset: () => assetMac,
+        isLocalAutomationEnabled: () => macAutomationEnabled,
+        importFile: ({
+          required filePath,
+          required sha256,
+          required metadata,
+          required favorite,
+        }) async => assetMac,
+        applySyncedDesktop: (
+          asset, {
+          required eventId,
+          required sentAtUtc,
+          required checkAdmission,
+        }) async {},
+        setFavorite: (_, _) async {},
+        identityProvider: () async => idMac,
+        lanBindHost: '127.0.0.1',
+        enableLanDiscovery: false,
+      );
+
+      await Future.wait([ctrlWin.initialize(), ctrlMac.initialize()]);
+      await ctrlWin.setLanEnabled(true);
+      await ctrlMac.setLanEnabled(true);
+
+      final req = await ctrlWin.createLanPairingRequest();
+      final inv = await ctrlMac.acceptLanPairingRequest(req);
+      await ctrlWin.completeLanPairing(inv);
+
+      await Future.wait([
+        ctrlWin.probePairedPeers(),
+        ctrlMac.probePairedPeers(),
+      ]);
+
+      // Initial deterministic tie-break: smaller UUID (15ad-win) leads.
+      expect(ctrlWin.activeRotationLeaderId, '15ad-win');
+      expect(ctrlMac.activeRotationLeaderId, '15ad-win');
+
+      // Mac initiates a live desktop sync: both peers must converge on Mac!
+      await ctrlMac.sendCurrentWallpaper(asset: assetMac);
+      expect(appliedWin?.contentHash, hashMac);
+      expect(ctrlMac.activeRotationLeaderId, 'beda-mac');
+      expect(ctrlWin.activeRotationLeaderId, 'beda-mac');
+      expect(ctrlMac.isRotationLeader, isTrue);
+      expect(ctrlWin.isRotationLeader, isFalse);
+
+      // When Mac pauses automatic rotation, Windows probes eligibility and takes over.
+      macAutomationEnabled = false;
+      ctrlMac.handleLocalRotationEligibilityChanged();
+      await ctrlWin.probePairedPeers();
+      expect(ctrlWin.activeRotationLeaderId, '15ad-win');
+      expect(ctrlWin.isRotationLeader, isTrue);
+
+      ctrlWin.dispose();
+      ctrlMac.dispose();
+    } finally {
+      await dirWin.delete(recursive: true);
+      await dirMac.delete(recursive: true);
+    }
+  });
+
+  test('passive Cloud long-polling does not toggle syncing spinner or spam notifyListeners', () async {
+    final dir = await Directory.systemTemp.createTemp('still-idle-cpu-');
+    try {
+      final paths = PortablePaths.discover(root: dir.path);
+      await paths.ensureLayout();
+      final id = await testLanIdentity(paths, 'a');
+
+      final pollStarted = Completer<void>();
+      final releasePoll = Completer<void>();
+      final cloud = _CountingCloudAuth(deviceId: 'mac-idle')
+        ..beforeResponse = (method, path) async {
+          if (method == 'GET' && path.contains('events')) {
+            if (!pollStarted.isCompleted) pollStarted.complete();
+            await releasePoll.future;
+          }
+        };
+
+      final controller = WallpaperSyncController(
+        paths: paths,
+        deviceId: 'mac-idle',
+        assets: () => const [],
+        currentDesktopAsset: () => null,
+        importFile: ({
+          required filePath,
+          required sha256,
+          required metadata,
+          required favorite,
+        }) async => throw UnimplementedError(),
+        applySyncedDesktop: (
+          asset, {
+          required eventId,
+          required sentAtUtc,
+          required checkAdmission,
+        }) async {},
+        setFavorite: (_, _) async {},
+        cloudAuth: cloud,
+        identityProvider: () async => id,
+        enableLanDiscovery: false,
+        cloudPollInterval: const Duration(hours: 1),
+        startCloudPollImmediately: true,
+      );
+
+      await controller.initialize();
+      await controller.setCloudEnabled(true);
+      await pollStarted.future.timeout(const Duration(seconds: 2));
+
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+
+      // While passive background long-poll is in-flight, syncing MUST remain false
+      // so StillStatusBar never mounts a 60fps CircularProgressIndicator.
+      expect(controller.syncing, isFalse);
+      releasePoll.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(controller.syncing, isFalse);
+      expect(notifications, 0);
+
+      controller.dispose();
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
 
   testWidgets(
     'SyncTransferStatusSection caps visible rows, hides progress bar on completed transfers, and keeps auto-rotation switch enabled when autoSendDesktop is off',
