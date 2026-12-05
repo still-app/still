@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-05
+
+### Fixed & Improved
+
+- **macOS launch, tray icon, Stage Manager visibility, and app title (`#44`, `#45`)**: Removed the invalid `super.applicationDidFinishLaunching(notification)` call that threw `NSInvalidArgumentException` on launch and aborted menu bar tray initialization, switched `MainFlutterWindow` to native `[.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]` with hidden standard buttons, drove `windowVisibilityChanged` from `didMiniaturize` / `didDeminiaturize` / `didChangeOcclusionState` so Stage Manager / Dock reopens never leave a black window, and set `CFBundleDisplayName` / `CFBundleName` to `Still`.
+- **Cross-device P2P mesh, NAT traversal, and rotation coordination (`#46`)**: Added active UDP solicitation with rate-limiting, Happy-Eyeballs mTLS probing, RFC 6598 overlay TUN filtering, Cloud-gated RFC 5389 STUN discovery and pin-verified UDP hole-punching, cold-start `/v2/lan/desktop` live desktop catch-up, deterministic leader/follower rotation coordination with 12-locale UI support, bounded transfer history (`20` entries) with empty-target Cloud offload protection, and 5-minute Cloud standby polling with immediate wake on peer disconnect or LAN toggle.
+
 ## [0.1.2] - 2026-12-05
 
 ### Fixed & Improved
@@ -38,7 +45,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **LAN & Still Cloud sync**: Direct LAN pairing over mDNS + TLS 1.3 with 6-digit PINs, plus optional account sync and wallpaper relay via self-hosted or hosted [Still Cloud](https://github.com/still-app/still-cloud).
 - **12 UI languages**: English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português, Italiano, Русский, and العربية (RTL).
 
-[Unreleased]: https://github.com/still-app/still/compare/v0.1.2...main
+[Unreleased]: https://github.com/still-app/still/compare/v0.1.3...main
+[0.1.3]: https://github.com/still-app/still/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/still-app/still/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/still-app/still/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/still-app/still/releases/tag/v0.1.0

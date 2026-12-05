@@ -78,7 +78,7 @@ final class PortableOidcSyncService
   static const configurationSchemaVersion =
       SyncPortableStore.configurationSchemaVersion;
   static const sessionSchemaVersion = SyncPortableStore.sessionSchemaVersion;
-  static const _clientVersion = '0.1.2';
+  static const _clientVersion = '0.1.3';
 
   final PortablePaths paths;
   final ExternalUriLauncher _openExternal;

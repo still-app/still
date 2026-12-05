@@ -8,7 +8,7 @@ import 'core_bridge.dart';
 import 'external_link.dart';
 import 'window_control.dart';
 
-const String currentAppVersion = '0.1.2';
+const String currentAppVersion = '0.1.3';
 const String defaultLatestReleaseUrl =
     'https://still.numolen.com/v1/public/releases/latest';
 const String defaultTranslationsGuideUrl =

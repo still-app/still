@@ -14,7 +14,7 @@ final class SettingsDiagnosticsSnapshot {
     required this.signedIn,
     required this.syncEnabled,
     this.applicationName = 'Still',
-    this.applicationVersion = '0.1.2+3',
+    this.applicationVersion = '0.1.3+4',
     this.capabilities,
     this.displays = const [],
     this.libraryWatch,
