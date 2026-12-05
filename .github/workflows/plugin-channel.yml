@@ -42,7 +42,7 @@ jobs:
     steps:
       - name: Publish channel directory
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: Show subscription URL
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
