@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-06
+
+### Fixed & Improved
+
+- **Windows in-place self-update execution & Inno Setup handoff**: Removed the conflicting `DETACHED_PROCESS` creation flag when spawning `powershell.exe` alongside `CREATE_NO_WINDOW` (which caused PowerShell 5.1 to exit `0` without running `apply-update-*.ps1`), wrote updater scripts with a UTF-8 BOM for non-ASCII profile paths, checked that the exiting app PID stopped cleanly, passed explicit `/CURRENTUSER` or `/ALLUSERS`, `/DIR=`, and `/LOG=` flags to Inno Setup, logged updater steps and exit codes to `state/logs/app-update-apply.log` and `app-update-installer.log`, and retained the installer only cleanly deleting on `ExitCode == 0`.
+- **Multi-source update download racing, 4-stream parallel HTTP Range & stall fallback**: Added `fallbackUrls` support in `latest-release.json`, `still-cloud`, and `.github/workflows/release.yml` (racing R2 and GitHub Releases mirrors simultaneously, falling back across sources on errors or `< 64 KB/s` stalls), added 4-stream concurrent HTTP `206` Range downloads with `BufWriter` buffering and throttled progress updates while preserving strict SHA-256 verification.
+- **HTTP client throughput & Windows system proxy fallback**: Increased cooperative cancel polling slice from `50ms` to `250ms` to stop Winsock `SO_RCVTIMEO` churn on high-RTT links, doubled streaming file buffer to `128 KB`, and added Windows WinINET system proxy registry detection when `HTTP_PROXY`/`HTTPS_PROXY` env vars are unset.
+
 ## [0.1.3] - 2026-12-05
 
 ### Fixed & Improved

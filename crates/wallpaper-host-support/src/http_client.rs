@@ -19,7 +19,7 @@ use ureq::unversioned::transport::{
 };
 use url::Url;
 
-const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -209,6 +209,8 @@ pub fn build_agent(
     if !use_proxy {
         cfg = cfg.proxy(None);
     } else if let Some(proxy) = ureq::Proxy::try_from_env() {
+        cfg = cfg.proxy(Some(proxy));
+    } else if let Some(proxy) = detect_system_proxy() {
         cfg = cfg.proxy(Some(proxy));
     }
     let config = cfg.build();
@@ -402,7 +404,7 @@ pub fn send_to_file(
 
     let mut received: u64 = 0;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = [0u8; 128 * 1024];
     loop {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             return Err(HttpError::Cancelled);
@@ -440,4 +442,340 @@ pub fn send_to_file(
         .map_err(|e| HttpError::Transport(e.to_string()))?;
     let sha256 = format!("{:x}", hasher.finalize());
     Ok((meta, received, sha256))
+}
+
+#[derive(Debug, Clone)]
+pub struct RangeProbeResult {
+    pub status: u16,
+    pub location: Option<String>,
+    pub content_length: Option<u64>,
+    pub total_length: Option<u64>,
+    pub accept_ranges: bool,
+    pub bytes_read: u64,
+    pub elapsed: Duration,
+}
+
+/// Parses the total object size from an HTTP `Content-Range` header (e.g. `bytes 0-1023/2048`).
+pub fn parse_content_range_total(header: &str) -> Option<u64> {
+    let (_, rest) = header.trim().split_once(' ')?;
+    let (_, total_part) = rest.trim().split_once('/')?;
+    let total_str = total_part.trim();
+    if total_str == "*" {
+        return None;
+    }
+    total_str.parse::<u64>().ok()
+}
+
+/// Probes an HTTP endpoint with a bounded `Range` request to measure throughput
+/// and detect HTTP `206` byte-range support.
+pub fn fetch_range_probe(
+    agent: &Agent,
+    url: &Url,
+    user_agent: &str,
+    probe_bytes: u64,
+    cancel: Option<&AtomicBool>,
+) -> Result<RangeProbeResult, HttpError> {
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err(HttpError::Cancelled);
+    }
+    let started = Instant::now();
+    let range_end = probe_bytes.saturating_sub(1);
+    let range_header = format!("bytes=0-{range_end}");
+    let response = agent
+        .get(url.as_str())
+        .header("User-Agent", user_agent)
+        .header("Range", &range_header)
+        .call()
+        .map_err(|err| {
+            if is_cancelled(&err) {
+                HttpError::Cancelled
+            } else {
+                HttpError::Transport(err.to_string())
+            }
+        })?;
+
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err(HttpError::Cancelled);
+    }
+
+    let status = response.status().as_u16();
+    let location = response
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let content_length = response
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    let content_range_total = response
+        .headers()
+        .get("content-range")
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_content_range_total);
+    let accept_ranges_header = response
+        .headers()
+        .get("accept-ranges")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("bytes"));
+
+    if !(200..300).contains(&status) {
+        return Ok(RangeProbeResult {
+            status,
+            location,
+            content_length,
+            total_length: content_range_total,
+            accept_ranges: false,
+            bytes_read: 0,
+            elapsed: started.elapsed(),
+        });
+    }
+
+    let mut reader = response.into_body().into_reader();
+    let mut buf = [0u8; 64 * 1024];
+    let mut bytes_read: u64 = 0;
+    while bytes_read < probe_bytes {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            return Err(HttpError::Cancelled);
+        }
+        let max_read = ((probe_bytes - bytes_read) as usize).min(buf.len());
+        let n = reader.read(&mut buf[..max_read]).map_err(|err| {
+            if let Some(ue) = err.get_ref().and_then(|e| e.downcast_ref::<ureq::Error>())
+                && is_cancelled(ue)
+            {
+                return HttpError::Cancelled;
+            }
+            HttpError::Transport(err.to_string())
+        })?;
+        if n == 0 {
+            break;
+        }
+        bytes_read = bytes_read.saturating_add(n as u64);
+    }
+
+    let total_length = if status == 206 {
+        content_range_total
+    } else {
+        content_length
+    };
+    let accept_ranges =
+        (status == 206 && content_range_total.is_some()) || accept_ranges_header;
+
+    Ok(RangeProbeResult {
+        status,
+        location,
+        content_length,
+        total_length,
+        accept_ranges,
+        bytes_read,
+        elapsed: started.elapsed(),
+    })
+}
+
+/// Parses a Windows WinINET `ProxyServer` registry value into a proxy URI.
+pub fn parse_windows_proxy_server(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let with_scheme = |value: &str, default_scheme: &str| -> Option<String> {
+        let candidate = value.trim();
+        if candidate.is_empty() {
+            return None;
+        }
+        if candidate.contains("://") {
+            Some(candidate.to_owned())
+        } else {
+            Some(format!("{default_scheme}://{candidate}"))
+        }
+    };
+
+    if trimmed.contains('=') {
+        let mut https_proxy = None;
+        let mut http_proxy = None;
+        let mut socks_proxy = None;
+        let mut first_proxy = None;
+        for entry in trimmed.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            let Some((scheme, target)) = entry.split_once('=') else {
+                continue;
+            };
+            let scheme = scheme.trim().to_ascii_lowercase();
+            let target = target.trim();
+            if target.is_empty() {
+                continue;
+            }
+            match scheme.as_str() {
+                "https" if https_proxy.is_none() => {
+                    https_proxy = with_scheme(target, "http");
+                }
+                "http" if http_proxy.is_none() => {
+                    http_proxy = with_scheme(target, "http");
+                }
+                "socks" | "socks5" | "socks4" if socks_proxy.is_none() => {
+                    socks_proxy = with_scheme(target, "socks5");
+                }
+                _ => {}
+            }
+            if first_proxy.is_none() {
+                first_proxy = with_scheme(target, "http");
+            }
+        }
+        https_proxy.or(http_proxy).or(socks_proxy).or(first_proxy)
+    } else {
+        with_scheme(trimmed, "http")
+    }
+}
+
+fn detect_system_proxy() -> Option<ureq::Proxy> {
+    #[cfg(target_os = "windows")]
+    {
+        let uri = windows_proxy::read_wininet_proxy()?;
+        ureq::Proxy::new(&uri).ok()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod windows_proxy {
+    use super::parse_windows_proxy_server;
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+    const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+    const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+    const ERROR_SUCCESS: i32 = 0;
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegGetValueW(
+            hkey: isize,
+            lp_sub_key: *const u16,
+            lp_value: *const u16,
+            dw_flags: u32,
+            pdw_type: *mut u32,
+            pv_data: *mut core::ffi::c_void,
+            pcb_data: *mut u32,
+        ) -> i32;
+    }
+
+    fn to_wide(value: &str) -> Vec<u16> {
+        OsString::from(value)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    pub(super) fn read_wininet_proxy() -> Option<String> {
+        let subkey = to_wide(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+        let enable_name = to_wide("ProxyEnable");
+        let mut enabled: u32 = 0;
+        let mut enabled_len: u32 = std::mem::size_of::<u32>() as u32;
+        // SAFETY: `subkey` and `enable_name` are NUL-terminated UTF-16 buffers,
+        // and `enabled` points to a valid 4-byte output buffer whose size is `enabled_len`.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                enable_name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&raw mut enabled).cast(),
+                &raw mut enabled_len,
+            )
+        };
+        if status != ERROR_SUCCESS || enabled == 0 {
+            return None;
+        }
+
+        let server_name = to_wide("ProxyServer");
+        let mut byte_len: u32 = 0;
+        // SAFETY: Querying required buffer length with a null output pointer.
+        let size_status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                server_name.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &raw mut byte_len,
+            )
+        };
+        if size_status != ERROR_SUCCESS || byte_len == 0 || byte_len > 8192 {
+            return None;
+        }
+
+        let wchar_len = (byte_len as usize).div_ceil(2);
+        let mut buf = vec![0u16; wchar_len];
+        // SAFETY: `buf` has capacity for at least `byte_len` bytes and receives a UTF-16 string.
+        let read_status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                server_name.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &raw mut byte_len,
+            )
+        };
+        if read_status != ERROR_SUCCESS {
+            return None;
+        }
+        let used_wchars = (byte_len as usize / 2).min(buf.len());
+        let end = buf[..used_wchars]
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(used_wchars);
+        let raw = OsString::from_wide(&buf[..end])
+            .to_string_lossy()
+            .into_owned();
+        parse_windows_proxy_server(&raw)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_windows_proxy_server_formats() {
+        assert_eq!(parse_windows_proxy_server(""), None);
+        assert_eq!(parse_windows_proxy_server("   "), None);
+        assert_eq!(
+            parse_windows_proxy_server("127.0.0.1:7890"),
+            Some("http://127.0.0.1:7890".to_owned())
+        );
+        assert_eq!(
+            parse_windows_proxy_server("http://127.0.0.1:7890"),
+            Some("http://127.0.0.1:7890".to_owned())
+        );
+        assert_eq!(
+            parse_windows_proxy_server("http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892"),
+            Some("http://127.0.0.1:7891".to_owned())
+        );
+        assert_eq!(
+            parse_windows_proxy_server("http=127.0.0.1:7890;ftp=127.0.0.1:7893"),
+            Some("http://127.0.0.1:7890".to_owned())
+        );
+        assert_eq!(
+            parse_windows_proxy_server("socks=127.0.0.1:7892"),
+            Some("socks5://127.0.0.1:7892".to_owned())
+        );
+    }
+
+    #[test]
+    fn parses_content_range_totals() {
+        assert_eq!(
+            parse_content_range_total("bytes 0-131071/16075519"),
+            Some(16_075_519)
+        );
+        assert_eq!(parse_content_range_total("bytes 100-199/*"), None);
+        assert_eq!(parse_content_range_total("invalid"), None);
+    }
 }

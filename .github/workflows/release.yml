@@ -245,13 +245,26 @@ jobs:
           version = tag[1:] if tag.startswith("v") else tag
           r2_base = os.environ.get("R2_PUBLIC_BASE_URL", "").strip().rstrip("/")
           repo = os.environ["GITHUB_REPOSITORY"]
-          base_url = f"{r2_base}/{tag}" if r2_base else f"https://github.com/{repo}/releases/download/{tag}"
+          gh_base = f"https://github.com/{repo}/releases/download/{tag}"
+          base_url = f"{r2_base}/{tag}" if r2_base else gh_base
 
           sums = {}
           for line in (artifacts / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines():
               parts = line.strip().split()
               if len(parts) >= 2:
                   sums[parts[-1]] = parts[0]
+
+          def asset_entry(filename, package_type):
+              primary = f"{base_url}/{filename}"
+              entry = {
+                  "url": primary,
+                  "sha256": sums[filename],
+                  "packageType": package_type,
+              }
+              gh_url = f"{gh_base}/{filename}"
+              if gh_url != primary:
+                  entry["fallbackUrls"] = [gh_url]
+              return entry
 
           manifest = {
               "version": version,
@@ -260,56 +273,16 @@ jobs:
               "notesUrl": f"https://github.com/{repo}/releases/tag/{tag}",
               "releaseUrl": "https://still.numolen.com/download",
               "platforms": {
-                  "linux": {
-                      "url": f"{base_url}/still-{tag}-linux-x64-portable.tar.xz",
-                      "sha256": sums[f"still-{tag}-linux-x64-portable.tar.xz"],
-                      "packageType": "portable-tar-xz",
-                  },
-                  "linux-portable": {
-                      "url": f"{base_url}/still-{tag}-linux-x64-portable.tar.xz",
-                      "sha256": sums[f"still-{tag}-linux-x64-portable.tar.xz"],
-                      "packageType": "portable-tar-xz",
-                  },
-                  "linux-appimage": {
-                      "url": f"{base_url}/still-{tag}-linux-x86_64.AppImage",
-                      "sha256": sums[f"still-{tag}-linux-x86_64.AppImage"],
-                      "packageType": "appimage",
-                  },
-                  "linux-deb": {
-                      "url": f"{base_url}/still-{tag}-linux-amd64.deb",
-                      "sha256": sums[f"still-{tag}-linux-amd64.deb"],
-                      "packageType": "deb",
-                  },
-                  "macos": {
-                      "url": f"{base_url}/still-{tag}-macos-universal.dmg",
-                      "sha256": sums[f"still-{tag}-macos-universal.dmg"],
-                      "packageType": "dmg",
-                  },
-                  "macos-dmg": {
-                      "url": f"{base_url}/still-{tag}-macos-universal.dmg",
-                      "sha256": sums[f"still-{tag}-macos-universal.dmg"],
-                      "packageType": "dmg",
-                  },
-                  "macos-tarball": {
-                      "url": f"{base_url}/still-{tag}-macos-universal.tar.xz",
-                      "sha256": sums[f"still-{tag}-macos-universal.tar.xz"],
-                      "packageType": "app-tar-xz",
-                  },
-                  "windows": {
-                      "url": f"{base_url}/still-{tag}-windows-x64-setup.exe",
-                      "sha256": sums[f"still-{tag}-windows-x64-setup.exe"],
-                      "packageType": "installer-exe",
-                  },
-                  "windows-installer": {
-                      "url": f"{base_url}/still-{tag}-windows-x64-setup.exe",
-                      "sha256": sums[f"still-{tag}-windows-x64-setup.exe"],
-                      "packageType": "installer-exe",
-                  },
-                  "windows-portable": {
-                      "url": f"{base_url}/still-{tag}-windows-x64-portable.zip",
-                      "sha256": sums[f"still-{tag}-windows-x64-portable.zip"],
-                      "packageType": "portable-zip",
-                  },
+                  "linux": asset_entry(f"still-{tag}-linux-x64-portable.tar.xz", "portable-tar-xz"),
+                  "linux-portable": asset_entry(f"still-{tag}-linux-x64-portable.tar.xz", "portable-tar-xz"),
+                  "linux-appimage": asset_entry(f"still-{tag}-linux-x86_64.AppImage", "appimage"),
+                  "linux-deb": asset_entry(f"still-{tag}-linux-amd64.deb", "deb"),
+                  "macos": asset_entry(f"still-{tag}-macos-universal.dmg", "dmg"),
+                  "macos-dmg": asset_entry(f"still-{tag}-macos-universal.dmg", "dmg"),
+                  "macos-tarball": asset_entry(f"still-{tag}-macos-universal.tar.xz", "app-tar-xz"),
+                  "windows": asset_entry(f"still-{tag}-windows-x64-setup.exe", "installer-exe"),
+                  "windows-installer": asset_entry(f"still-{tag}-windows-x64-setup.exe", "installer-exe"),
+                  "windows-portable": asset_entry(f"still-{tag}-windows-x64-portable.zip", "portable-zip"),
               },
           }
           (artifacts / "latest-release.json").write_text(

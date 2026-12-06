@@ -71,6 +71,7 @@ extension CoreBridgeAppUpdateCommands on CoreBridge {
   Future<Map<String, Object?>> downloadAndStageAppUpdate({
     required String rootPath,
     required String url,
+    List<String> fallbackUrls = const [],
     required String sha256,
     required String packageType,
     required String version,
@@ -79,6 +80,7 @@ extension CoreBridgeAppUpdateCommands on CoreBridge {
       'root': rootPath,
       'command': 'download_and_stage',
       'url': url,
+      if (fallbackUrls.isNotEmpty) 'fallback_urls': fallbackUrls,
       'sha256': sha256,
       'package_type': packageType,
       'version': version,

@@ -184,4 +184,67 @@ void main() {
     expect(quitCalled, isTrue);
     expect(service.status, AppUpdateStatus.installing);
   });
+
+  test('AppUpdateService forwards explicit and derived GitHub fallbackUrls', () async {
+    final bridge = _FakeUpdateBridge();
+    final sha = 'b' * 64;
+    final explicitService = AppUpdateService(
+      currentVersion: '0.1.2',
+      coreBridge: bridge,
+      rootPath: r'C:\Users\test\StillData',
+      fetcher: (_) async => AppReleaseInfo.fromJson({
+        'version': '0.1.4',
+        'tag': 'v0.1.4',
+        'notesUrl': 'https://github.com/still-app/still/releases/tag/v0.1.4',
+        'platforms': {
+          'windows-installer': {
+            'url': 'https://releases.still.numolen.com/v0.1.4/still-v0.1.4-windows-x64-setup.exe',
+            'fallbackUrls': [
+              'https://mirror.example.com/still-v0.1.4-windows-x64-setup.exe',
+            ],
+            'sha256': sha,
+            'packageType': 'installer-exe',
+          },
+        },
+      }),
+    );
+    addTearDown(explicitService.dispose);
+
+    await explicitService.checkForUpdates();
+    await explicitService.downloadAndStageUpdate();
+    final explicitCall = bridge.calls.lastWhere(
+      (c) => c.$1 == 'app_update' && c.$2['command'] == 'download_and_stage',
+    );
+    expect(explicitCall.$2['fallback_urls'], [
+      'https://mirror.example.com/still-v0.1.4-windows-x64-setup.exe',
+    ]);
+
+    final derivedService = AppUpdateService(
+      currentVersion: '0.1.2',
+      coreBridge: bridge,
+      rootPath: r'C:\Users\test\StillData',
+      fetcher: (_) async => AppReleaseInfo.fromJson({
+        'version': '0.1.3',
+        'tag': 'v0.1.3',
+        'notesUrl': 'https://github.com/still-app/still/releases/tag/v0.1.3',
+        'platforms': {
+          'windows-installer': {
+            'url': 'https://releases.still.numolen.com/v0.1.3/still-v0.1.3-windows-x64-setup.exe',
+            'sha256': sha,
+            'packageType': 'installer-exe',
+          },
+        },
+      }),
+    );
+    addTearDown(derivedService.dispose);
+
+    await derivedService.checkForUpdates();
+    await derivedService.downloadAndStageUpdate();
+    final derivedCall = bridge.calls.lastWhere(
+      (c) => c.$1 == 'app_update' && c.$2['command'] == 'download_and_stage',
+    );
+    expect(derivedCall.$2['fallback_urls'], [
+      'https://github.com/still-app/still/releases/download/v0.1.3/still-v0.1.3-windows-x64-setup.exe',
+    ]);
+  });
 }

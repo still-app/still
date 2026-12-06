@@ -8,7 +8,7 @@ import 'core_bridge.dart';
 import 'external_link.dart';
 import 'window_control.dart';
 
-const String currentAppVersion = '0.1.3';
+const String currentAppVersion = '0.1.4';
 const String defaultLatestReleaseUrl =
     'https://still.numolen.com/v1/public/releases/latest';
 const String defaultTranslationsGuideUrl =
@@ -57,16 +57,43 @@ final class AppInstallInspection {
 
 @immutable
 final class AppReleaseAsset {
-  const AppReleaseAsset({required this.url, this.sha256, this.packageType});
+  const AppReleaseAsset({
+    required this.url,
+    this.fallbackUrls = const [],
+    this.sha256,
+    this.packageType,
+  });
 
-  factory AppReleaseAsset.fromJson(Map<String, Object?> json) =>
-      AppReleaseAsset(
-        url: json['url'] as String? ?? '',
-        sha256: json['sha256'] as String?,
-        packageType: json['packageType'] as String?,
-      );
+  factory AppReleaseAsset.fromJson(Map<String, Object?> json) {
+    final url = (json['url'] as String? ?? '').trim();
+    final rawFallbacks = json['fallbackUrls'];
+    final fallbacks = <String>[];
+    if (rawFallbacks is List) {
+      for (final item in rawFallbacks) {
+        if (item is String) {
+          final candidate = item.trim();
+          final parsed = Uri.tryParse(candidate);
+          if (candidate.isNotEmpty &&
+              candidate != url &&
+              parsed != null &&
+              parsed.scheme == 'https' &&
+              parsed.host.isNotEmpty &&
+              !fallbacks.contains(candidate)) {
+            fallbacks.add(candidate);
+          }
+        }
+      }
+    }
+    return AppReleaseAsset(
+      url: url,
+      fallbackUrls: List.unmodifiable(fallbacks),
+      sha256: json['sha256'] as String?,
+      packageType: json['packageType'] as String?,
+    );
+  }
 
   final String url;
+  final List<String> fallbackUrls;
   final String? sha256;
   final String? packageType;
 }
@@ -160,6 +187,53 @@ final class AppReleaseInfo {
       return null;
     }
     return uri.toString();
+  }
+
+  List<String> resolveFallbackUrls(AppReleaseAsset asset) {
+    final resolved = <String>[];
+    for (final raw in asset.fallbackUrls) {
+      final candidate = raw.trim();
+      final uri = Uri.tryParse(candidate);
+      if (candidate.isNotEmpty &&
+          candidate != asset.url &&
+          uri != null &&
+          uri.scheme == 'https' &&
+          uri.host.isNotEmpty &&
+          !resolved.contains(candidate)) {
+        resolved.add(candidate);
+      }
+    }
+    if (resolved.isNotEmpty) {
+      return List.unmodifiable(resolved);
+    }
+
+    final assetUri = Uri.tryParse(asset.url);
+    final notes = notesUrl == null ? null : Uri.tryParse(notesUrl!);
+    if (assetUri != null &&
+        assetUri.host.toLowerCase() == 'releases.still.numolen.com' &&
+        assetUri.pathSegments.isNotEmpty &&
+        notes != null &&
+        notes.scheme == 'https' &&
+        notes.host.toLowerCase() == 'github.com' &&
+        notes.pathSegments.length >= 5 &&
+        notes.pathSegments[2] == 'releases' &&
+        notes.pathSegments[3] == 'tag') {
+      final owner = notes.pathSegments[0];
+      final repo = notes.pathSegments[1];
+      final tagName = notes.pathSegments[4];
+      final fileName = assetUri.pathSegments.last;
+      if (owner.isNotEmpty &&
+          repo.isNotEmpty &&
+          tagName.isNotEmpty &&
+          fileName.isNotEmpty) {
+        final ghMirror =
+            'https://github.com/$owner/$repo/releases/download/$tagName/$fileName';
+        if (ghMirror != asset.url) {
+          resolved.add(ghMirror);
+        }
+      }
+    }
+    return List.unmodifiable(resolved);
   }
 }
 
@@ -476,6 +550,7 @@ final class AppUpdateService extends ChangeNotifier {
       final result = await bridge.downloadAndStageAppUpdate(
         rootPath: root,
         url: asset.url,
+        fallbackUrls: release.resolveFallbackUrls(asset),
         sha256: sha256,
         packageType: asset.packageType!,
         version: release.version,
