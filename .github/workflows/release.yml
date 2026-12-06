@@ -77,7 +77,7 @@ jobs:
       - name: Cache pinned Linux engine
         if: runner.os == 'Linux'
         id: linux-engine-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .tools/flutter-linux-overlay
           key: flutter-linux-${{ runner.arch }}-${{ hashFiles('dependencies/flutter-linux/*.json', 'dependencies/flutter-linux/lifecycle.patch', 'scripts/build_linux_flutter.py') }}
