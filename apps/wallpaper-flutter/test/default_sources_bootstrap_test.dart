@@ -18,8 +18,12 @@ class _FakeBridge implements CoreBridge {
 
   static const installedPluginIds = [
     'org.wallpaper.source.bing',
+    'org.wallpaper.source.mediarss',
+    'org.wallpaper.source.wallhaven',
+    'org.wallpaper.source.google-earth-view',
     'org.wallpaper.source.nasa-apod',
     'org.wallpaper.source.unsplash',
+    'org.wallpaper.source.artstation',
   ];
   final Map<String, String> settings = {};
   final Map<String, bool> pluginEnabled = {};
@@ -141,7 +145,7 @@ Future<(PluginsWorkspaceController, SourceManager, Directory)> _buildHarness(
 
 void main() {
   test(
-    'bootstraps Bing, NASA APOD, and Unsplash once on a fresh profile',
+    'bootstraps Bing, Wikimedia Featured, Wallhaven, Google Earth View, and NASA APOD once on a fresh profile',
     () async {
       final bridge = _FakeBridge();
       final (plugins, sources, dir) = await _buildHarness(bridge);
@@ -161,22 +165,38 @@ void main() {
       expect(bridge.settings[defaultSourcesBootstrapSettingKey], 'done');
       expect(bridge.instances.map((e) => e['plugin_id']), [
         'org.wallpaper.source.bing',
+        'org.wallpaper.source.mediarss',
+        'org.wallpaper.source.wallhaven',
+        'org.wallpaper.source.google-earth-view',
         'org.wallpaper.source.nasa-apod',
-        'org.wallpaper.source.unsplash',
       ]);
       expect(bridge.instances.map((e) => e['id']), [
         '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000006',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000004',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000005',
         '7a9d4e8c-1f2a-5b3c-8d4e-000000000002',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000003',
       ]);
       expect(bridge.instances.map((e) => e['content_id']), [
         '7a9d4e8c-1f2a-5b3c-8d4e-000000000101',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000106',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000104',
+        '7a9d4e8c-1f2a-5b3c-8d4e-000000000105',
         '7a9d4e8c-1f2a-5b3c-8d4e-000000000102',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000103',
       ]);
       expect(bridge.pluginEnabled['org.wallpaper.source.bing'], isTrue);
+      expect(bridge.pluginEnabled['org.wallpaper.source.mediarss'], isTrue);
+      expect(bridge.pluginEnabled['org.wallpaper.source.wallhaven'], isTrue);
+      expect(
+        bridge.pluginEnabled['org.wallpaper.source.google-earth-view'],
+        isTrue,
+      );
       expect(bridge.pluginEnabled['org.wallpaper.source.nasa-apod'], isTrue);
-      expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isTrue);
+      expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isNot(true));
+      expect(
+        bridge.pluginEnabled['org.wallpaper.source.artstation'],
+        isNot(true),
+      );
 
       final bingConfig =
           bridge.savedConfigs.firstWhere(
@@ -186,14 +206,32 @@ void main() {
       expect(bingConfig['market'], 'zh-CN');
       expect(bingConfig['quality'], 'uhd');
 
-      final unsplashConfig =
+      final mediarssConfig =
           bridge.savedConfigs.firstWhere(
-                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000003',
+                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000006',
               )['config']
               as Map;
-      expect(unsplashConfig['mode'], 'topic');
-      expect(unsplashConfig['identifier'], 'wallpapers');
-      expect(unsplashConfig['order_by'], 'popular');
+      expect(mediarssConfig['preset'], 'wikimedia_featured');
+
+      final wallhavenConfig =
+          bridge.savedConfigs.firstWhere(
+                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000004',
+              )['config']
+              as Map;
+      expect(wallhavenConfig['preset'], 'humanistic');
+      expect(wallhavenConfig.containsKey('query'), isFalse);
+      expect(wallhavenConfig['sorting'], 'favorites');
+      expect(wallhavenConfig['categories'], '100');
+      expect(wallhavenConfig['purity'], '100');
+      expect(wallhavenConfig['ratios'], 'landscape');
+      expect(wallhavenConfig['atleast'], '1920x1080');
+
+      final nasaConfig =
+          bridge.savedConfigs.firstWhere(
+                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000002',
+              )['config']
+              as Map;
+      expect(nasaConfig['history_days'], 730);
 
       // Second launch never recreates even if the user removed all instances.
       bridge.instances.clear();

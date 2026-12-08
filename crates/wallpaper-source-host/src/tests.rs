@@ -785,3 +785,69 @@ fn forwards_only_the_explicit_source_proxy() {
         vec![None, Some(proxy)]
     );
 }
+
+#[test]
+fn preview_quality_image_downloads_fail_fast_without_retries() {
+    let dir = tempdir().unwrap();
+    let item = WallpaperItem {
+        id: "img-1".into(),
+        title: None,
+        description: None,
+        author: None,
+        source_page_url: Url::parse("https://www.bing.com/").unwrap(),
+        license: None,
+        attribution: None,
+        published_at: None,
+        tags: Vec::new(),
+        content_rating: wallpaper_plugin_sdk::ContentRating::Safe,
+        location: None,
+        variants: vec![WallpaperVariant {
+            url: Url::parse("https://www.bing.com/th?id=sample.jpg").unwrap(),
+            mime_type: Some("image/jpeg".into()),
+            width: Some(1920),
+            height: Some(1080),
+            file_size: None,
+            checksum: None,
+        }],
+        metadata: BTreeMap::new(),
+    };
+    let config = BTreeMap::from([
+        ("market".into(), serde_json::json!("en-US")),
+        ("quality".into(), serde_json::json!("uhd")),
+    ]);
+
+    let preview_host = SourceHost::new_unthrottled(
+        RecordingTransport {
+            responses: Mutex::new(VecDeque::new()),
+            requests: Mutex::new(Vec::new()),
+            proxies: Mutex::new(Vec::new()),
+        },
+        NoSecrets,
+    );
+    let mut preview_options = ImportOptions::new(dir.path());
+    preview_options.quality = DownloadQuality::Preview;
+    assert!(
+        preview_host
+            .import_item(&BingPlugin, &config, &item, &preview_options)
+            .is_err()
+    );
+    assert_eq!(preview_host.transport.requests.lock().unwrap().len(), 1);
+
+    let original_host = SourceHost::new_unthrottled(
+        RecordingTransport {
+            responses: Mutex::new(VecDeque::new()),
+            requests: Mutex::new(Vec::new()),
+            proxies: Mutex::new(Vec::new()),
+        },
+        NoSecrets,
+    );
+    let mut original_options = ImportOptions::new(dir.path());
+    original_options.quality = DownloadQuality::Original;
+    assert!(
+        original_host
+            .import_item(&BingPlugin, &config, &item, &original_options)
+            .is_err()
+    );
+    // Bing manifest specifies max_retries = 2 (1 initial + 2 retries = 3 attempts).
+    assert_eq!(original_host.transport.requests.lock().unwrap().len(), 3);
+}

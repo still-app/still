@@ -2,10 +2,9 @@
 
 Plugin ID: `org.wallpaper.source.unsplash`.
 
-Fetches curated high-resolution photography from the official Unsplash API (`api.unsplash.com`):
+Unsplash is disabled by default. To enable it, enter your own Unsplash Developer Access Key to connect via the official Unsplash API (`api.unsplash.com`):
 
-- **Out of the box (no key needed):** Starts fetching curated photography immediately, defaulting to the landscape `wallpapers` topic. Full-resolution images download directly from `images.unsplash.com`.
-- **Optional personal Access Key:** Create your own key at [Unsplash Developer Applications](https://unsplash.com/oauth/applications) and enter it in source settings to talk directly to `https://api.unsplash.com` with your personal rate limit. Personal credentials stay locally on your device and are never sent to Still servers. See [Source Credentials Guide](https://still.numolen.com/docs/guides/source-credentials/#unsplash).
+- **Personal Access Key (required when enabled):** Create your own developer application at [Unsplash Developer Applications](https://unsplash.com/oauth/applications) and enter the Access Key in source settings to connect directly to `https://api.unsplash.com` with your personal rate limit (50 requests/hour on Demo apps). Personal credentials stay locally on your device and are never sent to Still servers. Full-resolution images download directly from `images.unsplash.com`. See [Source Credentials Guide](https://still.numolen.com/docs/guides/source-credentials/#unsplash).
 
 Supported modes:
 

@@ -146,6 +146,10 @@ pub enum Command {
         min_width: Option<u32>,
         #[serde(default)]
         min_height: Option<u32>,
+        #[serde(default)]
+        offset: Option<usize>,
+        #[serde(default)]
+        batch_size: Option<usize>,
     },
     PreviewImage {
         instance_id: String,
@@ -162,6 +166,9 @@ pub enum Command {
         password: Option<String>,
     },
     EnsureOriginalAsset {
+        asset_id: Uuid,
+    },
+    ResolveAssetMetadata {
         asset_id: Uuid,
     },
     UpgradeLowResAssets {

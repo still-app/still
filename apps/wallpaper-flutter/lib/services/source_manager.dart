@@ -273,21 +273,29 @@ class SourceManager extends ChangeNotifier {
                   _pendingPages[key] = page;
                   break;
                 }
-                final result = await request('import', {
-                  'instance_id': instance.id,
-                  'content_id': content.id,
-                  'preview_token': page['preview_token'],
-                }) as Map;
-                final batchImported = result['imported']! as int;
-                final batchReused = result['reused']! as int;
-                final batchSkipped = (result['skipped'] as num?)?.toInt() ?? 0;
+                final batch = await _importPageInBatches(
+                  instanceId: instance.id,
+                  contentId: content.id,
+                  page: page,
+                  shouldStop: () => _suspended || _disposed,
+                  onWaveImported: () async {
+                    await onLibraryChanged?.call();
+                    published = true;
+                    instanceChanged = false;
+                  },
+                );
+                if (batch.stoppedEarly) {
+                  _pendingPages[key] = page;
+                  break;
+                }
+                final batchImported = batch.imported;
+                final batchReused = batch.reused;
+                final batchSkipped = batch.skipped;
                 final batchSucceeded = batchImported + batchReused;
                 imported += batchImported;
                 reused += batchReused;
-                instanceChanged = instanceChanged || batchSucceeded > 0;
-                final failed = (result['failed']! as List).cast<String>();
-                final retryAfterMs =
-                    (result['retryAfterMs'] as num?)?.toInt() ?? 0;
+                final failed = batch.failed;
+                final retryAfterMs = batch.retryAfterMs;
                 if (retryAfterMs > 0) {
                   _pendingPages[key] = page;
                   _nextPages.putIfAbsent(key, () => cursor);
@@ -322,11 +330,6 @@ class SourceManager extends ChangeNotifier {
                       ? null
                       : next;
                 }
-                if (batchSucceeded > 0) {
-                  await onLibraryChanged?.call();
-                  published = true;
-                  instanceChanged = false;
-                }
               } on SourceDeferred catch (deferred) {
                 _defer(key, deferred.milliseconds);
               } on CoreBridgeRequestException catch (failure) {
@@ -357,6 +360,9 @@ class SourceManager extends ChangeNotifier {
           }
         } finally {
           _activeInstanceLabels.remove(instance.id);
+          updatingSource = _activeInstanceLabels.isEmpty
+              ? null
+              : _activeInstanceLabels.values.first;
           if (!_disposed) notifyListeners();
         }
       }
@@ -416,6 +422,94 @@ class SourceManager extends ChangeNotifier {
     });
   }
 
+  static const int _feedImportBatchSize = 4;
+
+  String get _feedBrowseQuality =>
+      _downloadPolicy.quality == 'space_saver' ? 'space_saver' : 'preview';
+
+  Future<
+    ({
+      int imported,
+      int reused,
+      int skipped,
+      int retryAfterMs,
+      bool stoppedEarly,
+      List<String> failed,
+      List<String> assetIds,
+    })
+  >
+  _importPageInBatches({
+    required String instanceId,
+    required String contentId,
+    required Map page,
+    String? query,
+    bool Function()? shouldStop,
+    Future<void> Function()? onWaveImported,
+  }) async {
+    final pageItems = (page['items'] as List?) ?? const [];
+    final totalItems = pageItems.length;
+    final useMicroBatches = totalItems > _feedImportBatchSize;
+    final totalWaves = useMicroBatches ? totalItems : 1;
+    var imported = 0;
+    var reused = 0;
+    var skipped = 0;
+    var retryAfterMs = 0;
+    var stoppedEarly = false;
+    final failed = <String>[];
+    final assetIds = <String>[];
+
+    for (
+      var offset = 0;
+      offset < totalWaves;
+      offset += _feedImportBatchSize
+    ) {
+      if (shouldStop?.call() ?? false) {
+        stoppedEarly = true;
+        break;
+      }
+      final result = await request('import', {
+        'instance_id': instanceId,
+        'content_id': contentId,
+        'preview_token': page['preview_token'],
+        'quality': _feedBrowseQuality,
+        if (query != null) 'query': query,
+        if (useMicroBatches) ...{
+          'offset': offset,
+          'batch_size': _feedImportBatchSize,
+        },
+      }) as Map;
+      final waveImported = result['imported']! as int;
+      final waveReused = result['reused']! as int;
+      final waveSkipped = (result['skipped'] as num?)?.toInt() ?? 0;
+      imported += waveImported;
+      reused += waveReused;
+      skipped += waveSkipped;
+      final waveIds =
+          (result['assetIds'] as List?)?.cast<String>() ?? const [];
+      assetIds.addAll(waveIds);
+      final waveFailed =
+          (result['failed'] as List?)?.cast<String>() ?? const [];
+      failed.addAll(waveFailed);
+      retryAfterMs = (result['retryAfterMs'] as num?)?.toInt() ?? 0;
+      if (waveImported + waveReused > 0) {
+        await onWaveImported?.call();
+      }
+      if (retryAfterMs > 0) {
+        break;
+      }
+    }
+
+    return (
+      imported: imported,
+      reused: reused,
+      skipped: skipped,
+      retryAfterMs: retryAfterMs,
+      stoppedEarly: stoppedEarly,
+      failed: failed,
+      assetIds: assetIds,
+    );
+  }
+
   Future<Object?> request(
     String command, [
     Map<String, Object?> arguments = const {},
@@ -453,7 +547,7 @@ class SourceManager extends ChangeNotifier {
         if (command == 'import' ||
             command == 'preview_image' ||
             command == 'diagnostic_preview_image')
-          'quality': qualityForCommand,
+          'quality': arguments['quality'] ?? qualityForCommand,
         if (command == 'import') ...{
           'landscape_only': _downloadPolicy.landscapeOnly,
           if (minWidth > 0 && minHeight > 0) ...{
@@ -660,26 +754,23 @@ class SourceManager extends ChangeNotifier {
               'query': trimmed,
               'limit': limit,
             }) as Map;
-            final result = await request('import', {
-              'instance_id': instance.id,
-              'content_id': content.id,
-              'preview_token': page['preview_token'],
-              'query': trimmed,
-            }) as Map;
-            final batchImported = result['imported']! as int;
-            final batchReused = result['reused']! as int;
+            final batch = await _importPageInBatches(
+              instanceId: instance.id,
+              contentId: content.id,
+              page: page,
+              query: trimmed,
+              onWaveImported: () async {
+                await onLibraryChanged?.call();
+              },
+            );
+            final batchImported = batch.imported;
+            final batchReused = batch.reused;
             imported += batchImported;
             reused += batchReused;
-            final ids =
-                (result['assetIds'] as List?)?.cast<String>() ?? const [];
-            assetIds.addAll(ids);
-            final failed =
-                (result['failed'] as List?)?.cast<String>() ?? const [];
+            assetIds.addAll(batch.assetIds);
+            final failed = batch.failed;
             if (failed.isNotEmpty && batchImported + batchReused == 0) {
               failures.add('$label: ${failed.join('\n')}');
-            }
-            if (batchImported + batchReused > 0) {
-              await onLibraryChanged?.call();
             }
           } on WifiRequired {
             rethrow;
@@ -689,6 +780,10 @@ class SourceManager extends ChangeNotifier {
             failures.add('$label: $failure');
           } finally {
             _activeInstanceLabels.remove(instance.id);
+            updatingSource = _activeInstanceLabels.isEmpty
+                ? null
+                : _activeInstanceLabels.values.first;
+            if (!_disposed) notifyListeners();
           }
         }
       }

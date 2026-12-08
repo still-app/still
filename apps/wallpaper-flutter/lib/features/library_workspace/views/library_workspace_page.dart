@@ -388,7 +388,7 @@ class _LibrarySurfaceState extends State<_LibrarySurface> {
       final nearEnd =
           _scroll.hasClients &&
           _scroll.position.extentAfter <
-              _scroll.position.viewportDimension * 2.0;
+              _scroll.position.viewportDimension * 3.5;
       final nearStart =
           _userScrolledUp &&
           _scroll.hasClients &&
@@ -660,6 +660,10 @@ class _LibraryUpdateStatus extends StatelessWidget {
             for (final failure in source.failures.values)
               '${source.name}: $failure',
         ];
+        final failedSources = {
+          for (final source in state.instances)
+            if (source.failures.isNotEmpty) source.name,
+        }.toList(growable: false);
         final showLoading = state.busy || state.loading;
         final showEnd =
             state.ended &&
@@ -675,68 +679,112 @@ class _LibraryUpdateStatus extends StatelessWidget {
         }
         return DefaultTextStyle.merge(
           style: const TextStyle(color: Colors.white),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                if (showLoading)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white.withValues(alpha: 0.72),
-                        ),
-                      ),
-                      if (state.updateLabel case final label?
-                          when label.isNotEmpty) ...[
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    if (showLoading)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
                               color: Colors.white.withValues(alpha: 0.72),
-                              fontSize: 12,
                             ),
                           ),
-                        ),
-                      ],
-                    ],
-                  ),
-                if (state.waitingForWifi)
-                  Text(context.l10n.downloadWaitingForWifi),
-                if (showEnd) Text(context.l10n.libraryStreamEnd),
-                if (failures.isNotEmpty)
-                  ExpansionTile(
-                    textColor: Colors.white,
-                    collapsedTextColor: Colors.white,
-                    iconColor: Colors.white,
-                    collapsedIconColor: Colors.white,
-                    title: Text(
-                      context.l10n.libraryUpdateFailures(failures.length),
-                    ),
-                    children: [SelectableText(failures.join('\n'))],
-                  ),
-                if (state.error case final error?) SelectableText(error),
-                if (failures.isNotEmpty || state.error != null)
-                  TextButton.icon(
-                    key: const ValueKey('retry-library-stream'),
-                    onPressed: state.busy ? null : controller.retrySources,
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      disabledForegroundColor: Colors.white.withValues(
-                        alpha: 0.42,
+                          if (state.updateLabel case final label?
+                              when label.isNotEmpty) ...[
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.72),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ),
-                    icon: const Icon(Icons.refresh),
-                    label: Text(context.l10n.refresh),
-                  ),
-              ],
+                    if (state.waitingForWifi)
+                      Text(context.l10n.downloadWaitingForWifi),
+                    if (showEnd) Text(context.l10n.libraryStreamEnd),
+                    if (failures.isNotEmpty)
+                      Container(
+                        margin: EdgeInsets.only(
+                          top: showLoading || state.waitingForWifi ? 10 : 0,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: ExpansionTile(
+                          shape: const Border(),
+                          collapsedShape: const Border(),
+                          tilePadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 2,
+                          ),
+                          childrenPadding: const EdgeInsets.fromLTRB(
+                            14,
+                            0,
+                            14,
+                            12,
+                          ),
+                          textColor: Colors.white,
+                          collapsedTextColor: Colors.white,
+                          iconColor: Colors.white,
+                          collapsedIconColor: Colors.white,
+                          title: Text(
+                            context.l10n.libraryUpdateFailures(failures.length),
+                          ),
+                          subtitle: failedSources.isEmpty
+                              ? null
+                              : Text(
+                                  failedSources.join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.72),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                          children: [
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: SelectableText(failures.join('\n')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (state.error case final error?) SelectableText(error),
+                    if (failures.isNotEmpty || state.error != null) ...[
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        key: const ValueKey('retry-library-stream'),
+                        onPressed: state.busy ? null : controller.retrySources,
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          disabledForegroundColor: Colors.white.withValues(
+                            alpha: 0.42,
+                          ),
+                        ),
+                        icon: const Icon(Icons.refresh),
+                        label: Text(context.l10n.refresh),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         );

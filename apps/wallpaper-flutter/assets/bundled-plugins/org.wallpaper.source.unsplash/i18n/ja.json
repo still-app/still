@@ -1,6 +1,6 @@
 {
   "name": "Unsplash",
-  "description": "Unsplash の高解像度写真（壁紙トピック、検索、コレクション、写真家）をすぐ利用できます。個人の Access Key で直接接続することも可能です。",
+  "description": "個人の Unsplash Developer Access Key を使って Unsplash の高解像度写真（壁紙トピック、検索、コレクション、写真家）を取得します。",
   "fields": {
     "mode": {
       "label": "取得モード",
@@ -35,7 +35,7 @@
       "description": "検索とランダムモードに適用されます。"
     },
     "access_key": {
-      "label": "個人用 Unsplash Access Key（任意）"
+      "label": "Unsplash Access Key"
     }
   },
   "strings": {}

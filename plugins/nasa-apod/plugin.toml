@@ -1,7 +1,7 @@
 id = "org.wallpaper.source.nasa-apod"
 name = "NASA APOD"
 description = "Browse NASA's Astronomy Picture of the Day archive with scientific notes and attribution."
-version = "0.2.1"
+version = "0.2.2"
 api_version = "1.4.0"
 config_schema_version = 2
 status = "stable"

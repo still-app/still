@@ -2,6 +2,16 @@
   "name": "Wallhaven",
   "description": "カテゴリー・レーティング・解像度・アスペクト比で Wallhaven の壁紙を検索します。",
   "fields": {
+    "preset": {
+      "label": "テーマプリセット",
+      "description": "キーワードが空欄のときに適用されます。アニメ・CG・ネオン・玩具・軍事・政治的に敏感なタグを除外します。",
+      "options": {
+        "humanistic": "ヒューマン＆フィルム写真",
+        "street_monochrome": "モノクロ＆ストリート",
+        "nature_film": "静謐な風景写真",
+        "custom": "カスタム（キーワード / すべて）"
+      }
+    },
     "query": {
       "label": "キーワード・タグまたは Wallhaven 検索 URL",
       "description": "空欄で人気お気に入りを閲覧、またはキーワード・タグ・wallhaven.cc 検索 URL を入力。"

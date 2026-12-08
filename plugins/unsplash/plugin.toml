@@ -1,7 +1,7 @@
 id = "org.wallpaper.source.unsplash"
 name = "Unsplash"
-description = "Curated high-resolution photography from Unsplash (Wallpapers topic, search, collections, and photographers) ready out of the box or with your own Access Key."
-version = "0.3.4"
+description = "Optional source: enter your own Unsplash Access Key to browse high-resolution photography via the official Unsplash API (Wallpapers topic, search, collections, and photographers)."
+version = "0.3.6"
 api_version = "1.4.0"
 config_schema_version = 2
 status = "stable"
@@ -13,14 +13,14 @@ module = "plugin.wasm"
 logo = "logo.png"
 
 [compliance]
-access = "Official Unsplash integration (ready out of the box, or direct api.unsplash.com with a local user-supplied Access Key)"
+access = "Direct api.unsplash.com integration using a local user-supplied Unsplash Developer Access Key"
 attribution = "Photographer and Unsplash links with Still UTM referral parameters"
 cache = "Images hotlinked directly from images.unsplash.com; download events reported via typed download_location endpoint"
 
 [i18n.en]
 name = "Unsplash"
-description = "Curated high-resolution photography from Unsplash (Wallpapers topic, search, collections, and photographers) out of the box, or with your own Access Key."
+description = "Optional source: enter your own Unsplash Access Key to browse high-resolution photography via the official Unsplash API (Wallpapers topic, search, collections, and photographers)."
 
 [i18n.zh]
 name = "Unsplash"
-description = "开箱即用浏览 Unsplash 高清精选摄影（壁纸主题、关键词搜索、合集与摄影师），也可填入个人 Access Key 直连官方 API。"
+description = "可选来源：如需启用，请填写你自己的 Unsplash Access Key，通过 Unsplash 官方 API 渠道浏览高清摄影（壁纸主题、关键词搜索、合集与摄影师）。"

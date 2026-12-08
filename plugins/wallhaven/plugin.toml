@@ -1,7 +1,7 @@
 id = "org.wallpaper.source.wallhaven"
 name = "Wallhaven"
 description = "Search Wallhaven wallpapers with category, purity, resolution, and aspect-ratio filters."
-version = "0.2.1"
+version = "0.2.3"
 api_version = "1.4.0"
 config_schema_version = 1
 status = "stable"

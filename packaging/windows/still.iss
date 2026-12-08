@@ -1,9 +1,9 @@
 ; Inno Setup commercial installer script for Still Desktop (Windows x64)
 ; Build via:
-;   ISCC.exe /DStillVersion=0.1.4 /DStillSourceDir="path\to\staged\bundle" /DStillOutputDir="path\to\out" packaging\windows\still.iss
+;   ISCC.exe /DStillVersion=0.1.5 /DStillSourceDir="path\to\staged\bundle" /DStillOutputDir="path\to\out" packaging\windows\still.iss
 
 #ifndef StillVersion
-  #define StillVersion "0.1.4"
+  #define StillVersion "0.1.5"
 #endif
 #ifndef StillSourceDir
   #define StillSourceDir "..\..\apps\wallpaper-flutter\build\windows\x64\runner\Release"

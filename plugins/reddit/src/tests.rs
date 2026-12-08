@@ -345,3 +345,57 @@ fn official_application_configuration_is_valid_before_token_exchange_without_arc
             .contains("archive was not substituted")
     );
 }
+
+#[test]
+fn filters_out_promoted_stickied_and_video_posts() {
+    let body = serde_json::json!({
+        "data": {
+            "after": null,
+            "children": [
+                {"data": {
+                    "id": "ad1", "title": "Sponsored ad", "author": "Brand",
+                    "permalink": "/r/EarthPorn/comments/ad1/ad/",
+                    "url": "https://i.redd.it/ad1.jpg", "promoted": true
+                }},
+                {"data": {
+                    "id": "ad2", "title": "Promoted v2", "author": "Brand2",
+                    "permalink": "/r/EarthPorn/comments/ad2/ad2/",
+                    "url": "https://i.redd.it/ad2.jpg", "is_promoted": true
+                }},
+                {"data": {
+                    "id": "mod1", "title": "Subreddit rules", "author": "AutoModerator",
+                    "permalink": "/r/EarthPorn/comments/mod1/rules/",
+                    "url": "https://i.redd.it/mod1.jpg", "stickied": true
+                }},
+                {"data": {
+                    "id": "vid1", "title": "Timelapse clip", "author": "User",
+                    "permalink": "/r/EarthPorn/comments/vid1/vid/",
+                    "url": "https://i.redd.it/vid1.jpg", "is_video": true
+                }},
+                {"data": {
+                    "id": "ok1", "title": "Alpine Dawn", "author": "Photographer",
+                    "permalink": "/r/EarthPorn/comments/ok1/alpine_dawn/",
+                    "url": "https://i.redd.it/ok1.jpg"
+                }}
+            ]
+        }
+    });
+    let page = RedditPlugin
+        .parse_list_response(
+            &SourceRequest {
+                context: Default::default(),
+                config: BTreeMap::new(),
+                query: None,
+                cursor: None,
+                limit: 10,
+            },
+            HostHttpResponse {
+                status: 200,
+                content_type: Some("application/json".into()),
+                body: serde_json::to_vec(&body).unwrap(),
+            },
+        )
+        .unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].id, "t3_ok1");
+}

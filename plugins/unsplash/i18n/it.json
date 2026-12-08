@@ -1,6 +1,6 @@
 {
   "name": "Unsplash",
-  "description": "Fotografia ad alta risoluzione da Unsplash (tema Wallpapers, ricerca, raccolte e fotografi) pronta all'uso o con la tua Access Key.",
+  "description": "Fotografia ad alta risoluzione da Unsplash (tema Wallpapers, ricerca, raccolte e fotografi) utilizzando la tua Unsplash Access Key.",
   "fields": {
     "mode": {
       "label": "Modalità sorgente",
@@ -35,7 +35,7 @@
       "description": "Si applica alle modalità Ricerca e Casuale."
     },
     "access_key": {
-      "label": "Unsplash Access Key personale (opzionale)"
+      "label": "Unsplash Access Key"
     }
   },
   "strings": {}

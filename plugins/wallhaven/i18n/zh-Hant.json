@@ -2,6 +2,16 @@
   "name": "Wallhaven",
   "description": "依分類、分級、解析度與長寬比檢索 Wallhaven 桌布庫。",
   "fields": {
+    "preset": {
+      "label": "內容主題預設",
+      "description": "留空關鍵字時生效；內建過濾動漫、CG、霓虹、玩具、軍事及政治敏感標籤。",
+      "options": {
+        "humanistic": "人文與底片攝影",
+        "street_monochrome": "黑白與街頭紀實",
+        "nature_film": "底片質感風光",
+        "custom": "自訂（依關鍵字 / 全部）"
+      }
+    },
     "query": {
       "label": "關鍵字、標籤或 Wallhaven 搜尋連結",
       "description": "留空以瀏覽高人氣收藏桌布，或輸入關鍵字、標籤或 wallhaven.cc 搜尋連結。"

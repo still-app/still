@@ -1,6 +1,6 @@
 {
   "name": "Unsplash",
-  "description": "开箱即用浏览 Unsplash 高清精选摄影（壁纸主题、关键词搜索、合集与摄影师），也可填入个人 Access Key 直连官方 API。",
+  "description": "可选来源：如需启用，请填写你自己的 Unsplash Access Key，通过 Unsplash 官方 API 渠道浏览高清摄影（壁纸主题、关键词搜索、合集与摄影师）。",
   "fields": {
     "mode": {
       "label": "获取模式",
@@ -35,7 +35,8 @@
       "description": "适用于搜索与随机模式。"
     },
     "access_key": {
-      "label": "个人 Unsplash Access Key（可选）"
+      "label": "Unsplash Access Key",
+      "description": "如需启用 Unsplash，请填写你在 unsplash.com/oauth/applications 申请的个人 Access Key，走 Unsplash 官方 API 渠道；密钥仅保存在本地设备，绝不上传 Still 服务器。"
     }
   },
   "strings": {}

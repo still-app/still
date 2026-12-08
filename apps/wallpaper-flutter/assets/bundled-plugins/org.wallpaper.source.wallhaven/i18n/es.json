@@ -2,6 +2,16 @@
   "name": "Wallhaven",
   "description": "Busca fondos de Wallhaven con filtros de categoría, pureza, resolución y relación de aspecto.",
   "fields": {
+    "preset": {
+      "label": "Preajuste editorial",
+      "description": "Se aplica cuando Palabras clave está vacío; excluye anime, arte digital, neón/cyberpunk, juguetes, militar y etiquetas políticas sensibles.",
+      "options": {
+        "humanistic": "Humanista y analógica",
+        "street_monochrome": "Monocromo y calle",
+        "nature_film": "Paisajes atmosféricos",
+        "custom": "Personalizado (Palabras clave / Todo)"
+      }
+    },
     "query": {
       "label": "Palabras clave, etiquetas o URL de búsqueda de Wallhaven",
       "description": "Déjalo vacío para ver favoritos populares o introduce palabras clave o una URL de wallhaven.cc."

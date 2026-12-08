@@ -194,6 +194,9 @@ pub(crate) fn materialize_asset(
         "download.url".into(),
         serde_json::json!(redacted_url(download_url)),
     );
+    if let Some(direct_url) = sanitized_direct_url(download_url) {
+        metadata.insert("download.direct_url".into(), serde_json::json!(direct_url));
+    }
     metadata.insert(
         "download.quality".into(),
         serde_json::to_value(options.quality).unwrap_or_default(),
@@ -290,6 +293,62 @@ pub(crate) fn redacted_url(url: &Url) -> String {
     redacted.set_query(None);
     redacted.set_fragment(None);
     redacted.to_string()
+}
+
+const SENSITIVE_QUERY_KEYS: &[&str] = &[
+    "api_key",
+    "apikey",
+    "token",
+    "access_token",
+    "auth",
+    "authorization",
+    "key",
+    "secret",
+    "password",
+    "pass",
+    "sig",
+    "signature",
+    "client_secret",
+    "x-amz-signature",
+    "x-amz-credential",
+    "x-amz-security-token",
+    "ixid",
+    "ixlib",
+];
+
+/// Returns a sanitized direct download URL preserving non-sensitive rendition
+/// query parameters (e.g. Bing `id=..._UHD.jpg` or Unsplash `fm`/`w`/`fit`)
+/// while stripping credentials and fragment identifiers.
+pub fn sanitized_direct_url(url: &Url) -> Option<String> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.trim();
+    if host.is_empty() {
+        return None;
+    }
+    let mut cleaned = url.clone();
+    let _ = cleaned.set_username("");
+    let _ = cleaned.set_password(None);
+    cleaned.set_fragment(None);
+    let safe_pairs: Vec<(String, String)> = cleaned
+        .query_pairs()
+        .filter(|(k, _)| {
+            let lower = k.to_ascii_lowercase();
+            !SENSITIVE_QUERY_KEYS.contains(&lower.as_str())
+        })
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if safe_pairs.is_empty() {
+        cleaned.set_query(None);
+    } else {
+        let mut qp = cleaned.query_pairs_mut();
+        qp.clear();
+        for (k, v) in safe_pairs {
+            qp.append_pair(&k, &v);
+        }
+    }
+    Some(cleaned.to_string())
 }
 
 fn variant_long_edge(variant: &WallpaperVariant) -> Option<u32> {
@@ -726,5 +785,21 @@ mod tests {
             Some("https://example.com/photo-raw.png")
         );
         assert_eq!(original.get("width").and_then(|v| v.as_u64()), Some(4000));
+    }
+
+    #[test]
+    fn sanitized_direct_url_preserves_rendition_params_and_strips_secrets() {
+        let bing = Url::parse("https://www.bing.com/th?id=OHR.Alps_EN-US_UHD.jpg&rf=LaDigue_UHD.jpg#top").unwrap();
+        assert_eq!(
+            sanitized_direct_url(&bing).as_deref(),
+            Some("https://www.bing.com/th?id=OHR.Alps_EN-US_UHD.jpg&rf=LaDigue_UHD.jpg")
+        );
+
+        let with_secret =
+            Url::parse("https://user:pass@cdn.example.com/img?api_key=secret&id=foo.jpg&token=tok").unwrap();
+        assert_eq!(
+            sanitized_direct_url(&with_secret).as_deref(),
+            Some("https://cdn.example.com/img?id=foo.jpg")
+        );
     }
 }

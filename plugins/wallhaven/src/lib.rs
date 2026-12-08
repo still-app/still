@@ -80,6 +80,35 @@ impl SourcePlugin for WallhavenPlugin {
         ConfigSchema {
             version: 1,
             fields: vec![
+                ConfigField {
+                    key: "preset".into(),
+                    label: "Curated preset".into(),
+                    description: Some(
+                        "Applied when Keywords is empty; excludes anime, digital art, neon/cyberpunk, toys, military, and sensitive political tags.".into(),
+                    ),
+                    required: false,
+                    sensitive: false,
+                    kind: ConfigFieldKind::Select {
+                        options: vec![
+                            SelectOption {
+                                value: "humanistic".into(),
+                                label: "Humanistic & Film".into(),
+                            },
+                            SelectOption {
+                                value: "street_monochrome".into(),
+                                label: "Monochrome & Street".into(),
+                            },
+                            SelectOption {
+                                value: "nature_film".into(),
+                                label: "Atmospheric Landscapes".into(),
+                            },
+                            SelectOption {
+                                value: "custom".into(),
+                                label: "Custom (Keywords / All)".into(),
+                            },
+                        ],
+                    },
+                },
                 text("query", "Keywords, tag query or Wallhaven search URL", None),
                 select(
                     "sorting",
@@ -150,6 +179,7 @@ impl SourcePlugin for WallhavenPlugin {
     fn config_ui_schema(&self) -> ConfigUiSchema {
         ConfigUiSchema {
             card: vec![
+                CardConfigItem::new("preset", CardFieldWidth::Full),
                 CardConfigItem::new("query", CardFieldWidth::Full),
                 CardConfigItem::new("sorting", CardFieldWidth::Half),
                 CardConfigItem::new("categories", CardFieldWidth::Half),
@@ -166,6 +196,7 @@ impl SourcePlugin for WallhavenPlugin {
             list: true,
             search: true,
             random: true,
+            resolve: true,
             ..Default::default()
         }
     }
@@ -218,6 +249,54 @@ impl SourcePlugin for WallhavenPlugin {
     ) -> Result<WallpaperPage, PluginError> {
         parse_response(request, response)
     }
+
+    fn build_resolve_request(
+        &self,
+        item_id: &str,
+        config: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<HostHttpRequest, PluginError> {
+        self.validate_config(config)?;
+        let id = item_id.trim();
+        if id.is_empty() || id.len() > 32 || !id.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+            return Err(PluginError::InvalidConfig(
+                "invalid Wallhaven wallpaper ID".into(),
+            ));
+        }
+        let url = Url::parse(&format!("https://wallhaven.cc/api/v1/w/{id}")).unwrap();
+        Ok(HostHttpRequest {
+            method: HttpMethod::Get,
+            url,
+            headers: BTreeMap::from([
+                ("Accept".into(), "application/json".into()),
+                (
+                    "User-Agent".into(),
+                    format!("StillWallpaper/{}", env!("CARGO_PKG_VERSION")),
+                ),
+            ]),
+            form_fields: BTreeMap::new(),
+            max_response_bytes: 1024 * 1024,
+            network_scope: NetworkScope::DeclaredHost,
+            credential_injections: vec![CredentialInjection {
+                config_key: "api_key".into(),
+                target: CredentialTarget::Header {
+                    name: "X-API-Key".into(),
+                    prefix: String::new(),
+                },
+                required: false,
+            }],
+        })
+    }
+
+    fn parse_resolve_response(
+        &self,
+        _item_id: &str,
+        response: HostHttpResponse,
+    ) -> Result<WallpaperItem, PluginError> {
+        ensure_success(&response)?;
+        let payload: DetailResponse = serde_json::from_slice(&response.body)
+            .map_err(|error| PluginError::InvalidResponse(error.to_string()))?;
+        Ok(entry_into_item(payload.data))
+    }
 }
 
 impl WallhavenPlugin {
@@ -263,6 +342,24 @@ impl WallhavenPlugin {
     }
 }
 
+const SAFETY_AND_QUALITY_EXCLUSIONS: &str = r#"-anime -artwork -"digital art" -illustration -cosplay -3D -CGI -render -movies -cartoon -"video games" -cyberpunk -neon -car -cars -motorcycle -lego -miniatures -toys -tank -military -war -army -soldier -politics -protest -propaganda -meme -memes -weapon -guns -computer -code -hardware -technology -model -lingerie -bikini -"Tiananmen Square""#;
+
+fn preset_query(preset: &str) -> Result<Option<String>, PluginError> {
+    match preset {
+        "humanistic" => Ok(Some(format!(
+            r#"("street photography"|(+photography +(monochrome|"black and white"|vintage|village|rural|alley|train|cafe|people|portrait|silhouette|rain|fog))) {SAFETY_AND_QUALITY_EXCLUSIONS}"#
+        ))),
+        "street_monochrome" => Ok(Some(format!(
+            r#"("street photography"|(+photography +(monochrome|"black and white"|vintage|retro|alley|train|cafe|people|portrait|silhouette))) {SAFETY_AND_QUALITY_EXCLUSIONS}"#
+        ))),
+        "nature_film" => Ok(Some(format!(
+            r#"+photography +(landscape|nature|fog|mist|snow|autumn|mountains|forest|sea|lake|village) {SAFETY_AND_QUALITY_EXCLUSIONS}"#
+        ))),
+        "" | "custom" => Ok(None),
+        _ => Err(PluginError::InvalidConfig("invalid preset".into())),
+    }
+}
+
 fn search_parameters(
     config: &BTreeMap<String, serde_json::Value>,
     query_override: Option<&str>,
@@ -281,6 +378,8 @@ fn search_parameters(
     if !ratios.is_empty() && ratios != "all" {
         parameters.insert("ratios".into(), ratios.into());
     }
+    let preset = value(config, "preset", "custom").trim();
+    let default_preset_query = preset_query(preset)?;
     let query = query_override
         .unwrap_or_else(|| value(config, "query", ""))
         .trim();
@@ -325,8 +424,12 @@ fn search_parameters(
         } else {
             return Err(invalid());
         }
-    } else {
+    } else if !query.is_empty() {
         parameters.insert("q".into(), query.into());
+    } else if let Some(preset_q) = default_preset_query {
+        parameters.insert("q".into(), preset_q);
+    } else {
+        parameters.insert("q".into(), String::new());
     }
     for key in ["purity", "categories"] {
         let mask = &parameters[key];
@@ -360,6 +463,11 @@ struct SearchMeta {
 }
 
 #[derive(Debug, Deserialize)]
+struct DetailResponse {
+    data: WallhavenEntry,
+}
+
+#[derive(Debug, Deserialize)]
 struct WallhavenEntry {
     id: String,
     url: Url,
@@ -370,6 +478,12 @@ struct WallhavenEntry {
     file_type: String,
     purity: String,
     category: String,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    views: Option<u64>,
+    #[serde(default)]
+    favorites: Option<u64>,
     #[serde(default, deserialize_with = "deserialize_wallhaven_time")]
     created_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -517,38 +631,132 @@ fn parse_response(
     let items = entries
         .into_iter()
         .take(usize::from(request.limit.max(1)))
-        .map(|entry| WallpaperItem {
-            id: entry.id,
-            title: entry.tags.first().map(|tag| tag.name.clone()),
-            description: Some(entry.category),
-            author: entry.uploader.map(|uploader| Author {
-                name: uploader.username,
-                url: None,
-            }),
-            source_page_url: entry.url,
-            license: None,
-            attribution: Some("Source: Wallhaven".into()),
-            published_at: entry.created_at,
-            tags: entry.tags.into_iter().map(|tag| tag.name).collect(),
-            content_rating: match entry.purity.as_str() {
-                "sfw" => ContentRating::Safe,
-                "sketchy" => ContentRating::Sketchy,
-                "nsfw" => ContentRating::Adult,
-                _ => ContentRating::Unknown,
-            },
-            location: None,
-            variants: vec![WallpaperVariant {
-                url: entry.path,
-                mime_type: Some(entry.file_type),
-                width: Some(entry.dimension_x),
-                height: Some(entry.dimension_y),
-                file_size: Some(entry.file_size),
-                checksum: None,
-            }],
-            metadata: BTreeMap::new(),
-        })
+        .map(entry_into_item)
         .collect();
     Ok(WallpaperPage { items, next_cursor })
+}
+
+fn entry_into_item(entry: WallhavenEntry) -> WallpaperItem {
+    let tags: Vec<String> = entry
+        .tags
+        .into_iter()
+        .map(|tag| tag.name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect();
+    let title = build_wallhaven_title(&entry.id, &tags);
+    let author = entry
+        .uploader
+        .map(|uploader| uploader.username.trim().to_owned())
+        .filter(|username| !username.is_empty())
+        .map(|username| Author {
+            url: Url::parse(&format!("https://wallhaven.cc/user/{username}")).ok(),
+            name: username,
+        });
+    let mut metadata = BTreeMap::new();
+    let category = entry.category.trim();
+    if !category.is_empty() {
+        metadata.insert("wallhaven.category".into(), serde_json::json!(category));
+    }
+    if let Some(source) = entry
+        .source
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        && let Ok(parsed) = Url::parse(source)
+        && parsed.scheme() == "https"
+    {
+        metadata.insert("wallhaven.source".into(), serde_json::json!(parsed.as_str()));
+    }
+    if let Some(views) = entry.views {
+        metadata.insert("wallhaven.views".into(), serde_json::json!(views));
+    }
+    if let Some(favorites) = entry.favorites {
+        metadata.insert("wallhaven.favorites".into(), serde_json::json!(favorites));
+    }
+    WallpaperItem {
+        id: entry.id,
+        title: Some(title),
+        description: None,
+        author,
+        source_page_url: entry.url,
+        license: None,
+        attribution: None,
+        published_at: entry.created_at,
+        tags,
+        content_rating: match entry.purity.as_str() {
+            "sfw" => ContentRating::Safe,
+            "sketchy" => ContentRating::Sketchy,
+            "nsfw" => ContentRating::Adult,
+            _ => ContentRating::Unknown,
+        },
+        location: None,
+        variants: vec![WallpaperVariant {
+            url: entry.path,
+            mime_type: Some(entry.file_type),
+            width: Some(entry.dimension_x),
+            height: Some(entry.dimension_y),
+            file_size: Some(entry.file_size),
+            checksum: None,
+        }],
+        metadata,
+    }
+}
+
+fn is_generic_wallhaven_tag(tag: &str) -> bool {
+    matches!(
+        tag.to_ascii_lowercase().as_str(),
+        "photography"
+            | "general"
+            | "wallpaper"
+            | "wallpapers"
+            | "simple background"
+            | "hd"
+            | "4k"
+            | "uhd"
+            | "artwork"
+    )
+}
+
+fn format_wallhaven_tag(tag: &str) -> String {
+    if !tag.is_ascii() || tag.bytes().any(|b| b.is_ascii_uppercase()) {
+        return tag.to_owned();
+    }
+    tag.split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => {
+                    let mut titled = String::new();
+                    titled.extend(first.to_uppercase());
+                    titled.push_str(chars.as_str());
+                    titled
+                }
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn build_wallhaven_title(id: &str, tags: &[String]) -> String {
+    if tags.is_empty() {
+        return format!("Wallhaven #{id}");
+    }
+    let filtered: Vec<&str> = tags
+        .iter()
+        .map(String::as_str)
+        .filter(|tag| !is_generic_wallhaven_tag(tag))
+        .collect();
+    let chosen: Vec<&str> = if filtered.is_empty() {
+        tags.iter().map(String::as_str).take(3).collect()
+    } else {
+        filtered.into_iter().take(3).collect()
+    };
+    chosen
+        .into_iter()
+        .map(format_wallhaven_tag)
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 fn value<'a>(
@@ -675,6 +883,130 @@ mod tests {
         assert_eq!(page.next_cursor.as_deref(), Some("2"));
         assert_eq!(page.items[0].content_rating, ContentRating::Safe);
         assert_eq!(page.items[0].variants[0].width, Some(3840));
+        assert_eq!(page.items[0].title.as_deref(), Some("Mountain"));
+        assert_eq!(page.items[0].description, None);
+        assert_eq!(page.items[0].attribution, None);
+        let author = page.items[0].author.as_ref().unwrap();
+        assert_eq!(author.name, "ada");
+        assert_eq!(
+            author.url.as_ref().map(Url::as_str),
+            Some("https://wallhaven.cc/user/ada")
+        );
+    }
+
+    #[test]
+    fn search_response_uses_clean_id_title_without_raw_category_or_boilerplate_attribution() {
+        let body = serde_json::json!({
+            "data": [{
+                "id": "1jjo99",
+                "url": "https://wallhaven.cc/w/1jjo99",
+                "path": "https://w.wallhaven.cc/full/1j/wallhaven-1jjo99.jpg",
+                "dimension_x": 3000,
+                "dimension_y": 2077,
+                "file_size": 986903,
+                "file_type": "image/jpeg",
+                "purity": "sfw",
+                "category": "general",
+                "created_at": "2026-08-01 12:00:00"
+            }],
+            "meta": { "current_page": 1, "last_page": 1 }
+        });
+        let page = WallhavenPlugin
+            .parse_list_response(
+                &request(),
+                HostHttpResponse {
+                    status: 200,
+                    content_type: Some("application/json".into()),
+                    body: serde_json::to_vec(&body).unwrap(),
+                },
+            )
+            .unwrap();
+        assert_eq!(page.items[0].title.as_deref(), Some("Wallhaven #1jjo99"));
+        assert_eq!(page.items[0].description, None);
+        assert_eq!(page.items[0].attribution, None);
+        assert!(page.items[0].tags.is_empty());
+        assert_eq!(
+            page.items[0].metadata.get("wallhaven.category"),
+            Some(&serde_json::json!("general"))
+        );
+    }
+
+    #[test]
+    fn resolve_fetches_detail_tags_author_and_formats_descriptive_title() {
+        assert!(WallhavenPlugin.capabilities().resolve);
+        for bad in ["", "../etc", "abc?foo=1"] {
+            assert!(
+                WallhavenPlugin
+                    .build_resolve_request(bad, &BTreeMap::new())
+                    .is_err(),
+                "{bad}"
+            );
+        }
+        let req = WallhavenPlugin
+            .build_resolve_request("4dd8o4", &BTreeMap::new())
+            .unwrap();
+        assert_eq!(req.url.as_str(), "https://wallhaven.cc/api/v1/w/4dd8o4");
+        assert!(
+            req.headers
+                .get("User-Agent")
+                .is_some_and(|ua| ua.starts_with("StillWallpaper/"))
+        );
+
+        let detail_body = serde_json::json!({
+            "data": {
+                "id": "4dd8o4",
+                "url": "https://wallhaven.cc/w/4dd8o4",
+                "path": "https://w.wallhaven.cc/full/4d/wallhaven-4dd8o4.jpg",
+                "dimension_x": 3840,
+                "dimension_y": 2160,
+                "file_size": 1500000,
+                "file_type": "image/jpeg",
+                "purity": "sfw",
+                "category": "general",
+                "views": 12000,
+                "favorites": 900,
+                "source": "https://example.com/photo",
+                "created_at": "2024-05-01 08:00:00",
+                "uploader": { "username": "LucasZimmermann" },
+                "tags": [
+                    { "name": "photography" },
+                    { "name": "street" },
+                    { "name": "rain" },
+                    { "name": "New Zealand" },
+                    { "name": "night" }
+                ]
+            }
+        });
+        let item = WallhavenPlugin
+            .parse_resolve_response(
+                "4dd8o4",
+                HostHttpResponse {
+                    status: 200,
+                    content_type: Some("application/json".into()),
+                    body: serde_json::to_vec(&detail_body).unwrap(),
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            item.title.as_deref(),
+            Some("Street · Rain · New Zealand")
+        );
+        assert_eq!(item.description, None);
+        assert_eq!(item.attribution, None);
+        assert_eq!(
+            item.tags,
+            vec!["photography", "street", "rain", "New Zealand", "night"]
+        );
+        let author = item.author.as_ref().unwrap();
+        assert_eq!(author.name, "LucasZimmermann");
+        assert_eq!(
+            author.url.as_ref().map(Url::as_str),
+            Some("https://wallhaven.cc/user/LucasZimmermann")
+        );
+        assert_eq!(
+            item.metadata.get("wallhaven.source"),
+            Some(&serde_json::json!("https://example.com/photo"))
+        );
     }
 
     #[test]
@@ -750,5 +1082,101 @@ mod tests {
             link.url.as_str()
                 == "https://still.numolen.com/docs/guides/source-credentials/#wallhaven"
         }));
+    }
+
+    #[test]
+    fn humanistic_preset_populates_curated_query_with_safety_exclusions() {
+        let req = SourceRequest {
+            context: Default::default(),
+            config: BTreeMap::from([("preset".into(), serde_json::json!("humanistic"))]),
+            query: None,
+            cursor: None,
+            limit: 24,
+        };
+        let built = WallhavenPlugin.build_list_request(&req).unwrap();
+        let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
+        let q = &pairs["q"];
+        assert!(q.contains(r#""street photography""#));
+        assert!(q.contains("monochrome"));
+        for excluded in [
+            "-anime",
+            "-lego",
+            "-tank",
+            "-politics",
+            r#"-"Tiananmen Square""#,
+            "-cyberpunk",
+            "-neon",
+        ] {
+            assert!(q.contains(excluded), "missing exclusion {excluded}: {q}");
+        }
+        assert_eq!(pairs["page"], "1");
+    }
+
+    #[test]
+    fn explicit_query_or_search_override_takes_precedence_over_preset() {
+        let mut req = SourceRequest {
+            context: Default::default(),
+            config: BTreeMap::from([
+                ("preset".into(), serde_json::json!("humanistic")),
+                ("query".into(), serde_json::json!("forest mist")),
+            ]),
+            query: None,
+            cursor: None,
+            limit: 24,
+        };
+        let built_from_config = WallhavenPlugin.build_list_request(&req).unwrap();
+        let pairs: BTreeMap<_, _> = built_from_config.url.query_pairs().into_owned().collect();
+        assert_eq!(pairs["q"], "forest mist");
+
+        req.query = Some("sunset mountains".into());
+        let built_from_override = WallhavenPlugin.build_search_request(&req).unwrap();
+        let pairs_override: BTreeMap<_, _> =
+            built_from_override.url.query_pairs().into_owned().collect();
+        assert_eq!(pairs_override["q"], "sunset mountains");
+    }
+
+    #[test]
+    fn missing_preset_defaults_to_custom_and_invalid_preset_errors() {
+        let mut req = SourceRequest {
+            context: Default::default(),
+            config: BTreeMap::new(),
+            query: None,
+            cursor: None,
+            limit: 24,
+        };
+        let built = WallhavenPlugin.build_list_request(&req).unwrap();
+        let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
+        assert_eq!(pairs["q"], "");
+
+        req.config = BTreeMap::from([("preset".into(), serde_json::json!("unknown_preset"))]);
+        assert!(WallhavenPlugin.validate_config(&req.config).is_err());
+        assert!(WallhavenPlugin.build_list_request(&req).is_err());
+    }
+
+    #[test]
+    fn all_curated_presets_validate_cleanly() {
+        for preset in ["humanistic", "street_monochrome", "nature_film", "custom"] {
+            let config = BTreeMap::from([("preset".into(), serde_json::json!(preset))]);
+            assert!(WallhavenPlugin.validate_config(&config).is_ok(), "{preset}");
+            let req = SourceRequest {
+                context: Default::default(),
+                config,
+                query: None,
+                cursor: None,
+                limit: 24,
+            };
+            let built = WallhavenPlugin.build_list_request(&req).unwrap();
+            let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
+            if preset == "custom" {
+                assert_eq!(pairs["q"], "");
+            } else {
+                assert!(pairs["q"].contains("-anime"), "{preset}: {}", pairs["q"]);
+                assert!(
+                    pairs["q"].contains(r#"-"Tiananmen Square""#),
+                    "{preset}: {}",
+                    pairs["q"]
+                );
+            }
+        }
     }
 }

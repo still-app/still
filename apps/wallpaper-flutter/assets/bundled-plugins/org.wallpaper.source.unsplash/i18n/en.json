@@ -1,6 +1,6 @@
 {
   "name": "Unsplash",
-  "description": "Curated high-resolution photography from Unsplash (Wallpapers topic, search, collections, and photographers) out of the box, or with your own Access Key.",
+  "description": "Optional source: enter your own Unsplash Access Key to browse high-resolution photography via the official Unsplash API (Wallpapers topic, search, collections, and photographers).",
   "fields": {
     "mode": {
       "label": "Source mode",
@@ -35,7 +35,8 @@
       "description": "Applies to Search and Random modes."
     },
     "access_key": {
-      "label": "Personal Unsplash Access Key (optional)"
+      "label": "Unsplash Access Key",
+      "description": "To enable Unsplash, enter your personal Access Key from unsplash.com/oauth/applications to connect via the official Unsplash API. Stored locally on this device only."
     }
   },
   "strings": {}

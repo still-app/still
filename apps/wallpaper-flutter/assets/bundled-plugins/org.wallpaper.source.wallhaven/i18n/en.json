@@ -2,6 +2,16 @@
   "name": "Wallhaven",
   "description": "Search Wallhaven wallpapers with category, purity, resolution, and aspect-ratio filters.",
   "fields": {
+    "preset": {
+      "label": "Curated preset",
+      "description": "Applied when Keywords is empty; excludes anime, digital art, neon/cyberpunk, toys, military, and sensitive political tags.",
+      "options": {
+        "humanistic": "Humanistic & Film",
+        "street_monochrome": "Monochrome & Street",
+        "nature_film": "Atmospheric Landscapes",
+        "custom": "Custom (Keywords / All)"
+      }
+    },
     "query": {
       "label": "Keywords, tag query or Wallhaven search URL",
       "description": "Leave empty to browse top favorites, or enter keywords, tags, or a wallhaven.cc search URL."

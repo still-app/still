@@ -35,6 +35,8 @@ struct Photo {
     location: Option<PhotoLocation>,
     #[serde(default)]
     tags: Vec<PhotoTag>,
+    #[serde(default)]
+    sponsorship: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,7 +131,7 @@ pub(crate) fn parse_response(
     Ok(WallpaperPage {
         items: photos
             .into_iter()
-            .filter(|photo| !is_watermarked_plus_photo(photo))
+            .filter(|photo| photo.sponsorship.is_none() && !is_watermarked_plus_photo(photo))
             .map(Photo::into_item)
             .collect(),
         next_cursor,

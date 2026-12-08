@@ -554,6 +554,20 @@ pub trait Plugin: Send + Sync {
     ) -> Result<WallpaperPage, PluginError> {
         Err(PluginError::Unsupported)
     }
+    fn build_resolve_request(
+        &self,
+        _item_id: &str,
+        _config: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<HostHttpRequest, PluginError> {
+        Err(PluginError::Unsupported)
+    }
+    fn parse_resolve_response(
+        &self,
+        _item_id: &str,
+        _response: HostHttpResponse,
+    ) -> Result<WallpaperItem, PluginError> {
+        Err(PluginError::Unsupported)
+    }
 
     /// Optional provider callback that must be executed when an item is
     /// downloaded. Providers such as Unsplash use this for API-compliant

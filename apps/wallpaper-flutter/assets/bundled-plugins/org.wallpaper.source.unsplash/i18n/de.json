@@ -1,6 +1,6 @@
 {
   "name": "Unsplash",
-  "description": "Kuratierte hochauflösende Fotografie von Unsplash (Wallpapers-Thema, Suche, Sammlungen und Fotografen) sofort einsatzbereit oder mit eigenem Access Key.",
+  "description": "Hochauflösende Fotografie von Unsplash (Wallpapers-Thema, Suche, Sammlungen und Fotografen) mit deinem eigenen Unsplash Access Key.",
   "fields": {
     "mode": {
       "label": "Quellmodus",
@@ -35,7 +35,7 @@
       "description": "Gilt für Suche und Zufallsmodus."
     },
     "access_key": {
-      "label": "Persönlicher Unsplash Access Key (optional)"
+      "label": "Unsplash Access Key"
     }
   },
   "strings": {}

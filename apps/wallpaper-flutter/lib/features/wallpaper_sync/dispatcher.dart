@@ -266,13 +266,12 @@ class WallpaperSyncDispatcher {
       try {
         for (final item in event.items) {
           token.throwIfCancelled();
-          final hasRemoteMapping = SyncWallpaperMetadata.isDirectDownloadUri(
-            item.metadata.sourceUri,
-          );
+          final hasRemoteMapping =
+              item.metadata.effectiveDirectDownloadUri != null;
           // 1. Online-source wallpapers never upload image bytes; receiving
-          // devices reuse local copies or re-fetch directly from sourceUri.
-          if (hasRemoteMapping &&
-              (!cloud.blobRelaySupported || cloud.presignedRelaySupported)) {
+          // devices reuse local copies or re-fetch directly from downloadUrl /
+          // sourceUri.
+          if (hasRemoteMapping) {
             publishedItems.add(item.copyWith(blobUploaded: false));
             uploadedBytes += item.bytes;
             continue;

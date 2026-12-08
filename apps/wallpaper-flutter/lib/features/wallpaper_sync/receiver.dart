@@ -418,6 +418,12 @@ class WallpaperSyncReceiver {
         }
       }
     }
+    final downloadUrl = item.metadata.downloadUrl;
+    if (downloadUrl != null && downloadUrl.isNotEmpty) {
+      for (final asset in assets) {
+        if (asset.downloadUrl == downloadUrl) return asset;
+      }
+    }
     final sourceUri = item.metadata.sourceUri;
     if (sourceUri != null && sourceUri.isNotEmpty) {
       for (final asset in assets) {

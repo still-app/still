@@ -1,6 +1,6 @@
 {
   "name": "Unsplash",
-  "description": "Подборки фотографий высокого разрешения Unsplash (тема Wallpapers, поиск, коллекции и фотографы) сразу после запуска или с личным Access Key.",
+  "description": "Фотографии высокого разрешения из Unsplash (тема Wallpapers, поиск, коллекции и фотографы) с использованием вашего личного Unsplash Access Key.",
   "fields": {
     "mode": {
       "label": "Режим источника",
@@ -35,7 +35,7 @@
       "description": "Применяется для режимов поиска и случайного выбора."
     },
     "access_key": {
-      "label": "Личный Unsplash Access Key (необязательно)"
+      "label": "Unsplash Access Key"
     }
   },
   "strings": {}

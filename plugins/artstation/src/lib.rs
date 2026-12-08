@@ -775,4 +775,52 @@ mod tests {
         assert_ne!(items[0].variants[0].url, items[1].variants[0].url);
         assert_eq!(items[0].source_page_url, items[1].source_page_url);
     }
+
+    #[test]
+    fn trending_feed_excludes_sponsored_projects() {
+        let body = serde_json::json!({
+            "total_count": 2,
+            "data": [
+                {
+                    "id": 1,
+                    "hash_id": "SPON1",
+                    "title": "Promoted Showcase",
+                    "smaller_square_cover_url": "https://cdna.artstation.com/p/assets/images/images/000/001/smaller_square/promo.jpg",
+                    "is_sponsored": true
+                },
+                {
+                    "id": 2,
+                    "hash_id": "SPON2",
+                    "title": "Partner Ad",
+                    "smaller_square_cover_url": "https://cdna.artstation.com/p/assets/images/images/000/002/smaller_square/ad.jpg",
+                    "sponsored": true
+                },
+                {
+                    "id": 3,
+                    "hash_id": "ART1",
+                    "title": "Citadel Valley",
+                    "smaller_square_cover_url": "https://cdna.artstation.com/p/assets/images/images/000/003/smaller_square/citadel.jpg"
+                }
+            ]
+        });
+        let req = SourceRequest {
+            context: Default::default(),
+            config: BTreeMap::new(),
+            query: None,
+            cursor: None,
+            limit: 10,
+        };
+        let page = ArtStationPlugin
+            .parse_list_response(
+                &req,
+                HostHttpResponse {
+                    status: 200,
+                    content_type: Some("application/json".into()),
+                    body: serde_json::to_vec(&body).unwrap(),
+                },
+            )
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].id, "ART1");
+    }
 }

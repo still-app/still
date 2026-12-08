@@ -85,13 +85,41 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
       : DateTime.tryParse(rawCreatedAt);
   final rawTitle = sanitizeWallpaperTitle(
     json['title'] as String?,
-    fallback: fallbackFilenameFromPath(path),
+    fallback: fallbackSourceTitle(
+      path: path,
+      pluginId: pluginId,
+      sourceLabel: pluginName,
+      sourceItemId: json['source_item_id'] as String?,
+    ),
   );
+  final downloadOriginal = metadata?['download.original'];
+  final downloadUrl =
+      _nonEmptyString(metadata?['download.direct_url']) ??
+      (downloadOriginal is Map
+          ? _nonEmptyString(downloadOriginal['url'])
+          : null) ??
+      _nonEmptyString(metadata?['download.url']);
+  final rawDescription = json['description'] as String?;
+  final isLegacyWallhavenCategory =
+      pluginId == 'org.wallpaper.source.wallhaven' &&
+      rawDescription != null &&
+      const {
+        'general',
+        'anime',
+        'people',
+      }.contains(rawDescription.trim().toLowerCase());
+  final rawAttributionText = attribution?['text'] as String?;
+  final cleanAttributionText =
+      pluginId == 'org.wallpaper.source.wallhaven' &&
+          rawAttributionText?.trim() == 'Source: Wallhaven'
+      ? null
+      : rawAttributionText;
   return WallpaperAsset(
     id: json['id']! as String,
     title: rawTitle,
     assetPath: path,
     sourceUri: json['source_page_url'] as String? ?? File(path).uri.toString(),
+    downloadUrl: downloadUrl,
     source: pluginId == null
         ? WallpaperSource.local
         : WallpaperSource(pluginId, pluginName ?? pluginId),
@@ -108,11 +136,10 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
     fileSize: bytes == null ? '' : WallpaperAsset.formatFileSize(bytes),
     author: attribution?['author'] as String? ?? '',
     license: attribution?['license'] as String? ?? '',
-    description: sanitizeWallpaperDescription(
-      json['description'] as String?,
-      title: rawTitle,
-    ),
-    attributionText: attribution?['text'] as String?,
+    description: isLegacyWallhavenCategory
+        ? null
+        : sanitizeWallpaperDescription(rawDescription, title: rawTitle),
+    attributionText: cleanAttributionText,
     tags: tags,
     location: location,
     createdAt: createdAt,
@@ -151,4 +178,10 @@ List<Color> _parsePalette(Object? raw) {
     }
   }
   return colors;
+}
+
+String? _nonEmptyString(Object? raw) {
+  if (raw is! String) return null;
+  final trimmed = raw.trim();
+  return trimmed.isEmpty ? null : trimmed;
 }

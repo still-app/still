@@ -2,6 +2,16 @@
   "name": "Wallhaven",
   "description": "Pesquise papéis de parede no Wallhaven por categoria, classificação, resolução e proporção.",
   "fields": {
+    "preset": {
+      "label": "Predefinição editorial",
+      "description": "Aplicada quando Palavras-chave está vazio; exclui anime, arte digital, neon/cyberpunk, brinquedos, militar e tags políticas sensíveis.",
+      "options": {
+        "humanistic": "Humanista e filme",
+        "street_monochrome": "Monocromático e rua",
+        "nature_film": "Paisagens atmosféricas",
+        "custom": "Personalizado (Palavras-chave / Tudo)"
+      }
+    },
     "query": {
       "label": "Palavras-chave, tags ou URL de busca do Wallhaven",
       "description": "Deixe vazio para navegar pelos favoritos ou informe palavras-chave ou uma URL do wallhaven.cc."

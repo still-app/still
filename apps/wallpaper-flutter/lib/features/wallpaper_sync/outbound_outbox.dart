@@ -222,6 +222,11 @@ class WallpaperSyncOutboundOutbox {
       return reason.contains('local_file_requires_lan_or_byos') ||
           reason.contains('local_file_requires_lan_or_self_hosted') ||
           reason.contains('blob_quota_exceeded') ||
+          reason.contains('blob quota') ||
+          reason.contains('quota exceeded') ||
+          reason.contains('quota_exceeded') ||
+          reason.contains('payload_too_large') ||
+          reason.contains('http 413') ||
           reason.contains('sync_entitlement_required') ||
           reason.contains('device_limit_reached') ||
           reason.contains('bad_request') ||

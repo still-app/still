@@ -48,6 +48,7 @@ class WallpaperSyncInboundCoordinator {
     this.markEventProcessed,
     this.byosConfigProvider,
     this.tryDownloadFromPeers,
+    this.downloadPublicSourceUri,
     this.tempDirectory,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -76,6 +77,16 @@ class WallpaperSyncInboundCoordinator {
     SyncCancelToken cancelToken,
   )?
   tryDownloadFromPeers;
+
+  /// Optional override for fetching public direct image URLs in tests;
+  /// defaults to SSRF-validated HTTPS download via [_downloadFromPublicSourceUri].
+  final Future<void> Function({
+    required String uriRaw,
+    required IOSink sink,
+    required void Function(int received, int total) onProgress,
+    required SyncCancelToken cancelToken,
+  })?
+  downloadPublicSourceUri;
   final String? tempDirectory;
   final DateTime Function() _clock;
   final Map<String, Set<SyncCancelToken>> _peerTokens = {};
@@ -397,17 +408,22 @@ class WallpaperSyncInboundCoordinator {
               }
               await checkCloudDownloadPolicy?.call();
               onWifiPaused?.call(false);
+              final fetcher =
+                  downloadPublicSourceUri ?? _downloadFromPublicSourceUri;
+              final directUri =
+                  item.metadata.effectiveDirectDownloadUri ??
+                  item.metadata.sourceUri;
               if (!item.blobUploaded) {
-                final uriRaw = item.metadata.sourceUri;
-                if (uriRaw == null || uriRaw.isEmpty) {
+                if (directUri == null || directUri.isEmpty) {
                   throw const CloudTransportException(
                     'remote_source_unavailable',
                     statusCode: 404,
-                    message: 'Synced wallpaper record has no remote source URL to re-fetch locally.',
+                    message:
+                        'Synced wallpaper record has no remote source URL to re-fetch locally.',
                   );
                 }
-                await _downloadFromPublicSourceUri(
-                  uriRaw: uriRaw,
+                await fetcher(
+                  uriRaw: directUri,
                   sink: sink,
                   onProgress: progress,
                   cancelToken: ct,
@@ -457,17 +473,16 @@ class WallpaperSyncInboundCoordinator {
                 );
                 return;
               }
-              if (!transport.blobRelaySupported) {
-                final uriRaw = item.metadata.sourceUri;
-                if (uriRaw != null && uriRaw.isNotEmpty) {
-                  await _downloadFromPublicSourceUri(
-                    uriRaw: uriRaw,
-                    sink: sink,
-                    onProgress: progress,
-                    cancelToken: ct,
-                  );
-                  return;
-                }
+              if ((!item.blobUploaded || !transport.blobRelaySupported) &&
+                  directUri != null &&
+                  directUri.isNotEmpty) {
+                await fetcher(
+                  uriRaw: directUri,
+                  sink: sink,
+                  onProgress: progress,
+                  cancelToken: ct,
+                );
+                return;
               }
               await transport.downloadBlob(
                 sha256: item.sha256,

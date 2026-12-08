@@ -65,6 +65,79 @@ fn dimensions_match_filter(width: u32, height: u32, filter: ImportFilter) -> boo
     true
 }
 
+pub(super) fn item_matches_import_filter(
+    item: &wallpaper_plugin_sdk::WallpaperItem,
+    max_bytes: u64,
+    quality: DownloadQuality,
+    filter: ImportFilter,
+) -> bool {
+    if quality == DownloadQuality::Preview {
+        if let Some(original) = wallpaper_source_host::choose_variant(
+            &item.variants,
+            max_bytes,
+            DownloadQuality::Original,
+        ) && let (Some(w), Some(h)) = (original.width, original.height)
+            && w > 0
+            && h > 0
+        {
+            return dimensions_match_filter(w, h, filter);
+        }
+        if filter.landscape_only
+            && let Some(preview) =
+                wallpaper_source_host::choose_variant(&item.variants, max_bytes, quality)
+            && let (Some(pw), Some(ph)) = (preview.width, preview.height)
+            && pw > 0
+            && ph > 0
+            && pw <= ph
+        {
+            return false;
+        }
+        return true;
+    }
+    if let Some(variant) = wallpaper_source_host::choose_variant(&item.variants, max_bytes, quality)
+        && let (Some(w), Some(h)) = (variant.width, variant.height)
+        && w > 0
+        && h > 0
+    {
+        return dimensions_match_filter(w, h, filter);
+    }
+    true
+}
+
+pub(super) fn asset_matches_import_filter(
+    asset: &Asset,
+    quality: DownloadQuality,
+    filter: ImportFilter,
+) -> bool {
+    if quality == DownloadQuality::Preview
+        && asset
+            .metadata
+            .get("download.is_preview")
+            .and_then(|value| value.as_bool())
+            == Some(true)
+    {
+        if filter.landscape_only && asset.width <= asset.height {
+            return false;
+        }
+        if let Some(orig) = asset.metadata.get("download.original")
+            && let (Some(orig_w), Some(orig_h)) = (
+                orig.get("width")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|w| u32::try_from(w).ok()),
+                orig.get("height")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|h| u32::try_from(h).ok()),
+            )
+            && orig_w > 0
+            && orig_h > 0
+        {
+            return dimensions_match_filter(orig_w, orig_h, filter);
+        }
+        return true;
+    }
+    dimensions_match_filter(asset.width, asset.height, filter)
+}
+
 fn cleanup_unreferenced_import(database: &wallpaper_storage::Database, asset: &Asset) {
     let hash_referenced = asset.content_hash.as_deref().is_some_and(|hash| {
         database
@@ -97,7 +170,24 @@ enum FetchKind {
         token: String,
         quality: DownloadQuality,
         filter: ImportFilter,
+        offset: Option<usize>,
+        batch_size: Option<usize>,
     },
+}
+
+pub(super) fn slice_wallpaper_page(
+    page: &WallpaperPage,
+    offset: Option<usize>,
+    batch_size: Option<usize>,
+) -> WallpaperPage {
+    let start = offset.unwrap_or(0).min(page.items.len());
+    let end = batch_size
+        .map(|limit| start.saturating_add(limit).min(page.items.len()))
+        .unwrap_or(page.items.len());
+    WallpaperPage {
+        items: page.items[start..end].to_vec(),
+        next_cursor: page.next_cursor.clone(),
+    }
 }
 
 impl SourceContext {
@@ -201,6 +291,8 @@ impl SourceContext {
                 landscape_only,
                 min_width,
                 min_height,
+                offset,
+                batch_size,
             } => {
                 let query = query.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
                 let purpose = if query.is_some() {
@@ -223,6 +315,8 @@ impl SourceContext {
                             min_width,
                             min_height,
                         },
+                        offset,
+                        batch_size,
                     },
                 )
             }
@@ -255,6 +349,7 @@ impl SourceContext {
                 PreviewPurpose::Diagnostic,
             ),
             Command::EnsureOriginalAsset { asset_id } => self.ensure_original_asset(asset_id),
+            Command::ResolveAssetMetadata { asset_id } => self.resolve_asset_metadata(asset_id),
             Command::UpgradeLowResAssets {
                 retire_unupgradable,
             } => self.upgrade_low_res_assets(retire_unupgradable),
@@ -344,19 +439,23 @@ impl SourceContext {
         query: Option<String>,
         kind: FetchKind,
     ) -> Result<Value, String> {
-        let (purpose, preview_token, quality, filter) = match kind {
+        let (purpose, preview_token, quality, filter, offset, batch_size) = match kind {
             FetchKind::Preview(purpose) => (
                 purpose,
                 None,
                 DownloadQuality::Original,
                 ImportFilter::default(),
+                None,
+                None,
             ),
             FetchKind::Import {
                 purpose,
                 token,
                 quality,
                 filter,
-            } => (purpose, Some(token), quality, filter),
+                offset,
+                batch_size,
+            } => (purpose, Some(token), quality, filter, offset, batch_size),
         };
         let instance = self.instance(instance_id)?;
         let content = self
@@ -461,12 +560,19 @@ impl SourceContext {
                 json!({"items":page.items,"next_cursor":page.next_cursor,"preview_token":token}),
             );
         };
+        let sliced_page;
+        let page_ref = if offset.is_some() || batch_size.is_some() {
+            sliced_page = slice_wallpaper_page(&page, offset, batch_size);
+            &sliced_page
+        } else {
+            &page
+        };
         self.import_page_with_transport(
             plugin.as_ref(),
             &instance,
             content_id,
             &request.config,
-            &page,
+            page_ref,
             quality,
             filter,
             UreqTransport,
@@ -513,15 +619,7 @@ impl SourceContext {
         let mut asset_ids = Vec::new();
         let mut pending = Vec::new();
         for (index, item) in page.items.iter().enumerate() {
-            if let Some(variant) = wallpaper_source_host::choose_variant(
-                &item.variants,
-                options.max_download_bytes,
-                quality,
-            ) && let (Some(w), Some(h)) = (variant.width, variant.height)
-                && w > 0
-                && h > 0
-                && !dimensions_match_filter(w, h, filter)
-            {
+            if !item_matches_import_filter(item, options.max_download_bytes, quality, filter) {
                 skipped += 1;
                 continue;
             }
@@ -543,7 +641,7 @@ impl SourceContext {
             let thumbnail_cache = self.paths.thumbnail_cache.as_path();
             let _ = std::fs::create_dir_all(thumbnail_cache);
             let workers = usize::from(plugin.manifest().network.max_concurrent_requests)
-                .clamp(1, 3)
+                .clamp(1, 6)
                 .min(pending.len());
             let cursor = AtomicUsize::new(0);
             let downloads: Mutex<Vec<(usize, Result<wallpaper_core::Asset, HostError>)>> =
@@ -613,7 +711,7 @@ impl SourceContext {
                     pending_slots[slot].take().expect("slot consumed once");
                 match download_result {
                     Ok(asset) => {
-                        if !dimensions_match_filter(asset.width, asset.height, filter) {
+                        if !asset_matches_import_filter(&asset, quality, filter) {
                             skipped += 1;
                             cleanup_unreferenced_import(&self.database, &asset);
                         } else {
@@ -864,6 +962,12 @@ impl SourceContext {
         {
             asset.metadata.insert("download.bytes".into(), json!(len));
         }
+        if let Some(url) = downloaded.metadata.get("download.url").cloned() {
+            asset.metadata.insert("download.url".into(), url);
+        }
+        if let Some(direct_url) = downloaded.metadata.get("download.direct_url").cloned() {
+            asset.metadata.insert("download.direct_url".into(), direct_url);
+        }
         asset
             .metadata
             .insert("download.quality".into(), json!(DownloadQuality::Original));
@@ -906,6 +1010,153 @@ impl SourceContext {
             "width": asset.width,
             "height": asset.height,
             "upgraded": true,
+        }))
+    }
+
+    fn resolve_asset_metadata(&self, asset_id: Uuid) -> Result<Value, String> {
+        self.resolve_asset_metadata_with_transport(asset_id, UreqTransport)
+    }
+
+    pub(super) fn resolve_asset_metadata_with_transport<T: HttpTransport>(
+        &self,
+        asset_id: Uuid,
+        transport: T,
+    ) -> Result<Value, String> {
+        let mut asset = self
+            .database
+            .asset(asset_id)
+            .map_err(message)?
+            .ok_or_else(|| "Wallpaper asset not found".to_string())?;
+        if asset.deleted_at.is_some() {
+            return Err("Wallpaper asset has been deleted".to_string());
+        }
+        if asset.metadata.get("detail.resolved").and_then(Value::as_bool) == Some(true) {
+            return Ok(json!({
+                "assetId": asset.id,
+                "resolved": false,
+            }));
+        }
+        let Some(plugin_id) = asset
+            .source_plugin_id
+            .as_deref()
+            .filter(|id| safe_component(id))
+            .map(str::to_string)
+        else {
+            return Ok(json!({
+                "assetId": asset.id,
+                "resolved": false,
+            }));
+        };
+        let Some(item_id) = asset
+            .source_item_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+        else {
+            return Ok(json!({
+                "assetId": asset.id,
+                "resolved": false,
+            }));
+        };
+        let plugin = self.admitted_plugin(&plugin_id, true)?;
+        if !plugin.capabilities().resolve {
+            return Ok(json!({
+                "assetId": asset.id,
+                "resolved": false,
+            }));
+        }
+
+        let instances = self
+            .database
+            .source_instances(Some(&plugin_id))
+            .map_err(message)?;
+        let preferred_instance_id = asset
+            .metadata
+            .get("source_instance_id")
+            .and_then(Value::as_str);
+        let matching_instance = preferred_instance_id
+            .and_then(|id| instances.iter().find(|inst| inst.id == id))
+            .or_else(|| instances.first());
+        let config = matching_instance
+            .map(|inst| inst.config.clone())
+            .unwrap_or_default();
+        let secret_bucket = matching_instance
+            .map(|inst| inst.id.as_str())
+            .filter(|id| safe_component(id))
+            .unwrap_or(plugin_id.as_str());
+        let use_proxy = matching_instance.is_some_and(|inst| inst.use_proxy);
+        let proxy = self.proxy(use_proxy)?;
+        let host = SourceHost::new(
+            transport,
+            DatabaseSecrets {
+                path: self.paths.database.clone(),
+                instance_id: secret_bucket.to_owned(),
+            },
+        );
+        let resolved = host
+            .resolve_item_with_proxy(plugin.as_ref(), &item_id, &config, proxy.as_ref())
+            .map_err(message)?;
+
+        if resolved.title.is_some() {
+            asset.title = resolved.title;
+        }
+        if resolved.description.is_some() {
+            asset.description = resolved.description;
+        } else if plugin_id == "org.wallpaper.source.wallhaven"
+            && asset
+                .description
+                .as_deref()
+                .is_some_and(|desc| matches!(desc.trim(), "general" | "anime" | "people"))
+        {
+            asset.description = None;
+        }
+        if !resolved.tags.is_empty() {
+            asset.tags = resolved.tags;
+        }
+        let resolved_attribution = if resolved.author.is_some()
+            || resolved.license.is_some()
+            || resolved.attribution.is_some()
+        {
+            Some(Attribution {
+                author: resolved.author.as_ref().map(|author| author.name.clone()),
+                author_url: resolved
+                    .author
+                    .as_ref()
+                    .and_then(|author| author.url.as_ref().map(ToString::to_string)),
+                license: resolved.license.as_ref().map(|license| license.name.clone()),
+                license_url: resolved
+                    .license
+                    .as_ref()
+                    .and_then(|license| license.url.as_ref().map(ToString::to_string)),
+                text: resolved.attribution,
+            })
+        } else {
+            None
+        };
+        if resolved_attribution.is_some() {
+            asset.attribution = resolved_attribution;
+        } else if plugin_id == "org.wallpaper.source.wallhaven"
+            && asset.attribution.as_ref().is_some_and(|attr| {
+                attr.author.is_none()
+                    && attr.license.is_none()
+                    && attr.text.as_deref() == Some("Source: Wallhaven")
+            })
+        {
+            asset.attribution = None;
+        }
+        for (key, value) in resolved.metadata {
+            asset.metadata.insert(key, value);
+        }
+        asset.metadata.insert("detail.resolved".into(), json!(true));
+        wallpaper_core::metadata_cleanup::sanitize_asset_metadata(&mut asset);
+        asset.updated_at = Utc::now();
+        self.database.upsert_asset(&asset).map_err(message)?;
+        Ok(json!({
+            "assetId": asset.id,
+            "resolved": true,
+            "title": asset.title,
+            "tags": asset.tags,
         }))
     }
 

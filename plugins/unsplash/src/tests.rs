@@ -17,7 +17,25 @@ fn request() -> SourceRequest {
 }
 
 #[test]
-fn zero_config_uses_still_relay_wallpapers_topic_and_tracks_downloads() {
+fn direct_official_api_config_requires_access_key_and_targets_unsplash() {
+    let manifest = UnsplashPlugin.manifest();
+    assert!(!manifest.allowed_hosts.iter().any(|host| host == "still.numolen.com"));
+    assert!(manifest.allowed_hosts.iter().any(|host| host == "api.unsplash.com"));
+
+    let schema = UnsplashPlugin.config_schema();
+    let access_key_field = schema
+        .fields
+        .iter()
+        .find(|field| field.key == "access_key")
+        .expect("access_key field expected");
+    assert!(access_key_field.required);
+    assert!(access_key_field.sensitive);
+
+    let guide = UnsplashPlugin
+        .setup_guide()
+        .expect("Unsplash setup guide expected");
+    assert_eq!(guide.credential_groups, vec![vec!["access_key".to_owned()]]);
+
     let req = SourceRequest {
         context: Default::default(),
         config: BTreeMap::new(),
@@ -27,22 +45,21 @@ fn zero_config_uses_still_relay_wallpapers_topic_and_tracks_downloads() {
     };
     assert!(UnsplashPlugin.validate_config(&req.config).is_ok());
     let built = UnsplashPlugin.build_list_request(&req).unwrap();
-    assert_eq!(built.url.host_str(), Some("still.numolen.com"));
+    assert_eq!(built.url.host_str(), Some("api.unsplash.com"));
+    assert_eq!(built.url.path(), "/topics/wallpapers/photos");
     assert_eq!(
-        built.url.path(),
-        "/v1/public/unsplash/topics/wallpapers/photos"
+        built.headers.get("Accept-Version").map(String::as_str),
+        Some("v1")
     );
     let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
     assert_eq!(pairs["page"], "1");
     assert_eq!(pairs["per_page"], "20");
     assert_eq!(pairs["order_by"], "popular");
     assert_eq!(pairs["orientation"], "landscape");
-    assert!(built.credential_injections.is_empty());
-    assert!(request_is_allowed(
-        &UnsplashPlugin.manifest(),
-        &built,
-        &req.config
-    ));
+    assert_eq!(built.credential_injections.len(), 1);
+    assert_eq!(built.credential_injections[0].config_key, "access_key");
+    assert!(built.credential_injections[0].required);
+    assert!(request_is_allowed(&manifest, &built, &req.config));
 
     let body = include_bytes!("../tests/fixtures/search.json");
     let page = UnsplashPlugin
@@ -68,21 +85,19 @@ fn zero_config_uses_still_relay_wallpapers_topic_and_tracks_downloads() {
     let dl = UnsplashPlugin
         .build_download_event_request(&page.items[0], &req.config)
         .unwrap()
-        .expect("relay download tracking request expected");
-    assert_eq!(dl.url.host_str(), Some("still.numolen.com"));
-    assert_eq!(dl.url.path(), "/v1/public/unsplash/download");
-    let dl_pairs: BTreeMap<_, _> = dl.url.query_pairs().into_owned().collect();
-    assert_eq!(dl_pairs["photo_id"], page.items[0].id);
-    assert!(dl.credential_injections.is_empty());
-    assert!(request_is_allowed(
-        &UnsplashPlugin.manifest(),
-        &dl,
-        &req.config
-    ));
+        .expect("direct download tracking request expected");
+    assert_eq!(dl.url.host_str(), Some("api.unsplash.com"));
+    assert_eq!(
+        dl.headers.get("Accept-Version").map(String::as_str),
+        Some("v1")
+    );
+    assert_eq!(dl.credential_injections.len(), 1);
+    assert!(dl.credential_injections[0].required);
+    assert!(request_is_allowed(&manifest, &dl, &req.config));
 }
 
 #[test]
-fn keyless_search_routes_through_still_relay() {
+fn search_routes_directly_to_api_unsplash_with_required_access_key() {
     let mut req = SourceRequest {
         context: Default::default(),
         config: BTreeMap::from([
@@ -94,12 +109,13 @@ fn keyless_search_routes_through_still_relay() {
         limit: 12,
     };
     let built = UnsplashPlugin.build_list_request(&req).unwrap();
-    assert_eq!(built.url.host_str(), Some("still.numolen.com"));
-    assert_eq!(built.url.path(), "/v1/public/unsplash/search/photos");
+    assert_eq!(built.url.host_str(), Some("api.unsplash.com"));
+    assert_eq!(built.url.path(), "/search/photos");
     let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
     assert_eq!(pairs["query"], "alpine mountains");
     assert_eq!(pairs["orientation"], "landscape");
-    assert!(built.credential_injections.is_empty());
+    assert_eq!(built.credential_injections.len(), 1);
+    assert!(built.credential_injections[0].required);
 
     req.query = Some("forest".into());
     let search_req = UnsplashPlugin.build_search_request(&req).unwrap();
@@ -427,4 +443,50 @@ fn respects_explicit_order_by_and_migrates_v1_config_to_popular() {
         )
         .unwrap();
     assert_eq!(migrated["order_by"], serde_json::json!("popular"));
+}
+
+#[test]
+fn excludes_sponsored_and_plus_photos_in_random_mode_without_bucket_param() {
+    let mut fixture: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../tests/fixtures/search.json")).unwrap();
+    let mut sponsored = fixture["results"][0].clone();
+    sponsored["id"] = serde_json::json!("sponsored-ad");
+    sponsored["sponsorship"] = serde_json::json!({"tagline": "Promoted product"});
+    fixture["results"].as_array_mut().unwrap().push(sponsored);
+
+    let mut plus = fixture["results"][0].clone();
+    plus["id"] = serde_json::json!("plus-watermarked");
+    plus["urls"]["full"] = serde_json::json!("https://plus.unsplash.com/premium_photo-123");
+    fixture["results"].as_array_mut().unwrap().push(plus);
+
+    let req = SourceRequest {
+        context: Default::default(),
+        config: BTreeMap::from([("mode".into(), serde_json::json!("random"))]),
+        query: None,
+        cursor: None,
+        limit: 12,
+    };
+    let built = UnsplashPlugin.build_list_request(&req).unwrap();
+    assert_eq!(built.url.host_str(), Some("api.unsplash.com"));
+    assert_eq!(built.url.path(), "/photos/random");
+    let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
+    assert!(!pairs.contains_key("bucket"));
+
+    let page = UnsplashPlugin
+        .parse_list_response(
+            &req,
+            HostHttpResponse {
+                status: 200,
+                content_type: Some("application/json".into()),
+                body: serde_json::to_vec(&fixture).unwrap(),
+            },
+        )
+        .unwrap();
+    assert!(!page.items.iter().any(|item| item.id == "sponsored-ad"));
+    assert!(!page.items.iter().any(|item| item.id == "plus-watermarked"));
+    assert!(
+        page.next_cursor
+            .as_deref()
+            .is_some_and(|cursor| cursor.starts_with("random:"))
+    );
 }

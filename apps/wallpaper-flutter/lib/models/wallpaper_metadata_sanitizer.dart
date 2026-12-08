@@ -15,6 +15,9 @@ final RegExp _trailingPunctuationPattern = RegExp(
   unicode: true,
 );
 final RegExp _whitespacePattern = RegExp(r'\s+');
+final RegExp _contentHashFilenamePattern = RegExp(
+  r'^[0-9a-fA-F]{64}(?:\.[a-zA-Z0-9]{1,8})?$',
+);
 
 bool isTechnicalMetadataDump(String text) {
   final trimmed = text.trim();
@@ -55,6 +58,26 @@ bool isDuplicateMetadataText(String a, String b) {
 String fallbackFilenameFromPath(String path) {
   final parts = path.split(RegExp(r'[/\\]+')).where((s) => s.isNotEmpty);
   return parts.isEmpty ? path : parts.last;
+}
+
+bool isContentHashFilename(String filename) =>
+    _contentHashFilenamePattern.hasMatch(filename.trim());
+
+String fallbackSourceTitle({
+  required String path,
+  String? pluginId,
+  String? sourceLabel,
+  String? sourceItemId,
+}) {
+  final file = fallbackFilenameFromPath(path);
+  if (pluginId == null || !isContentHashFilename(file)) {
+    return file;
+  }
+  final label = (sourceLabel?.trim().isNotEmpty == true)
+      ? sourceLabel!.trim()
+      : pluginId;
+  final itemId = sourceItemId?.trim() ?? '';
+  return itemId.isEmpty ? label : '$label #$itemId';
 }
 
 String sanitizeWallpaperTitle(String? raw, {required String fallback}) {

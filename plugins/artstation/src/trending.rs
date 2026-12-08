@@ -27,6 +27,10 @@ struct TrendingProject {
     #[serde(default)]
     hide_as_adult: bool,
     #[serde(default)]
+    is_sponsored: bool,
+    #[serde(default)]
+    sponsored: bool,
+    #[serde(default)]
     user: Option<TrendingUser>,
 }
 
@@ -52,7 +56,7 @@ pub(crate) fn parse_trending_json(
     let limit = usize::from(request.limit.max(1));
     let mut items = Vec::new();
     for project in payload.data {
-        if project.hide_as_adult && !allow_nsfw {
+        if (project.hide_as_adult && !allow_nsfw) || project.is_sponsored || project.sponsored {
             continue;
         }
         let Some(cover_raw) = project.smaller_square_cover_url.as_deref() else {

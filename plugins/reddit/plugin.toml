@@ -1,7 +1,7 @@
 id = "org.wallpaper.source.reddit"
 name = "Reddit"
 description = "Chronological posts through the independent Arctic Shift archive, or authorized official Reddit OAuth; archive availability is not guaranteed."
-version = "0.2.2"
+version = "0.2.3"
 api_version = "1.4.0"
 config_schema_version = 1
 status = "experimental"

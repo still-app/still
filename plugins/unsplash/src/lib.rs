@@ -12,7 +12,6 @@ use wallpaper_plugin_sdk::{
 
 use parser::parse_response;
 
-const STILL_UNSPLASH_RELAY_BASE: &str = "https://still.numolen.com/v1/public/unsplash";
 const OFFICIAL_UNSPLASH_API_BASE: &str = "https://api.unsplash.com";
 
 #[derive(Debug, Default)]
@@ -28,19 +27,15 @@ impl SourcePlugin for UnsplashPlugin {
             BTreeMap::from([("en".into(), en.into()), ("zh".into(), zh.into())])
         };
         Some(SourceSetupGuide {
-            title: text("Unsplash photography", "Unsplash 精选摄影"),
+            title: text("Connect Unsplash", "连接 Unsplash"),
             steps: vec![
                 text(
-                    "Works out of the box with curated photography (defaulting to landscape wallpapers) with no setup required.",
-                    "无需配置密钥即可开箱获取 Unsplash 精选摄影（默认获取横屏壁纸主题）。",
+                    "Unsplash is disabled by default. To enable it, open the Unsplash Developer Applications console below, sign in, and create a personal application to connect via the official Unsplash API.",
+                    "Unsplash 默认未启用。如需启用，请点击下方“申请 Unsplash Access Key”，登录你的 Unsplash 账号并创建一个个人应用，以通过 Unsplash 官方 API 渠道访问。",
                 ),
                 text(
-                    "Optional: enter your own Unsplash Developer Access Key below to connect directly to api.unsplash.com with your personal rate limit. Local credentials stay on this device and are never sent to Still servers.",
-                    "可选：如需使用独立配额直连 api.unsplash.com，可在下方填入你自己的 Unsplash Access Key；个人凭据仅保存在本地设备，绝不会上传到 Still 服务器。",
-                ),
-                text(
-                    "Need a personal key? Open the Unsplash Developer Applications page below to create an app and copy its Access Key.",
-                    "需要个人密钥？点击下方“申请 Unsplash Access Key”直达官方开发者控制台创建应用并复制 Access Key。",
+                    "Copy the application's Access Key and enter it under Unsplash Access Key in source settings. Your key stays locally on this device and connects directly to the official api.unsplash.com endpoint (50 requests/hour on Demo apps).",
+                    "复制应用的 Access Key，填入来源设置中的“Unsplash Access Key”。密钥仅保存在本地设备，绝不会上传到 Still 服务器，直接连接 Unsplash 官方 api.unsplash.com 渠道（Demo 应用每小时 50 次请求）。",
                 ),
             ],
             links: vec![
@@ -60,7 +55,7 @@ impl SourcePlugin for UnsplashPlugin {
                     .unwrap(),
                 },
             ],
-            credential_groups: Vec::new(),
+            credential_groups: vec![vec!["access_key".into()]],
         })
     }
 
@@ -70,9 +65,8 @@ impl SourcePlugin for UnsplashPlugin {
             "Unsplash",
             env!("CARGO_PKG_VERSION"),
             "Wallpaper contributors",
-            "Curated high-resolution photography from Unsplash ready out of the box or with a personal Access Key",
+            "Optional source: enter your own Unsplash Access Key to browse high-resolution photography via the official Unsplash API",
             [
-                "still.numolen.com",
                 "api.unsplash.com",
                 "images.unsplash.com",
                 "unsplash.com",
@@ -176,12 +170,12 @@ impl SourcePlugin for UnsplashPlugin {
                 },
                 ConfigField {
                     key: "access_key".into(),
-                    label: "Personal Unsplash Access Key (optional)".into(),
+                    label: "Unsplash Access Key".into(),
                     description: Some(
-                        "Optional personal Access Key from unsplash.com/oauth/applications. Saved locally on this device only and never sent to Still servers."
+                        "Optional source: enter your personal Access Key from unsplash.com/oauth/applications to enable Unsplash via the official API. Saved locally on this device only and never sent to Still servers."
                             .into(),
                     ),
-                    required: false,
+                    required: true,
                     sensitive: true,
                     kind: ConfigFieldKind::SecretReference,
                 },
@@ -313,46 +307,24 @@ impl SourcePlugin for UnsplashPlugin {
         let parsed =
             Url::parse(raw_url).map_err(|error| PluginError::InvalidResponse(error.to_string()))?;
 
-        if has_access_key(config) {
-            return Ok(Some(HostHttpRequest {
-                method: HttpMethod::Get,
-                url: parsed,
-                headers: BTreeMap::from([
-                    ("Accept".into(), "application/json".into()),
-                    ("Accept-Version".into(), "v1".into()),
-                ]),
-                form_fields: BTreeMap::new(),
-                max_response_bytes: 512 * 1024,
-                network_scope: NetworkScope::DeclaredHost,
-                credential_injections: vec![CredentialInjection {
-                    config_key: "access_key".into(),
-                    target: CredentialTarget::Header {
-                        name: "Authorization".into(),
-                        prefix: "Client-ID ".into(),
-                    },
-                    required: true,
-                }],
-            }));
-        }
-
-        // Route download tracking through Still's official relay so Unsplash
-        // receives the required download event without exposing the server key.
-        let mut relay_url = Url::parse(&format!("{STILL_UNSPLASH_RELAY_BASE}/download")).unwrap();
-        {
-            let mut pairs = relay_url.query_pairs_mut();
-            pairs.append_pair("photo_id", &item.id);
-            if let Some((_, ixid)) = parsed.query_pairs().find(|(k, _)| k == "ixid") {
-                pairs.append_pair("ixid", &ixid);
-            }
-        }
         Ok(Some(HostHttpRequest {
             method: HttpMethod::Get,
-            url: relay_url,
-            headers: BTreeMap::from([("Accept".into(), "application/json".into())]),
+            url: parsed,
+            headers: BTreeMap::from([
+                ("Accept".into(), "application/json".into()),
+                ("Accept-Version".into(), "v1".into()),
+            ]),
             form_fields: BTreeMap::new(),
-            max_response_bytes: 64 * 1024,
+            max_response_bytes: 512 * 1024,
             network_scope: NetworkScope::DeclaredHost,
-            credential_injections: Vec::new(),
+            credential_injections: vec![CredentialInjection {
+                config_key: "access_key".into(),
+                target: CredentialTarget::Header {
+                    name: "Authorization".into(),
+                    prefix: "Client-ID ".into(),
+                },
+                required: true,
+            }],
         }))
     }
 }
@@ -386,13 +358,7 @@ impl UnsplashPlugin {
             "topic" => format!("/topics/{identifier}/photos"),
             _ => "/photos".to_owned(),
         };
-        let has_key = has_access_key(&request.config);
-        let base = if has_key {
-            OFFICIAL_UNSPLASH_API_BASE
-        } else {
-            STILL_UNSPLASH_RELAY_BASE
-        };
-        let mut url = Url::parse(&format!("{base}{path}")).unwrap();
+        let mut url = Url::parse(&format!("{OFFICIAL_UNSPLASH_API_BASE}{path}")).unwrap();
         let page = if random {
             1
         } else {
@@ -438,34 +404,26 @@ impl UnsplashPlugin {
                 }
             }
         }
-        let mut headers = BTreeMap::from([("Accept".into(), "application/json".into())]);
-        let credential_injections = if has_key {
-            headers.insert("Accept-Version".into(), "v1".into());
-            vec![CredentialInjection {
+        Ok(HostHttpRequest {
+            method: HttpMethod::Get,
+            url,
+            headers: BTreeMap::from([
+                ("Accept".into(), "application/json".into()),
+                ("Accept-Version".into(), "v1".into()),
+            ]),
+            form_fields: BTreeMap::new(),
+            max_response_bytes: 4 * 1024 * 1024,
+            network_scope: NetworkScope::DeclaredHost,
+            credential_injections: vec![CredentialInjection {
                 config_key: "access_key".into(),
                 target: CredentialTarget::Header {
                     name: "Authorization".into(),
                     prefix: "Client-ID ".into(),
                 },
                 required: true,
-            }]
-        } else {
-            Vec::new()
-        };
-        Ok(HostHttpRequest {
-            method: HttpMethod::Get,
-            url,
-            headers,
-            form_fields: BTreeMap::new(),
-            max_response_bytes: 4 * 1024 * 1024,
-            network_scope: NetworkScope::DeclaredHost,
-            credential_injections,
+            }],
         })
     }
-}
-
-fn has_access_key(config: &BTreeMap<String, serde_json::Value>) -> bool {
-    !value(config, "access_key", "").trim().is_empty()
 }
 
 fn selection(

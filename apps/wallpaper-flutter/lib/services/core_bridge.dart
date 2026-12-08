@@ -32,6 +32,17 @@ extension CoreBridgeSourceCommands on CoreBridge {
         : const {'upgraded': false};
   }
 
+  Future<Map<String, Object?>> resolveAssetMetadata(String assetId) async {
+    if (!available) return const {'resolved': false};
+    final response = await request('sources', {
+      'command': 'resolve_asset_metadata',
+      'asset_id': assetId,
+    });
+    return response is Map
+        ? response.cast<String, Object?>()
+        : const {'resolved': false};
+  }
+
   Future<Map<String, Object?>> importPeerSourceAssets(
     List<Map<String, Object?>> items,
   ) async {

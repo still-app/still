@@ -237,7 +237,7 @@ def main() -> None:
         type=Path,
         default=ROOT / "apps/wallpaper-flutter/build/linux/x64/release/bundle",
     )
-    parser.add_argument("--version", default="0.1.4", help="Release version for .deb metadata")
+    parser.add_argument("--version", default="0.1.5", help="Release version for .deb metadata")
     parser.add_argument("--arch", default="amd64", help="Debian architecture (default: amd64)")
     parser.add_argument("--tarball", type=Path, help="Output path for portable .tar.gz")
     parser.add_argument("--deb", type=Path, help="Output path for Debian/Ubuntu .deb")

@@ -165,6 +165,14 @@ impl DownloadCache<'_> {
                 selection.record(&mut asset);
                 changed = true;
             }
+            if !asset.metadata.contains_key("download.direct_url")
+                && let Some(direct_url) = wallpaper_source_host::sanitized_direct_url(&variant.url)
+            {
+                asset
+                    .metadata
+                    .insert("download.direct_url".into(), json!(direct_url));
+                changed = true;
+            }
             if reconcile_refreshed_item_metadata(&mut asset, item) {
                 changed = true;
             }
@@ -280,6 +288,31 @@ fn reconcile_refreshed_item_metadata(asset: &mut Asset, item: &WallpaperItem) ->
         && (item.description.is_some() || current_desc_dirty || current_desc_dup)
     {
         asset.description = candidate.description;
+        changed = true;
+    }
+    if asset.source_plugin_id.as_deref() == Some("org.wallpaper.source.wallhaven") {
+        if item.description.is_none()
+            && asset
+                .description
+                .as_deref()
+                .is_some_and(|desc| matches!(desc.trim(), "general" | "anime" | "people"))
+        {
+            asset.description = None;
+            changed = true;
+        }
+        if item.attribution.is_none()
+            && asset.attribution.as_ref().is_some_and(|attr| {
+                attr.author.is_none()
+                    && attr.license.is_none()
+                    && attr.text.as_deref() == Some("Source: Wallhaven")
+            })
+        {
+            asset.attribution = None;
+            changed = true;
+        }
+    }
+    if !item.tags.is_empty() && asset.tags != item.tags {
+        asset.tags = item.tags.clone();
         changed = true;
     }
     if wallpaper_core::metadata_cleanup::sanitize_asset_metadata(asset) {

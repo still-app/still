@@ -61,6 +61,8 @@ final class SelectionEffectsCoordinator {
   final ValueNotifier<int> _detailRevision = ValueNotifier(0);
   final Set<String> _upgradingOriginalIds = {};
   final Set<String> _checkedOriginalIds = {};
+  final Set<String> _resolvingMetadataIds = {};
+  final Set<String> _checkedMetadataIds = {};
   String? _pendingVisibleSelectionId;
   int? _pendingVisibleSelectionSlot;
 
@@ -79,6 +81,7 @@ final class SelectionEffectsCoordinator {
     if (isDisposed()) return;
     _updateStoryTranslation();
     _maybeUpgradeSelectedAsset(library.view.selected);
+    _maybeResolveSelectedAssetMetadata(library.view.selected);
     _detailRevision.value++;
   }
 
@@ -189,6 +192,36 @@ final class SelectionEffectsCoordinator {
         // Offline, Wi-Fi-only paused, or unavailable original retains preview.
       } finally {
         _upgradingOriginalIds.remove(asset.id);
+      }
+    }());
+  }
+
+  void _maybeResolveSelectedAssetMetadata(WallpaperAsset? asset) {
+    if (!isInitializationComplete() || isDisposed() || !coreBridge.available) {
+      return;
+    }
+    if (asset == null || !isCoreAssetId(asset.id)) return;
+    if (asset.sourcePluginId != 'org.wallpaper.source.wallhaven' ||
+        asset.tags.isNotEmpty) {
+      return;
+    }
+    if (_resolvingMetadataIds.contains(asset.id) ||
+        _checkedMetadataIds.contains(asset.id)) {
+      return;
+    }
+    _resolvingMetadataIds.add(asset.id);
+    unawaited(() async {
+      try {
+        await downloadPolicy.check();
+        _checkedMetadataIds.add(asset.id);
+        final result = await coreBridge.resolveAssetMetadata(asset.id);
+        if (result['resolved'] == true && !isDisposed()) {
+          unawaited(library.refreshSources());
+        }
+      } catch (_) {
+        // Offline, Wi-Fi-only paused, or rate-limited retains existing metadata.
+      } finally {
+        _resolvingMetadataIds.remove(asset.id);
       }
     }());
   }

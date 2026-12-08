@@ -2,6 +2,16 @@
   "name": "Wallhaven",
   "description": "Durchsuche Wallhaven nach Kategorie, Jugendschutzstufe, Auflösung und Seitenverhältnis.",
   "fields": {
+    "preset": {
+      "label": "Kuratierte Vorauswahl",
+      "description": "Aktiv, wenn Suchbegriffe leer sind; schließt Anime, Digital Art, Neon/Cyberpunk, Spielzeug, Militär und politisch sensible Tags aus.",
+      "options": {
+        "humanistic": "Mensch & Filmfotografie",
+        "street_monochrome": "Monochrom & Straße",
+        "nature_film": "Atmosphärische Landschaften",
+        "custom": "Benutzerdefiniert (Stichwörter / Alle)"
+      }
+    },
     "query": {
       "label": "Suchbegriffe, Tags oder Wallhaven-Such-URL",
       "description": "Leer lassen für beliebte Favoriten oder Stichwörter, Tags bzw. eine wallhaven.cc-Such-URL eingeben."

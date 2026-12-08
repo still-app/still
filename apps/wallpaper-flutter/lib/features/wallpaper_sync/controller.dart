@@ -194,6 +194,7 @@ class WallpaperSyncController extends ChangeNotifier {
   bool _suspended = false;
   bool _disposed = false;
   bool _pollingCloud = false;
+  bool _manualSyncing = false;
   bool _pausedForWifi = false;
   String? _lastError;
 
@@ -220,7 +221,7 @@ class WallpaperSyncController extends ChangeNotifier {
   bool get pausedForWifi => _pausedForWifi;
   bool get hasPendingOutbox => _state.pendingLiveDesktop != null;
   bool get syncing =>
-      _pollingCloud ||
+      _manualSyncing ||
       _outbox.flushing ||
       _runtime.transfers.any((t) => t.canCancel);
   Duration get serverClockOffset => _runtime.serverClockOffset;
@@ -594,7 +595,25 @@ class WallpaperSyncController extends ChangeNotifier {
 
   Future<void> pollCloudNow({int waitSeconds = 0}) async {
     _runtime.wakeCloudPollLoop();
-    await _pollCloudInternal(waitSeconds: waitSeconds);
+    final showSpinner =
+        waitSeconds == 0 &&
+        _pluginEnabled &&
+        !_suspended &&
+        _state.cloudEnabled &&
+        _state.receiveEnabled &&
+        !_pollingCloud;
+    if (showSpinner) {
+      _manualSyncing = true;
+      _safeNotify();
+    }
+    try {
+      await _pollCloudInternal(waitSeconds: waitSeconds);
+    } finally {
+      if (showSpinner) {
+        _manualSyncing = false;
+        _safeNotify();
+      }
+    }
   }
 
   Future<CloudPollOutcome?> _pollCloudInternal({int waitSeconds = 0}) async {
@@ -606,7 +625,7 @@ class WallpaperSyncController extends ChangeNotifier {
       return null;
     }
     _pollingCloud = true;
-    _safeNotify();
+    final previousError = _lastError;
     try {
       final outcome = await _runtime.inbound.pollCloud(
         waitSeconds: waitSeconds,
@@ -620,7 +639,9 @@ class WallpaperSyncController extends ChangeNotifier {
       return null;
     } finally {
       _pollingCloud = false;
-      _safeNotify();
+      if (_lastError != previousError) {
+        _safeNotify();
+      }
     }
   }
 

@@ -2,6 +2,16 @@
   "name": "Wallhaven",
   "description": "Cerca sfondi su Wallhaven filtrando per categoria, classificazione, risoluzione e formato.",
   "fields": {
+    "preset": {
+      "label": "Preselezione editoriale",
+      "description": "Applicata quando Parole chiave è vuoto; esclude anime, arte digitale, neon/cyberpunk, giocattoli, militare e tag politici sensibili.",
+      "options": {
+        "humanistic": "Umanistica e pellicola",
+        "street_monochrome": "Monocromo e strada",
+        "nature_film": "Paesaggi atmosferici",
+        "custom": "Personalizzato (Parole chiave / Tutto)"
+      }
+    },
     "query": {
       "label": "Parole chiave, tag o URL di ricerca Wallhaven",
       "description": "Lascia vuoto per sfogliare i preferiti più popolari o inserisci parole chiave o un URL wallhaven.cc."

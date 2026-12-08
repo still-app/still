@@ -102,6 +102,29 @@ impl<T: HttpTransport, S: SecretProvider> SourceHost<T, S> {
         .map_err(HostError::from)
     }
 
+    pub fn resolve_item_with_proxy(
+        &self,
+        plugin: &dyn SourcePlugin,
+        item_id: &str,
+        config: &BTreeMap<String, serde_json::Value>,
+        proxy: Option<&Url>,
+    ) -> Result<WallpaperItem, HostError> {
+        self.ensure_authorization(plugin, config, proxy)?;
+        plugin.validate_config(config)?;
+        let http_request = plugin.build_resolve_request(item_id, config)?;
+        let response = self.execute_plugin_request(plugin, config, http_request, proxy)?;
+        plugin
+            .parse_resolve_response(
+                item_id,
+                HostHttpResponse {
+                    status: response.status,
+                    content_type: response.content_type,
+                    body: response.body,
+                },
+            )
+            .map_err(HostError::from)
+    }
+
     pub fn import_page(
         &self,
         plugin: &dyn SourcePlugin,
@@ -274,11 +297,22 @@ impl<T: HttpTransport, S: SecretProvider> SourceHost<T, S> {
                 network_scope: wallpaper_plugin_sdk::NetworkScope::DeclaredHost,
                 credential_injections: Vec::new(),
             };
+            let (timeout, max_retries) = if options.quality == DownloadQuality::Preview {
+                (
+                    Duration::from_secs(u64::from(manifest.network.timeout_seconds).clamp(5, 10)),
+                    0,
+                )
+            } else {
+                (
+                    Duration::from_secs(u64::from(manifest.network.timeout_seconds)),
+                    manifest.network.max_retries,
+                )
+            };
             let resp = self.execute_with_retry(
                 manifest,
                 &download_request,
-                Duration::from_secs(u64::from(manifest.network.timeout_seconds)),
-                manifest.network.max_retries,
+                timeout,
+                max_retries,
                 proxy,
             )?;
             if matches!(resp.status, 301 | 302 | 303 | 307 | 308)

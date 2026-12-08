@@ -428,7 +428,7 @@ void main() {
   });
 
   test(
-    'downloadPolicy quality original is passed untouched to import requests',
+    'feed browse uses preview quality while direct import keeps downloadPolicy original',
     () async {
       final bridge = _SourceBridge();
       final manager = SourceManager(
@@ -438,12 +438,142 @@ void main() {
       addTearDown(manager.dispose);
 
       await manager.updateLibrary({'plugin-good'});
-      final importCall = bridge.calls.firstWhere(
+      final feedImport = bridge.calls.firstWhere(
         (call) => call['command'] == 'import',
       );
-      expect(importCall['quality'], 'original');
+      expect(feedImport['quality'], 'preview');
+
+      bridge.calls.clear();
+      await manager.request('import', {
+        'instance_id': 'good',
+        'content_id': 'c1',
+        'preview_token': 'tok',
+      });
+      final directImport = bridge.calls.single;
+      expect(directImport['quality'], 'original');
     },
   );
+
+  test(
+    'updateLibrary and searchOnline stream large pages in 4-item micro-batches',
+    () async {
+      final bridge = _StreamingBatchBridge(itemCount: 10);
+      var libraryChanges = 0;
+      final manager = SourceManager(
+        bridge,
+        downloadPolicy: DownloadPolicy(quality: () => 'original'),
+        onLibraryChanged: () async {
+          libraryChanges += 1;
+        },
+      )..instances = [_instance('good')];
+      addTearDown(manager.dispose);
+
+      manager.setSearchablePlugins(['plugin-good']);
+
+      await manager.updateLibrary({'plugin-good'});
+      expect(libraryChanges, 3);
+
+      final importCalls = bridge.calls
+          .where((call) => call['command'] == 'import')
+          .toList();
+      expect(importCalls.length, 3);
+      expect(
+        importCalls.map((call) => (call['offset'], call['batch_size'])).toList(),
+        [(0, 4), (4, 4), (8, 4)],
+      );
+      expect(
+        importCalls.every((call) => call['quality'] == 'preview'),
+        isTrue,
+      );
+
+      bridge.calls.clear();
+      libraryChanges = 0;
+      final searchResult = await manager.searchOnline('mountains');
+      expect(searchResult.imported, 10);
+      expect(libraryChanges, 3);
+      final searchImports = bridge.calls
+          .where((call) => call['command'] == 'import')
+          .toList();
+      expect(
+        searchImports.map((call) => (call['offset'], call['batch_size'])).toList(),
+        [(0, 4), (4, 4), (8, 4)],
+      );
+      expect(
+        searchImports.every((call) => call['quality'] == 'preview'),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'updatingSource switches to still-running slower source when fast source finishes concurrently',
+    () async {
+      final bridge = _SlowSourceBridge();
+      final fastDone = Completer<void>();
+      final manager = SourceManager(
+        bridge,
+        maxConcurrentSources: 2,
+        onLibraryChanged: () async {
+          if (!fastDone.isCompleted) fastDone.complete();
+        },
+      )..instances = [_instance('other'), _instance('good')];
+      addTearDown(manager.dispose);
+
+      final update = manager.updateLibrary({'plugin-other', 'plugin-good'});
+      await Future.wait([bridge.started.future, fastDone.future]);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(manager.busy, isTrue);
+      expect(manager.isInstanceBusy('good'), isFalse);
+      expect(manager.isInstanceBusy('other'), isTrue);
+      expect(manager.updatingSource, 'other · Collection');
+
+      bridge.resume.complete();
+      await update;
+      expect(manager.updatingSource, isNull);
+    },
+  );
+}
+
+class _StreamingBatchBridge implements CoreBridge {
+  _StreamingBatchBridge({required this.itemCount});
+
+  final int itemCount;
+  @override
+  bool get available => true;
+  final calls = <Map<String, Object?>>[];
+
+  @override
+  Future<Object?> request(
+    String operation, [
+    Map<String, Object?> arguments = const {},
+  ]) async {
+    calls.add(arguments);
+    switch (arguments['command']) {
+      case 'preview':
+        return {
+          'items': [
+            for (var i = 0; i < itemCount; i++) {'id': 'item-$i'},
+          ],
+          'preview_token': 'stream-page',
+          'next_cursor': 'next-page',
+        };
+      case 'import':
+        final offset = arguments['offset'] as int? ?? 0;
+        final batchSize = arguments['batch_size'] as int? ?? itemCount;
+        final end = (offset + batchSize).clamp(0, itemCount);
+        final count = end - offset;
+        return {
+          'imported': count,
+          'reused': 0,
+          'skipped': 0,
+          'failed': const <String>[],
+          'assetIds': [for (var i = offset; i < end; i++) 'asset-$i'],
+          'retryAfterMs': 0,
+        };
+    }
+    throw StateError('Unexpected command ${arguments['command']}');
+  }
 }
 
 class _PartialSuccessBridge implements CoreBridge {

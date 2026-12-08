@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-08
+
+### Fixed & Improved
+
+- **Unsplash official API setup (`v0.3.6`)**: Retired the shared relay and disabled Unsplash by default; users who wish to enable Unsplash are guided to enter their own Unsplash Access Key to connect directly via the official `api.unsplash.com` channel, with credentials kept strictly local on-device.
+- **Default sources curation**: Enabled Wikimedia Commons Featured 4K Landscapes (`mediarss: wikimedia_featured`) in default zero-setup sources alongside Bing, Wallhaven, Google Earth View, and NASA APOD.
+- **Wallhaven metadata resolution & curated photography presets (`v0.2.3`)**: Wired native source `resolve` capability across the plugin SDK, Wasm runtime, source host, and Flutter detail panel so Wallhaven items fetch real uploader attribution, clickable `#tag` chips, and descriptive titles; added curated photography presets (`Humanistic & Film` default, `Monochrome & Street`, `Atmospheric Landscapes`, `Custom`) with built-in server-side exclusions for anime, CGI, neon/cyberpunk, toys/miniatures, military, and sensitive political tags; fixed Flutter library projection dropping `tags`/`location`/`createdAt` and suppressed raw SHA-256 content-hash titles.
+
 ## [0.1.4] - 2026-12-06
 
 ### Fixed & Improved
@@ -53,7 +61,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **LAN & Still Cloud sync**: Direct LAN pairing over mDNS + TLS 1.3 with 6-digit PINs, plus optional account sync and wallpaper relay via self-hosted or hosted [Still Cloud](https://github.com/still-app/still-cloud).
 - **12 UI languages**: English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Français, Español, Português, Italiano, Русский, and العربية (RTL).
 
-[Unreleased]: https://github.com/still-app/still/compare/v0.1.3...main
+[Unreleased]: https://github.com/still-app/still/compare/v0.1.5...main
+[0.1.5]: https://github.com/still-app/still/compare/v0.1.4...v0.1.5
+[0.1.4]: https://github.com/still-app/still/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/still-app/still/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/still-app/still/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/still-app/still/compare/v0.1.0...v0.1.1

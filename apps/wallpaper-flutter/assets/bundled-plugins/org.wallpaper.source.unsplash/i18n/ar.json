@@ -1,6 +1,6 @@
 {
   "name": "Unsplash",
-  "description": "صور عالية الدقة مختارة من Unsplash (موضوع الخلفيات والبحث والمجموعات والمصورين) جاهزة فوراً أو باستخدام مفتاح Access Key الخاص بك.",
+  "description": "صور عالية الدقة من Unsplash (موضوع الخلفيات والبحث والمجموعات والمصورين) تتطلب مفتاح Unsplash Access Key شخصياً.",
   "fields": {
     "mode": {
       "label": "وضع المصدر",
@@ -35,7 +35,7 @@
       "description": "ينطبق على وضعي البحث والعشوائي."
     },
     "access_key": {
-      "label": "مفتاح Unsplash Access Key شخصي (اختياري)"
+      "label": "مفتاح Unsplash Access Key"
     }
   },
   "strings": {}

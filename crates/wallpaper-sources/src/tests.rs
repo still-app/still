@@ -298,6 +298,13 @@ fn ensure_original_asset_upgrades_preview_in_place_and_falls_back_when_offline()
     );
     assert!(!refreshed.metadata.contains_key("download.is_preview"));
     assert!(!refreshed.metadata.contains_key("download.original"));
+    assert_eq!(
+        refreshed
+            .metadata
+            .get("download.direct_url")
+            .and_then(Value::as_str),
+        Some("https://cdn.example.com/photo-full.png")
+    );
     assert!(refreshed.metadata.contains_key("thumbnail_path"));
 
     // Calling again on non-preview asset is a no-op without hitting network.
@@ -647,7 +654,7 @@ fn upgrade_low_res_assets_preserves_transient_failures_and_favorites() {
 fn import_filters_portrait_and_undersized_items_pre_download_and_post_decode() {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
-    use wallpaper_plugin_sdk::{ContentRating, WallpaperItem, WallpaperPage, WallpaperVariant};
+    use wallpaper_plugin_sdk::{ContentRating, WallpaperItem, WallpaperVariant};
 
     struct MapTransport {
         responses: HashMap<String, Vec<u8>>,
@@ -758,10 +765,10 @@ fn import_filters_portrait_and_undersized_items_pre_download_and_post_decode() {
             file_size: None,
             checksum: None,
         }],
-        metadata: BTreeMap::new(),
+        metadata: std::collections::BTreeMap::new(),
     };
 
-    let page = WallpaperPage {
+    let page = wallpaper_plugin_sdk::WallpaperPage {
         items: vec![
             // Pre-download rejected: declared portrait
             item(
@@ -829,4 +836,192 @@ fn import_filters_portrait_and_undersized_items_pre_download_and_post_decode() {
         .join(&instance.id)
         .join(format!("{portrait_sha}.png"));
     assert!(!orphan_path.exists());
+}
+
+#[test]
+fn slice_wallpaper_page_splits_micro_batches_without_skipping_or_out_of_bounds() {
+    let mk = |id: &str| wallpaper_plugin_sdk::WallpaperItem {
+        id: id.into(),
+        title: None,
+        description: None,
+        author: None,
+        source_page_url: url::Url::parse("https://photos.example/page").unwrap(),
+        license: None,
+        attribution: None,
+        published_at: None,
+        tags: Vec::new(),
+        content_rating: wallpaper_plugin_sdk::ContentRating::Safe,
+        location: None,
+        variants: Vec::new(),
+        metadata: std::collections::BTreeMap::new(),
+    };
+    let page = wallpaper_plugin_sdk::WallpaperPage {
+        items: (0..10).map(|i| mk(&format!("item-{i}"))).collect(),
+        next_cursor: Some("2".into()),
+    };
+
+    let b0 = super::execution::slice_wallpaper_page(&page, Some(0), Some(4));
+    let b1 = super::execution::slice_wallpaper_page(&page, Some(4), Some(4));
+    let b2 = super::execution::slice_wallpaper_page(&page, Some(8), Some(4));
+    let b3 = super::execution::slice_wallpaper_page(&page, Some(12), Some(4));
+    let ids = |p: &wallpaper_plugin_sdk::WallpaperPage| -> Vec<String> {
+        p.items.iter().map(|i| i.id.clone()).collect()
+    };
+    assert_eq!(ids(&b0), vec!["item-0", "item-1", "item-2", "item-3"]);
+    assert_eq!(ids(&b1), vec!["item-4", "item-5", "item-6", "item-7"]);
+    assert_eq!(ids(&b2), vec!["item-8", "item-9"]);
+    assert!(ids(&b3).is_empty());
+    assert_eq!(b0.next_cursor.as_deref(), Some("2"));
+}
+
+#[test]
+fn preview_import_filter_evaluates_original_resolution_instead_of_downscaled_preview() {
+    use wallpaper_core::{Asset, AssetKind, ContentRating};
+    use wallpaper_plugin_sdk::{WallpaperItem, WallpaperVariant};
+    use wallpaper_source_host::DownloadQuality;
+
+    let filter = super::execution::ImportFilter {
+        landscape_only: true,
+        min_width: Some(2048),
+        min_height: Some(1152),
+    };
+    let mk_item = |id: &str, variants: Vec<WallpaperVariant>| WallpaperItem {
+        id: id.into(),
+        title: None,
+        description: None,
+        author: None,
+        source_page_url: url::Url::parse("https://photos.example/page").unwrap(),
+        license: None,
+        attribution: None,
+        published_at: None,
+        tags: Vec::new(),
+        content_rating: wallpaper_plugin_sdk::ContentRating::Safe,
+        location: None,
+        variants,
+        metadata: std::collections::BTreeMap::new(),
+    };
+    let mk_variant = |url: &str, width: Option<u32>, height: Option<u32>| WallpaperVariant {
+        url: url::Url::parse(url).unwrap(),
+        mime_type: Some("image/jpeg".into()),
+        width,
+        height,
+        file_size: None,
+        checksum: None,
+    };
+    let mk_asset = |width: u32, height: u32, is_preview: bool, orig_dims: Option<(u32, u32)>| {
+        let mut metadata = std::collections::BTreeMap::new();
+        if is_preview {
+            metadata.insert("download.is_preview".into(), serde_json::json!(true));
+            metadata.insert(
+                "download.original".into(),
+                serde_json::json!({
+                    "url": "https://photos.example/uhd.jpg",
+                    "width": orig_dims.map(|(w, _)| w),
+                    "height": orig_dims.map(|(_, h)| h),
+                }),
+            );
+        }
+        Asset {
+            id: uuid::Uuid::new_v4(),
+            kind: AssetKind::Local,
+            content_hash: Some("hash".into()),
+            local_path: None,
+            source_plugin_id: Some("org.wallpaper.source.test".into()),
+            source_item_id: Some("item".into()),
+            source_page_url: None,
+            title: None,
+            description: None,
+            width,
+            height,
+            mime_type: Some("image/jpeg".into()),
+            tags: Vec::new(),
+            content_rating: ContentRating::Safe,
+            attribution: None,
+            metadata,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+            deleted_at: None,
+            hidden_at: None,
+        }
+    };
+
+    // Bing-style: unbounded UHD original + 1920x1080 preview passes pre- and post-filter.
+    let bing_item = mk_item(
+        "bing-uhd",
+        vec![
+            mk_variant("https://www.bing.com/th?id=uhd.jpg", None, None),
+            mk_variant("https://www.bing.com/th?id=1920.jpg", Some(1920), Some(1080)),
+        ],
+    );
+    assert!(super::execution::item_matches_import_filter(
+        &bing_item,
+        50 * 1024 * 1024,
+        DownloadQuality::Preview,
+        filter,
+    ));
+    let bing_asset = mk_asset(1920, 1080, true, None);
+    assert!(super::execution::asset_matches_import_filter(
+        &bing_asset,
+        DownloadQuality::Preview,
+        filter,
+    ));
+
+    // Unsplash-style: 4000x3000 original + 1920x1280 preview passes pre- and post-filter.
+    let unsplash_item = mk_item(
+        "unsplash-4k",
+        vec![
+            mk_variant("https://images.unsplash.com/photo?w=4000", Some(4000), Some(3000)),
+            mk_variant("https://images.unsplash.com/photo?w=1920", Some(1920), Some(1280)),
+        ],
+    );
+    assert!(super::execution::item_matches_import_filter(
+        &unsplash_item,
+        50 * 1024 * 1024,
+        DownloadQuality::Preview,
+        filter,
+    ));
+    let unsplash_asset = mk_asset(1920, 1280, true, Some((4000, 3000)));
+    assert!(super::execution::asset_matches_import_filter(
+        &unsplash_asset,
+        DownloadQuality::Preview,
+        filter,
+    ));
+
+    // Portrait preview and genuinely low-res original are rejected.
+    let portrait_item = mk_item(
+        "portrait",
+        vec![
+            mk_variant("https://images.unsplash.com/portrait?w=3000", Some(3000), Some(4000)),
+            mk_variant("https://images.unsplash.com/portrait?w=1280", Some(1280), Some(1920)),
+        ],
+    );
+    assert!(!super::execution::item_matches_import_filter(
+        &portrait_item,
+        50 * 1024 * 1024,
+        DownloadQuality::Preview,
+        filter,
+    ));
+    let portrait_asset = mk_asset(1280, 1920, true, None);
+    assert!(!super::execution::asset_matches_import_filter(
+        &portrait_asset,
+        DownloadQuality::Preview,
+        filter,
+    ));
+
+    let low_res_item = mk_item(
+        "low-res",
+        vec![mk_variant("https://photos.example/small.jpg", Some(1200), Some(800))],
+    );
+    assert!(!super::execution::item_matches_import_filter(
+        &low_res_item,
+        50 * 1024 * 1024,
+        DownloadQuality::Preview,
+        filter,
+    ));
+    let low_res_asset = mk_asset(1200, 800, false, None);
+    assert!(!super::execution::asset_matches_import_filter(
+        &low_res_asset,
+        DownloadQuality::Preview,
+        filter,
+    ));
 }

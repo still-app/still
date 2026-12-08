@@ -2,6 +2,16 @@
   "name": "Wallhaven",
   "description": "按分类、分级、分辨率与画幅比例检索 Wallhaven 壁纸库。",
   "fields": {
+    "preset": {
+      "label": "内容主题预设",
+      "description": "留空关键词时生效；内置过滤二次元、CG、霓虹、玩具、军事及政治敏感标签。",
+      "options": {
+        "humanistic": "人文与胶片摄影",
+        "street_monochrome": "黑白与街头纪实",
+        "nature_film": "胶片质感风光",
+        "custom": "自定义（按关键词 / 全部）"
+      }
+    },
     "query": {
       "label": "关键词、标签或 Wallhaven 搜索链接",
       "description": "留空以随机浏览高赞收藏壁纸，或输入关键词、标签或 wallhaven.cc 搜索链接。"

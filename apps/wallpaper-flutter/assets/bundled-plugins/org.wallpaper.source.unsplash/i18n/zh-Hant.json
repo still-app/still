@@ -1,6 +1,6 @@
 {
   "name": "Unsplash",
-  "description": "開箱即用瀏覽 Unsplash 高畫質精選攝影（桌布主題、關鍵字搜尋、合集與攝影師），亦可填入個人 Access Key 直連官方 API。",
+  "description": "使用你自己的 Unsplash Developer Access Key 瀏覽 Unsplash 高畫質攝影（桌布主題、關鍵字搜尋、合集與攝影師）。",
   "fields": {
     "mode": {
       "label": "取得模式",
@@ -35,7 +35,7 @@
       "description": "適用於搜尋與隨機模式。"
     },
     "access_key": {
-      "label": "個人 Unsplash Access Key（選填）"
+      "label": "Unsplash Access Key"
     }
   },
   "strings": {}

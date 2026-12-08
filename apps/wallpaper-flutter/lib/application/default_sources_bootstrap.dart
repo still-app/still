@@ -28,10 +28,11 @@ class DefaultSourceSpec {
   final Map<String, Object?>? config;
 }
 
-/// Pre-configures curated zero-setup wallpaper sources (Bing, NASA APOD,
-/// Unsplash) once on a fresh profile so the Home gallery populates immediately
-/// on first launch. Existing profiles and subsequent launches after a user
-/// disables or removes any source are never modified.
+/// Pre-configures curated zero-setup wallpaper sources (Bing, Wikimedia
+/// Featured, Wallhaven, Google Earth View, NASA APOD) once on a fresh profile
+/// so the Home gallery populates immediately on first launch without requiring
+/// API keys. Existing profiles and subsequent launches after a user disables or
+/// removes any source are never modified.
 Future<bool> bootstrapDefaultSources({
   required CoreBridge bridge,
   required PluginsWorkspaceController plugins,
@@ -70,6 +71,42 @@ Future<bool> bootstrapDefaultSources({
       config: {'market': zh ? 'zh-CN' : 'en-US', 'quality': 'uhd'},
     ),
     const DefaultSourceSpec(
+      pluginId: 'org.wallpaper.source.mediarss',
+      defaultInstanceId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000006',
+      defaultContentId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000106',
+      enName: 'Wikimedia Featured',
+      zhName: 'Wikimedia 精选摄影',
+      enContentName: 'Landscapes 4K',
+      zhContentName: '4K 精选风光',
+      config: {'preset': 'wikimedia_featured'},
+    ),
+    const DefaultSourceSpec(
+      pluginId: 'org.wallpaper.source.wallhaven',
+      defaultInstanceId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000004',
+      defaultContentId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000104',
+      enName: 'Wallhaven Photography',
+      zhName: 'Wallhaven 人文与胶片',
+      enContentName: 'Humanistic & Film',
+      zhContentName: '人文与胶片摄影',
+      config: {
+        'preset': 'humanistic',
+        'sorting': 'favorites',
+        'categories': '100',
+        'purity': '100',
+        'ratios': 'landscape',
+        'atleast': '1920x1080',
+      },
+    ),
+    const DefaultSourceSpec(
+      pluginId: 'org.wallpaper.source.google-earth-view',
+      defaultInstanceId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000005',
+      defaultContentId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000105',
+      enName: 'Google Earth View',
+      zhName: 'Google 地球航拍',
+      enContentName: 'Archive',
+      zhContentName: '航拍精选',
+    ),
+    const DefaultSourceSpec(
       pluginId: 'org.wallpaper.source.nasa-apod',
       defaultInstanceId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000002',
       defaultContentId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000102',
@@ -78,21 +115,6 @@ Future<bool> bootstrapDefaultSources({
       enContentName: 'Archive',
       zhContentName: '天文图库',
       config: {'history_days': 730},
-    ),
-    const DefaultSourceSpec(
-      pluginId: 'org.wallpaper.source.unsplash',
-      defaultInstanceId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000003',
-      defaultContentId: '7a9d4e8c-1f2a-5b3c-8d4e-000000000103',
-      enName: 'Unsplash',
-      zhName: 'Unsplash',
-      enContentName: 'Wallpapers',
-      zhContentName: '高清壁纸',
-      config: {
-        'mode': 'topic',
-        'identifier': 'wallpapers',
-        'order_by': 'popular',
-        'content_filter': 'high',
-      },
     ),
   ];
 

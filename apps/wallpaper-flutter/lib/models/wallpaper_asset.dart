@@ -38,6 +38,7 @@ class WallpaperAsset {
     required this.title,
     required this.assetPath,
     required this.sourceUri,
+    this.downloadUrl,
     required this.source,
     required this.sourceDetail,
     required this.width,
@@ -65,6 +66,7 @@ class WallpaperAsset {
   final String title;
   final String assetPath;
   final String sourceUri;
+  final String? downloadUrl;
   final WallpaperSource source;
   final String? sourcePluginId;
   final String? sourceInstanceId;
@@ -105,6 +107,7 @@ class WallpaperAsset {
     bool clearThumbnail = false,
     String? title,
     String? sourceUri,
+    String? downloadUrl,
     String? author,
     String? license,
     String? description,
@@ -121,6 +124,7 @@ class WallpaperAsset {
       title: title ?? this.title,
       assetPath: assetPath,
       sourceUri: sourceUri ?? this.sourceUri,
+      downloadUrl: downloadUrl ?? this.downloadUrl,
       source: source,
       sourcePluginId: sourcePluginId,
       sourceInstanceId: clearSourceInstance

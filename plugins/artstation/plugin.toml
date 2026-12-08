@@ -1,7 +1,7 @@
 id = "org.wallpaper.source.artstation"
 name = "ArtStation"
 description = "Browse trending Environment Concept Art out of the box, or follow any ArtStation artist portfolio via public JSON feeds."
-version = "0.3.2"
+version = "0.3.3"
 api_version = "1.4.0"
 config_schema_version = 2
 status = "stable"

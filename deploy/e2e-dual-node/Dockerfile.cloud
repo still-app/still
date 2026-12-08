@@ -1,0 +1,25 @@
+FROM rust:1.97-bookworm AS builder
+
+WORKDIR /workspace
+COPY Cargo.toml Cargo.lock ./
+COPY apps/still-cloud ./apps/still-cloud
+COPY apps/still-daemon ./apps/still-daemon
+COPY apps/wallpaper-cli ./apps/wallpaper-cli
+COPY crates ./crates
+COPY plugins ./plugins
+RUN cargo build --locked --release -p still-cloud
+
+FROM debian:bookworm-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o 65532 -g 65532 -m 0750 /var/lib/still-cloud/blobs
+COPY --from=builder /workspace/target/release/still-cloud /usr/local/bin/still-cloud
+
+ENV STILL_CLOUD_BLOB_DIR=/var/lib/still-cloud/blobs
+USER 65532:65532
+EXPOSE 8080
+HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=15 \
+    CMD curl -fsS http://127.0.0.1:8080/readyz || exit 1
+ENTRYPOINT ["/usr/local/bin/still-cloud"]

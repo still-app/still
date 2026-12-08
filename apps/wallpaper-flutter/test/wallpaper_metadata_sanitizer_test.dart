@@ -79,4 +79,35 @@ void main() {
     expect(story.body, isEmpty);
     expect(story.credit, '© Photographer');
   });
+
+  test(
+    'never exposes SHA-256 filenames or raw Wallhaven boilerplate metadata',
+    () {
+      expect(
+        isContentHashFilename(
+          'ae8301beaa70402d949b23b9de8da8b88a95589a1ff312d5c53dce532ff7c645.jpg',
+        ),
+        isTrue,
+      );
+      expect(isContentHashFilename('alpine_lake.jpg'), isFalse);
+
+      final wallhaven = coreAsset({
+        'id': 'core:wh-1',
+        'source_plugin_id': 'org.wallpaper.source.wallhaven',
+        'source_item_id': '1jjo99',
+        'title': null,
+        'description': 'general',
+        'local_path':
+            r'C:\data\sources\wh\ae8301beaa70402d949b23b9de8da8b88a95589a1ff312d5c53dce532ff7c645.jpg',
+        'width': 3000,
+        'height': 2077,
+        'tags': ['street', 'rain'],
+        'attribution': {'text': 'Source: Wallhaven'},
+      }, 'Wallhaven');
+      expect(wallhaven.title, 'Wallhaven #1jjo99');
+      expect(wallhaven.description, isNull);
+      expect(wallhaven.attributionText, isNull);
+      expect(wallhaven.tags, ['street', 'rain']);
+    },
+  );
 }

@@ -68,15 +68,30 @@ abstract interface class WallpaperSyncCloudCapabilities {
 }
 
 class CloudTransportException implements Exception {
-  const CloudTransportException(this.code, {this.statusCode, this.message});
+  const CloudTransportException(
+    this.code, {
+    this.statusCode,
+    this.serverCode,
+    this.message,
+  });
 
   final String code;
   final int? statusCode;
+  final String? serverCode;
   final String? message;
 
   @override
-  String toString() =>
-      message == null ? 'CloudTransportException($code)' : '$code: $message';
+  String toString() {
+    final details = <String>[
+      if (serverCode != null && serverCode!.isNotEmpty && serverCode != code)
+        serverCode!,
+      if (statusCode != null) 'HTTP $statusCode',
+    ];
+    final prefix = details.isEmpty ? code : '$code (${details.join(', ')})';
+    return message == null
+        ? 'CloudTransportException($prefix)'
+        : '$prefix: $message';
+  }
 }
 
 /// Reusable streaming HTTP executor for [WallpaperSyncCloudAuth] implementations.
@@ -119,6 +134,9 @@ Future<CloudHttpResponse> executeAuthorizedCloudHttp({
     cancelToken?.throwIfCancelled();
     final request = await client.openUrl(method, uri);
     activeRequest = request;
+    // Prevent asynchronous socket write errors (e.g. peer closing early on 413)
+    // from escaping as unhandled zone exceptions; close() surfaces failures.
+    request.done.ignore();
     if (cancelToken?.isCancelled == true) {
       request.abort();
       cancelToken!.throwIfCancelled();

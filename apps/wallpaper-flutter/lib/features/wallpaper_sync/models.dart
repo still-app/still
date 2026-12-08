@@ -108,6 +108,7 @@ class SyncWallpaperMetadata {
     required this.license,
     this.attributionText,
     this.sourceUri,
+    this.downloadUrl,
     this.sourcePluginId,
     this.sourceItemId,
     required this.sourceLabel,
@@ -121,6 +122,7 @@ class SyncWallpaperMetadata {
         license: asset.license,
         attributionText: trimOrNull(asset.attributionText),
         sourceUri: sanitizeHttpUri(asset.sourceUri),
+        downloadUrl: sanitizeHttpUri(asset.downloadUrl),
         sourcePluginId: trimOrNull(asset.sourcePluginId),
         sourceItemId: asset.source == WallpaperSource.local ? null : asset.id,
         sourceLabel: asset.source.label,
@@ -136,6 +138,7 @@ class SyncWallpaperMetadata {
           optionalSyncString(json['attributionText']),
         ),
         sourceUri: sanitizeHttpUri(optionalSyncString(json['sourceUri'])),
+        downloadUrl: sanitizeHttpUri(optionalSyncString(json['downloadUrl'])),
         sourcePluginId: trimOrNull(optionalSyncString(json['sourcePluginId'])),
         sourceItemId: trimOrNull(optionalSyncString(json['sourceItemId'])),
         sourceLabel: optionalSyncString(json['sourceLabel']) ?? 'Synced',
@@ -147,6 +150,7 @@ class SyncWallpaperMetadata {
   final String license;
   final String? attributionText;
   final String? sourceUri;
+  final String? downloadUrl;
   final String? sourcePluginId;
   final String? sourceItemId;
   final String sourceLabel;
@@ -189,6 +193,17 @@ class SyncWallpaperMetadata {
     'live.staticflickr.com',
   };
 
+  /// Returns the direct image download URL carried in metadata (preferring
+  /// [downloadUrl], falling back to legacy direct [sourceUri]), or `null`
+  /// when the wallpaper only has an HTML/local reference and requires blob sync.
+  String? get effectiveDirectDownloadUri {
+    final direct = sanitizeHttpUri(downloadUrl);
+    if (isDirectDownloadUri(direct)) return direct;
+    final legacy = sanitizeHttpUri(sourceUri);
+    if (isDirectDownloadUri(legacy)) return legacy;
+    return null;
+  }
+
   /// Returns `true` only when [raw] points to a downloadable image asset rather
   /// than an HTML gallery/artwork page.
   static bool isDirectDownloadUri(String? raw) {
@@ -200,6 +215,12 @@ class SyncWallpaperMetadata {
     if (path.endsWith('.html') || path.endsWith('.htm')) return false;
     if (_directImageExtensions.any(path.endsWith)) return true;
     final qp = parsed.queryParameters;
+    // Bing serves wallpapers via /th?id=OHR..._UHD.jpg; reject bare /th without
+    // an image `id` parameter.
+    if ((host == 'bing.com' || host.endsWith('.bing.com')) && path == '/th') {
+      final bingId = (qp['id'] ?? '').toLowerCase();
+      return _directImageExtensions.any(bingId.endsWith);
+    }
     if (qp.containsKey('fm') || qp.containsKey('format')) return true;
     if (_directImageCdnHosts.contains(host)) return true;
     return false;
@@ -240,6 +261,7 @@ class SyncWallpaperMetadata {
     'license': license,
     if (attributionText != null) 'attributionText': attributionText,
     if (sourceUri != null) 'sourceUri': sanitizeHttpUri(sourceUri),
+    if (downloadUrl != null) 'downloadUrl': sanitizeHttpUri(downloadUrl),
     if (sourcePluginId != null) 'sourcePluginId': sourcePluginId,
     if (sourceItemId != null) 'sourceItemId': sourceItemId,
     'sourceLabel': sourceLabel,

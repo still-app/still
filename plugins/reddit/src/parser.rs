@@ -46,6 +46,14 @@ pub(crate) struct Post {
     #[serde(default)]
     removed_by_category: Option<String>,
     #[serde(default)]
+    promoted: bool,
+    #[serde(default)]
+    is_promoted: bool,
+    #[serde(default)]
+    stickied: bool,
+    #[serde(default)]
+    is_video: bool,
+    #[serde(default)]
     preview: Option<Preview>,
     #[serde(default)]
     gallery_data: Option<GalleryData>,
@@ -135,7 +143,13 @@ pub(crate) fn parse_listing_body(
 
 impl Post {
     pub(crate) fn into_item(self, allow_nsfw: bool) -> Option<WallpaperItem> {
-        if self.removed_by_category.is_some() || (self.over_18 && !allow_nsfw) {
+        if self.removed_by_category.is_some()
+            || (self.over_18 && !allow_nsfw)
+            || self.promoted
+            || self.is_promoted
+            || self.stickied
+            || self.is_video
+        {
             return None;
         }
         let variants = self.extract_variants();

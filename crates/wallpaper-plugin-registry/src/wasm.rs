@@ -738,6 +738,28 @@ impl SourcePlugin for WasmSourcePlugin {
         self.parse_response(PluginOperation::Random, request, response)
     }
 
+    fn build_resolve_request(
+        &self,
+        item_id: &str,
+        config: &BTreeMap<String, serde_json::Value>,
+    ) -> Result<HostHttpRequest, PluginError> {
+        self.plugin_result(PluginCommand::BuildResolve {
+            item_id: item_id.to_owned(),
+            config: config.clone(),
+        })
+    }
+
+    fn parse_resolve_response(
+        &self,
+        item_id: &str,
+        response: HostHttpResponse,
+    ) -> Result<WallpaperItem, PluginError> {
+        self.plugin_result(PluginCommand::ParseResolve {
+            item_id: item_id.to_owned(),
+            response,
+        })
+    }
+
     fn build_download_event_request(
         &self,
         item: &WallpaperItem,

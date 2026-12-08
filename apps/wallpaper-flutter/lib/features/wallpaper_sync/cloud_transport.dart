@@ -538,14 +538,27 @@ class WallpaperSyncCloudTransport {
   }
 
   CloudTransportException _error(String fallback, CloudHttpResponse response) {
+    String? serverCode;
     String? message;
     try {
       final decoded = jsonDecode(response.bodyText);
       if (decoded is Map) {
         final nested = decoded['error'];
-        if (nested is Map && nested['message'] is String) {
-          message = nested['message'] as String;
-        } else if (decoded['message'] is String) {
+        if (nested is Map) {
+          if (nested['code'] is String &&
+              (nested['code'] as String).trim().isNotEmpty) {
+            serverCode = (nested['code'] as String).trim();
+          }
+          if (nested['message'] is String) {
+            message = nested['message'] as String;
+          }
+        }
+        if (serverCode == null &&
+            decoded['code'] is String &&
+            (decoded['code'] as String).trim().isNotEmpty) {
+          serverCode = (decoded['code'] as String).trim();
+        }
+        if (message == null && decoded['message'] is String) {
           message = decoded['message'] as String;
         }
       }
@@ -555,6 +568,7 @@ class WallpaperSyncCloudTransport {
     return CloudTransportException(
       fallback,
       statusCode: response.statusCode,
+      serverCode: serverCode,
       message: message,
     );
   }

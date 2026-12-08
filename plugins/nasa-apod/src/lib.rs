@@ -250,6 +250,25 @@ impl ApodEntry {
             .or(self.copyright)
             .map(|html| plain_text(&html))
             .filter(|text| !text.is_empty());
+        let preview = preview_image_url(&image);
+        let mut variants = vec![WallpaperVariant {
+            url: image,
+            mime_type: None,
+            width: None,
+            height: None,
+            file_size: None,
+            checksum: None,
+        }];
+        if let Some(preview_url) = preview {
+            variants.push(WallpaperVariant {
+                url: preview_url,
+                mime_type: None,
+                width: Some(1920),
+                height: None,
+                file_size: None,
+                checksum: None,
+            });
+        }
         Some(WallpaperItem {
             id: self.date,
             title: Some(plain_text(&self.title)),
@@ -264,14 +283,7 @@ impl ApodEntry {
             tags: vec!["astronomy".into(), "space".into()],
             content_rating: ContentRating::Safe,
             location: None,
-            variants: vec![WallpaperVariant {
-                url: image,
-                mime_type: None,
-                width: None,
-                height: None,
-                file_size: None,
-                checksum: None,
-            }],
+            variants,
             metadata: BTreeMap::new(),
         })
     }
@@ -313,6 +325,17 @@ fn original_image_url(value: &str) -> Option<Url> {
     }
     url.set_fragment(None);
     Some(url)
+}
+
+fn preview_image_url(original: &Url) -> Option<Url> {
+    if original.host_str() != Some("assets.science.nasa.gov") {
+        return None;
+    }
+    let rest = original.path().strip_prefix("/content/dam/science/")?;
+    Url::parse(&format!(
+        "https://assets.science.nasa.gov/dynamicimage/assets/science/{rest}?w=1920&fit=clip"
+    ))
+    .ok()
 }
 
 fn is_image_path(path: &str) -> bool {
@@ -413,7 +436,8 @@ mod tests {
             )
             .unwrap();
         assert_eq!(page.items.len(), 2);
-        assert_eq!(page.items[0].variants.len(), 1);
+        assert_eq!(page.items[0].variants.len(), 2);
+        assert_eq!(page.items[0].variants[1].width, Some(1920));
         assert!(
             page.items[0].variants[0]
                 .url
@@ -611,5 +635,16 @@ mod tests {
             .unwrap();
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].id, "2026-09-29");
+        assert_eq!(page.items[0].variants.len(), 2);
+        assert_eq!(
+            page.items[0].variants[0].url.as_str(),
+            "https://assets.science.nasa.gov/content/dam/science/cds/apod/2026/09/Andromeda.jpg"
+        );
+        assert_eq!(page.items[0].variants[0].width, None);
+        assert_eq!(
+            page.items[0].variants[1].url.as_str(),
+            "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/apod/2026/09/Andromeda.jpg?w=1920&fit=clip"
+        );
+        assert_eq!(page.items[0].variants[1].width, Some(1920));
     }
 }

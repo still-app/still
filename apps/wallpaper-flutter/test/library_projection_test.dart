@@ -35,6 +35,7 @@ Map<String, Object?> _core(String id, String path, {String? instance}) => {
   'source_page_url': 'https://example.com/photo',
   'title': 'Source title',
   'description': 'The actual source story',
+  'tags': ['alpine', 'dawn'],
   'width': 2560,
   'height': 1440,
   'content_hash': 'photo-hash',
@@ -89,6 +90,7 @@ void main() {
     expect(asset.width, 2560);
     expect(asset.height, 1440);
     expect(asset.source.label, 'Real source');
+    expect(asset.tags, ['alpine', 'dawn']);
     expect(asset.thumbnailPath, local.thumbnailPath);
     expect(asset.favorite, isTrue);
     expect(asset.sourceInstanceId, 'folder-a');

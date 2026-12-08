@@ -256,8 +256,7 @@ class WallpaperSyncRuntime {
               existing.targetDeviceId == record.targetDeviceId &&
               existing.transport == record.transport &&
               existing.incoming == record.incoming &&
-              !existing.canCancel &&
-              existing.transferPhase != SyncTransferPhase.failed) {
+              !existing.canCancel) {
             final removed = transfers.removeAt(i);
             retrySpecs.remove(removed.id);
           }

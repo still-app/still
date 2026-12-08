@@ -48,6 +48,14 @@ pub enum PluginCommand {
         request: SourceRequest,
         response: HostHttpResponse,
     },
+    BuildResolve {
+        item_id: String,
+        config: BTreeMap<String, serde_json::Value>,
+    },
+    ParseResolve {
+        item_id: String,
+        response: HostHttpResponse,
+    },
     BuildDownloadEvent {
         item: Box<WallpaperItem>,
         config: BTreeMap<String, serde_json::Value>,
@@ -234,6 +242,20 @@ fn dispatch_decoded_command(
                 .map_err(|error| PluginError::InvalidResponse(error.to_string()))
         })
         .map_err(|error| error.to_string()),
+        PluginCommand::BuildResolve { item_id, config } => plugin
+            .build_resolve_request(&item_id, &config)
+            .and_then(|value| {
+                serde_json::to_value(value)
+                    .map_err(|error| PluginError::InvalidResponse(error.to_string()))
+            })
+            .map_err(|error| error.to_string()),
+        PluginCommand::ParseResolve { item_id, response } => plugin
+            .parse_resolve_response(&item_id, response)
+            .and_then(|value| {
+                serde_json::to_value(value)
+                    .map_err(|error| PluginError::InvalidResponse(error.to_string()))
+            })
+            .map_err(|error| error.to_string()),
         PluginCommand::BuildDownloadEvent { item, config } => plugin
             .build_download_event_request(&item, &config)
             .and_then(|value| {

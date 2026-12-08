@@ -1,0 +1,87 @@
+name: still-e2e-dual-node
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: still
+      POSTGRES_USER: still
+      POSTGRES_PASSWORD: still_e2e_pass
+    ports:
+      - "127.0.0.1:15432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U still -d still"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  cloud:
+    build:
+      context: ../..
+      dockerfile: deploy/e2e-dual-node/Dockerfile.cloud
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      STILL_CLOUD_MODE: self_hosted
+      STILL_ALLOW_REGISTRATION: "true"
+      STILL_MAX_USER_BLOB_QUOTA_MB: "2"
+      STILL_BLOB_TTL_HOURS: "72"
+      STILL_JWT_SECRET: e2e-dual-node-secret-key-at-least-32-bytes
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: still
+      DATABASE_USER: still
+      DATABASE_PASSWORD: still_e2e_pass
+      STILL_CLOUD_BLOB_DIR: /var/lib/still-cloud/blobs
+      RUST_LOG: still_cloud=info,tower_http=info
+    volumes:
+      - cloud_blobs:/var/lib/still-cloud/blobs
+    ports:
+      - "127.0.0.1:18082:8080"
+    networks:
+      default:
+        aliases:
+          - cloud.local
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  node-a:
+    image: still-linux-test:bookworm
+    hostname: node-a
+    user: still
+    depends_on:
+      cloud:
+        condition: service_healthy
+    volumes:
+      - still-e2e-bundle:/opt/still-e2e:ro
+      - still-multiplatform-e2e-work:/mp
+      - ./entrypoint-node.sh:/usr/local/bin/entrypoint-node.sh:ro
+    ports:
+      - "127.0.0.1:18901:18900"
+    entrypoint: ["bash", "/usr/local/bin/entrypoint-node.sh"]
+
+  node-b:
+    image: still-linux-test:bookworm
+    hostname: node-b
+    user: still
+    depends_on:
+      cloud:
+        condition: service_healthy
+    volumes:
+      - still-e2e-bundle:/opt/still-e2e:ro
+      - still-multiplatform-e2e-work:/mp
+      - ./entrypoint-node.sh:/usr/local/bin/entrypoint-node.sh:ro
+    ports:
+      - "127.0.0.1:18902:18900"
+    entrypoint: ["bash", "/usr/local/bin/entrypoint-node.sh"]
+
+volumes:
+  cloud_blobs:
+  still-e2e-bundle:
+    external: true
+  still-multiplatform-e2e-work:
+    external: true
