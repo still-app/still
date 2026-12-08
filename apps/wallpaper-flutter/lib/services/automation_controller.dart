@@ -297,8 +297,13 @@ class AutomationController extends ChangeNotifier {
   }
 
   Future<void> event(String event, {bool scheduleNext = true}) async {
-    if (_disposed || _maintenance || !enabled || !_pendingEvents.add(event))
+    if (_disposed || _maintenance || !enabled) return;
+    if (!_pendingEvents.add(event)) {
+      if (scheduleNext) {
+        _pendingDelay = Duration.zero;
+      }
       return;
+    }
     if (event == 'timer' && shouldRunAutomaticRotation?.call() == false) {
       _pendingEvents.remove(event);
       if (scheduleNext) _schedule(const Duration(seconds: 30));
@@ -319,6 +324,12 @@ class AutomationController extends ChangeNotifier {
         if (delay != null) {
           _pendingDelay = null;
           _schedule(delay);
+        } else if (scheduleNext &&
+            enabled &&
+            (_timer == null || !_timer!.isActive)) {
+          // Never leave automatic rotation permanently stalled if an automatic
+          // tick was cancelled or superseded while automation remains enabled.
+          _schedule(const Duration(seconds: 1));
         }
       }
     }

@@ -55,7 +55,10 @@ class WallpaperExecutionQueue {
     Future<T> Function(WallpaperExecutionLease lease) action,
   ) {
     if (_closed || !_accepting) return Future.value();
-    if (kind != WallpaperExecutionKind.automatic) invalidateAutomatic();
+    if (kind != WallpaperExecutionKind.automatic &&
+        kind != WallpaperExecutionKind.displayProbe) {
+      invalidateAutomatic();
+    }
     final generation = _automaticGeneration;
     final result = _tail.then<T?>((_) async {
       final lease = WallpaperExecutionLease._(this, kind, generation);
