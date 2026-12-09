@@ -8,7 +8,7 @@ status = "stable"
 source_homepage = "https://www.rssboard.org/media-rss"
 update_channel = "catalog"
 module = "plugin.wasm"
-module_sha256 = "0eed71c67768695cc91ddf727b1f7c2393179fbf3b41b8b41266685e4f378ed3"
+module_sha256 = "8d1b1c4c9bd9a44e1250d0660a4568d4c9a5600a2f054bc07266d136c4445af4"
 logo = "logo.png"
 logo_sha256 = "05c219e62118295698f44c28e9b8ac9561619d75999f53313d72951009a52949"
 

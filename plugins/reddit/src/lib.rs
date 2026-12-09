@@ -308,7 +308,8 @@ impl SourcePlugin for RedditPlugin {
         request: &SourceRequest,
         response: HostHttpResponse,
     ) -> Result<WallpaperPage, PluginError> {
-        if !has_oauth_token(&request.config) && matches!(response.status, 502 | 503 | 530) {
+        let is_oauth = has_oauth_token(&request.config);
+        if !is_oauth && matches!(response.status, 502 | 503 | 530) {
             return Err(PluginError::InvalidResponse(format!(
                 "Arctic Shift third-party archive is temporarily unavailable (HTTP {}); retry later. This is not a missing-credentials error and no alternate provider was selected.",
                 response.status
@@ -320,7 +321,7 @@ impl SourcePlugin for RedditPlugin {
             .get("allow_nsfw")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
-        parse_listing_body(&response.body, allow_nsfw, request)
+        parse_listing_body(&response.body, allow_nsfw, is_oauth, request)
     }
 
     fn build_authorization_refresh_request(
@@ -391,7 +392,7 @@ fn build_oauth_request(
     source_type: &str,
     name: &str,
 ) -> Result<HostHttpRequest, PluginError> {
-    let sort = value(&request.config, "sort", "hot");
+    let sort = value(&request.config, "sort", "new");
     let path = if source_type == "user" {
         format!("/user/{name}/submitted")
     } else {

@@ -12,7 +12,8 @@ mod tests;
 
 pub use authorization::{AuthorizedCredential, NoSecrets, SecretProvider};
 pub use download::{
-    DEFAULT_MAX_DOWNLOAD_BYTES, DownloadQuality, ImportOptions, choose_variant, sanitized_direct_url,
+    DEFAULT_MAX_DOWNLOAD_BYTES, DownloadQuality, ImportOptions, choose_variant,
+    sanitized_direct_url,
 };
 pub use error::HostError;
 pub use host::{SourceHost, SourceOperation};

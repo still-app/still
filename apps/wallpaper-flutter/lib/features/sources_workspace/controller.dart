@@ -179,8 +179,19 @@ final class SourcesWorkspaceController extends ChangeNotifier {
         );
         final current = _instance(draft.instanceId);
         draft.saved(_plugin(current.pluginId), current);
+        if (draft.editContent && draft.contentId == null) {
+          discardNewContentDraft(draft.instanceId);
+        }
         previews.clear(current.id);
       });
+
+  void discardNewContentDraft(String instanceId) {
+    final removed = _drafts.remove((instanceId, true, null));
+    if (removed == null) return;
+    removed.setAccepting(false);
+    removed.removeListener(_changed);
+    removed.dispose();
+  }
 
   Future<void> createInstance(
     String pluginId, {
@@ -285,8 +296,11 @@ final class SourcesWorkspaceController extends ChangeNotifier {
     String contentId,
     bool enabled,
   ) => _command(instanceId, () async {
-    final content = _instance(instanceId).contents
-        .firstWhere((content) => content.id == contentId);
+    final content =
+        _instance(instanceId).contents
+            .where((content) => content.id == contentId)
+            .firstOrNull ??
+        (throw StateError('source_content_not_found'));
     await manager.save('save_content', {
       'instance_id': instanceId,
       'id': contentId,

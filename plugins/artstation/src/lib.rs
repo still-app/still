@@ -1,4 +1,3 @@
-mod rss;
 mod trending;
 
 use std::collections::BTreeMap;
@@ -11,7 +10,7 @@ use wallpaper_plugin_sdk::{
     Author, CardConfigItem, CardFieldWidth, ConfigField, ConfigFieldKind, ConfigSchema,
     ConfigUiSchema, ContentRating, HostHttpRequest, HostHttpResponse, HttpMethod, NetworkPolicy,
     NetworkScope, PluginError, PluginManifest, SourceCapabilities, SourcePlugin, SourceRequest,
-    WallpaperItem, WallpaperPage, WallpaperVariant, ensure_success, page_number, paginate_items,
+    WallpaperItem, WallpaperPage, WallpaperVariant, ensure_success, page_number,
 };
 
 // Channel 101 is ArtStation's "Environment Concept Art" channel — scenic
@@ -32,8 +31,9 @@ impl SourcePlugin for ArtStationPlugin {
             "ArtStation",
             env!("CARGO_PKG_VERSION"),
             "Wallpaper contributors",
-            "ArtStation community artwork RSS feed and public artist portfolio JSON feed",
+            "ArtStation Environment Concept Art community feed and public artist portfolio JSON feed",
             [
+                "artstation.com",
                 "www.artstation.com",
                 "cdna.artstation.com",
                 "cdnb.artstation.com",
@@ -57,7 +57,7 @@ impl SourcePlugin for ArtStationPlugin {
                     key: "artist".into(),
                     label: "Artist username or portfolio URL (optional)".into(),
                     description: Some(
-                        "Leave empty for the ArtStation community artwork RSS feed, or enter an artist username / portfolio URL for projects.json"
+                        "Leave empty for the ArtStation Environment Concept Art community feed, or enter an artist username / portfolio URL for projects.json"
                             .into(),
                     ),
                     required: false,
@@ -174,10 +174,6 @@ impl SourcePlugin for ArtStationPlugin {
         response: HostHttpResponse,
     ) -> Result<WallpaperPage, PluginError> {
         ensure_success(&response)?;
-        if is_xml_body(&response.body) {
-            let items = rss::parse_artwork_rss(&response.body)?;
-            return paginate_items(items, request);
-        }
         if matches!(
             resolve_feed_target(&request.config)?,
             FeedTarget::CommunityTrending
@@ -191,12 +187,6 @@ impl SourcePlugin for ArtStationPlugin {
 enum FeedTarget {
     CommunityTrending,
     ArtistPortfolio(Url),
-}
-
-fn is_xml_body(body: &[u8]) -> bool {
-    body.iter()
-        .find(|byte| !byte.is_ascii_whitespace())
-        .is_some_and(|byte| *byte == b'<')
 }
 
 fn parse_portfolio_json(
@@ -565,83 +555,6 @@ mod tests {
         let page2_req = ArtStationPlugin.build_list_request(&req).unwrap();
         let pairs: BTreeMap<_, _> = page2_req.url.query_pairs().into_owned().collect();
         assert_eq!(pairs["page"], "2");
-    }
-
-    #[test]
-    fn xml_rss_fallback_still_parses_and_paginates() {
-        let mut req = SourceRequest {
-            context: Default::default(),
-            config: BTreeMap::new(),
-            query: None,
-            cursor: None,
-            limit: 1,
-        };
-
-        let rss_xml = br#"<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
-  <channel>
-    <item>
-      <title>Ring of the Covenant by Ruan Jia</title>
-      <description><![CDATA[Epic concept art]]></description>
-      <content:encoded><![CDATA[<p><a href="http://www.artstation.com/ruanjia">Ruan Jia on ArtStation</a></p><p><img src="https://cdnb.artstation.com/p/assets/images/1/large/a.jpg?123" /></p>]]></content:encoded>
-      <pubDate>Tue, 24 Nov 2026 23:45:48 -0600</pubDate>
-      <link>https://www.artstation.com/artwork/KR1Xdy</link>
-    </item>
-    <item>
-      <title>Sky Citadel by Ada</title>
-      <content:encoded><![CDATA[<img src="https://cdna.artstation.com/p/assets/images/2/large/b.png" />]]></content:encoded>
-      <link>https://www.artstation.com/artwork/XYZ789</link>
-    </item>
-  </channel>
-</rss>"#;
-
-        let page1 = ArtStationPlugin
-            .parse_list_response(
-                &req,
-                HostHttpResponse {
-                    status: 200,
-                    content_type: Some("application/rss+xml".into()),
-                    body: rss_xml.to_vec(),
-                },
-            )
-            .unwrap();
-        assert_eq!(page1.items.len(), 1);
-        assert_eq!(page1.items[0].id, "KR1Xdy");
-        assert_eq!(
-            page1.items[0].title.as_deref(),
-            Some("Ring of the Covenant")
-        );
-        assert_eq!(page1.items[0].author.as_ref().unwrap().name, "Ruan Jia");
-        assert_eq!(
-            page1.items[0]
-                .author
-                .as_ref()
-                .unwrap()
-                .url
-                .as_ref()
-                .map(Url::as_str),
-            Some("https://www.artstation.com/ruanjia")
-        );
-        assert_eq!(
-            page1.items[0].variants[0].url.as_str(),
-            "https://cdnb.artstation.com/p/assets/images/1/large/a.jpg?123"
-        );
-        assert_eq!(page1.next_cursor.as_deref(), Some("2"));
-
-        req.cursor = page1.next_cursor;
-        let page2 = ArtStationPlugin
-            .parse_list_response(
-                &req,
-                HostHttpResponse {
-                    status: 200,
-                    content_type: Some("application/rss+xml".into()),
-                    body: rss_xml.to_vec(),
-                },
-            )
-            .unwrap();
-        assert_eq!(page2.items.len(), 1);
-        assert_eq!(page2.items[0].id, "XYZ789");
-        assert!(page2.next_cursor.is_none());
     }
 
     #[test]

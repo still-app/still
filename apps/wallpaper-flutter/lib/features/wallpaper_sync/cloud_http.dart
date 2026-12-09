@@ -126,7 +126,7 @@ Future<CloudHttpResponse> executeAuthorizedCloudHttp({
     client.idleTimeout = const Duration(seconds: 40);
   }
   HttpClientRequest? activeRequest;
-  cancelToken?.onCancel(() {
+  final removeCancelListener = cancelToken?.onCancel(() {
     activeRequest?.abort();
     if (ownsClient) client.close(force: true);
   });
@@ -205,6 +205,7 @@ Future<CloudHttpResponse> executeAuthorizedCloudHttp({
       bodyBytes: builder.takeBytes(),
     );
   } finally {
+    removeCancelListener?.call();
     if (ownsClient) client.close(force: false);
   }
 }

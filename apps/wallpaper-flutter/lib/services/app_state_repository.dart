@@ -71,9 +71,14 @@ class PortableAppStateRepository implements AppStateRepository {
     if (!await file.exists() && await backup.exists()) {
       await backup.rename(file.path);
     }
-    if (!await file.exists()) return fallback;
+    if (!await file.exists()) {
+      final entityType = await FileSystemEntity.type(file.path);
+      if (entityType == FileSystemEntityType.notFound) return fallback;
+      throw FileSystemException('Expected a regular file', file.path);
+    }
     try {
-      final root = jsonDecode(await file.readAsString());
+      final rawBytes = await file.readAsBytes();
+      final root = jsonDecode(utf8.decode(rawBytes));
       if (root is! Map<String, Object?>) {
         throw const FormatException('Root must be a JSON object');
       }
@@ -90,9 +95,6 @@ class PortableAppStateRepository implements AppStateRepository {
             as Map<String, Object?>,
       );
     } on FormatException {
-      await _quarantine(file);
-      return fallback;
-    } on FileSystemException {
       await _quarantine(file);
       return fallback;
     } on TypeError {

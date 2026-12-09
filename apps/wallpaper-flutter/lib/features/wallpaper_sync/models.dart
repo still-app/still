@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../models/sync_uri_sanitizer.dart';
 import '../../models/wallpaper_asset.dart';
 import 'e2ee.dart';
 import 'sync_primitives.dart';
@@ -9,6 +10,7 @@ export 'peer_models.dart';
 export 'sync_primitives.dart';
 
 const wallpaperSyncSchemaVersion = 1;
+const maxSyncEventItems = 128;
 const maxSyncedWallpaperBytes = 25 * 1024 * 1024;
 const defaultLanMulticastAddress = '239.255.77.77';
 const defaultLanDiscoveryPort = 47777;
@@ -124,7 +126,9 @@ class SyncWallpaperMetadata {
         sourceUri: sanitizeHttpUri(asset.sourceUri),
         downloadUrl: sanitizeHttpUri(asset.downloadUrl),
         sourcePluginId: trimOrNull(asset.sourcePluginId),
-        sourceItemId: asset.source == WallpaperSource.local ? null : asset.id,
+        sourceItemId: asset.source == WallpaperSource.local
+            ? null
+            : (trimOrNull(asset.sourceItemId) ?? asset.id),
         sourceLabel: asset.source.label,
       );
 
@@ -155,22 +159,6 @@ class SyncWallpaperMetadata {
   final String? sourceItemId;
   final String sourceLabel;
 
-  static const _sensitiveQueryKeys = <String>{
-    'api_key',
-    'apikey',
-    'token',
-    'access_token',
-    'auth',
-    'authorization',
-    'key',
-    'secret',
-    'password',
-    'pass',
-    'sig',
-    'signature',
-    'client_secret',
-  };
-
   static const _directImageExtensions = <String>[
     '.jpg',
     '.jpeg',
@@ -181,24 +169,16 @@ class SyncWallpaperMetadata {
     '.bmp',
   ];
 
-  static const _directImageCdnHosts = <String>{
-    'images.unsplash.com',
-    'cdna.artstation.com',
-    'cdnb.artstation.com',
-    'www.gstatic.com',
-    'i.redd.it',
-    'w.wallhaven.cc',
-    'th.wallhaven.cc',
-    'images.pexels.com',
-    'live.staticflickr.com',
-  };
-
   /// Returns the direct image download URL carried in metadata (preferring
-  /// [downloadUrl], falling back to legacy direct [sourceUri]), or `null`
-  /// when the wallpaper only has an HTML/local reference and requires blob sync.
+  /// explicit non-HTML [downloadUrl], falling back to legacy direct [sourceUri]),
+  /// or `null` when only an HTML/local reference is present and blob sync is
+  /// required.
   String? get effectiveDirectDownloadUri {
     final direct = sanitizeHttpUri(downloadUrl);
-    if (isDirectDownloadUri(direct)) return direct;
+    if (direct != null) {
+      final path = Uri.parse(direct).path.toLowerCase();
+      if (!path.endsWith('.html') && !path.endsWith('.htm')) return direct;
+    }
     final legacy = sanitizeHttpUri(sourceUri);
     if (isDirectDownloadUri(legacy)) return legacy;
     return null;
@@ -210,49 +190,21 @@ class SyncWallpaperMetadata {
     final sanitized = sanitizeHttpUri(raw);
     if (sanitized == null) return false;
     final parsed = Uri.parse(sanitized);
-    final host = parsed.host.toLowerCase();
     final path = parsed.path.toLowerCase();
     if (path.endsWith('.html') || path.endsWith('.htm')) return false;
     if (_directImageExtensions.any(path.endsWith)) return true;
     final qp = parsed.queryParameters;
-    // Bing serves wallpapers via /th?id=OHR..._UHD.jpg; reject bare /th without
-    // an image `id` parameter.
-    if ((host == 'bing.com' || host.endsWith('.bing.com')) && path == '/th') {
-      final bingId = (qp['id'] ?? '').toLowerCase();
-      return _directImageExtensions.any(bingId.endsWith);
+    if (qp.values.any(
+      (v) => _directImageExtensions.any(v.toLowerCase().endsWith),
+    )) {
+      return true;
     }
     if (qp.containsKey('fm') || qp.containsKey('format')) return true;
-    if (_directImageCdnHosts.contains(host)) return true;
     return false;
   }
 
   /// Only http/https URIs with a host and no embedded credentials are allowed.
-  static String? sanitizeHttpUri(String? raw) {
-    final trimmed = trimOrNull(raw);
-    if (trimmed == null) return null;
-    final parsed = Uri.tryParse(trimmed);
-    if (parsed == null) return null;
-    final scheme = parsed.scheme.toLowerCase();
-    if (scheme != 'http' && scheme != 'https') return null;
-    if (!parsed.hasAuthority ||
-        parsed.host.isEmpty ||
-        parsed.userInfo.isNotEmpty) {
-      return null;
-    }
-    if (!parsed.hasQuery) return parsed.toString();
-    final filtered = <String, List<String>>{};
-    for (final entry in parsed.queryParametersAll.entries) {
-      if (_sensitiveQueryKeys.contains(entry.key.toLowerCase())) continue;
-      filtered[entry.key] = entry.value;
-    }
-    return Uri(
-      scheme: parsed.scheme,
-      host: parsed.host,
-      port: parsed.hasPort ? parsed.port : null,
-      path: parsed.path,
-      queryParameters: filtered.isNotEmpty ? filtered : null,
-    ).toString();
-  }
+  static String? sanitizeHttpUri(String? raw) => sanitizeSyncHttpUri(raw);
 
   Map<String, Object?> toJson() => {
     'title': title,
@@ -379,7 +331,9 @@ class WallpaperSyncEvent {
       throw FormatException('Unsupported wallpaper sync schema: $version');
     }
     final rawItems = json['items'] ?? payload?['items'];
-    if (rawItems is! List || rawItems.isEmpty || rawItems.length > 128) {
+    if (rawItems is! List ||
+        rawItems.isEmpty ||
+        rawItems.length > maxSyncEventItems) {
       throw const FormatException('WallpaperSyncEvent requires items');
     }
     final sentRaw =

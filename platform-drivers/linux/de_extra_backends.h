@@ -492,20 +492,32 @@ inline bool set_hyprlock_wallpaper(const std::string& image_path, std::string* e
   while (std::getline(stream, line)) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
     const std::string trimmed = trim(line);
-    if (!in_bg && trimmed.rfind("background", 0) == 0 && trimmed.find('{') != std::string::npos) {
-      in_bg = true;
-      depth = 1;
-      out << line << '\n';
-      continue;
-    }
-    if (in_bg) {
+    if (!in_bg) {
+      const size_t open_brace = trimmed.find('{');
+      if (open_brace != std::string::npos &&
+          trim(trimmed.substr(0, open_brace)) == "background") {
+        in_bg = true;
+        depth = 0;
+        for (size_t i = open_brace; i < trimmed.size(); ++i) {
+          if (trimmed[i] == '{') ++depth;
+          else if (trimmed[i] == '}') --depth;
+        }
+        if (depth <= 0) {
+          in_bg = false;
+        }
+        out << line << '\n';
+        continue;
+      }
+    } else {
       for (char ch : trimmed) {
         if (ch == '{') ++depth;
         else if (ch == '}') --depth;
       }
-      if (!updated && trimmed.rfind("path", 0) == 0 && trimmed.find('=') != std::string::npos) {
+      const size_t eq = trimmed.find('=');
+      if (!updated && eq != std::string::npos && trim(trimmed.substr(0, eq)) == "path") {
         out << "    path = " << image_path << '\n';
         updated = true;
+        if (depth <= 0) in_bg = false;
         continue;
       }
       if (depth <= 0) {
@@ -596,11 +608,37 @@ inline std::string query_gtklock_wallpaper() {
   if (config_home.empty()) return "";
   std::string content;
   if (!read_small_file(config_home / "gtklock/style.css", &content)) return "";
-  const size_t url_pos = content.find("background-image: url(");
+  const std::string start_marker = "/* still-managed-background-start */";
+  const std::string end_marker = "/* still-managed-background-end */";
+  std::string scope = content;
+  const size_t s = content.find(start_marker);
+  const size_t e = content.find(end_marker);
+  if (s != std::string::npos && e != std::string::npos && e > s) {
+    scope = content.substr(s, e - s);
+  }
+  const size_t url_pos = scope.find("background-image:");
   if (url_pos == std::string::npos) return "";
-  const size_t end_pos = content.find(')', url_pos + 22);
-  if (end_pos == std::string::npos) return "";
-  return file_path_from_uri_or_quoted(content.substr(url_pos + 22, end_pos - (url_pos + 22)));
+  const size_t paren = scope.find("url(", url_pos);
+  if (paren == std::string::npos) return "";
+  size_t pos = paren + 4;
+  while (pos < scope.size() && g_ascii_isspace(scope[pos])) ++pos;
+  if (pos >= scope.size()) return "";
+  std::string raw;
+  if (scope[pos] == '"' || scope[pos] == '\'') {
+    const char quote = scope[pos++];
+    while (pos < scope.size() && scope[pos] != quote) {
+      if (scope[pos] == '\\' && pos + 1 < scope.size()) {
+        ++pos;
+      }
+      raw += scope[pos++];
+    }
+    if (pos >= scope.size() || scope[pos] != quote) return "";
+  } else {
+    const size_t end_pos = scope.find(')', pos);
+    if (end_pos == std::string::npos) return "";
+    raw = scope.substr(pos, end_pos - pos);
+  }
+  return file_path_from_uri_or_quoted(raw);
 }
 
 inline bool set_deepin_lock_screen(const std::string& image_path, std::string* error) {

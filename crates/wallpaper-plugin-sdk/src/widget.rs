@@ -25,6 +25,19 @@ pub enum PluginKind {
     Widget,
 }
 
+impl PluginKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Source => "source",
+            Self::ImageProcessor => "image_processor",
+            Self::ContentPolicy => "content_policy",
+            Self::TextProcessor => "text_processor",
+            Self::Utility => "utility",
+            Self::Widget => "widget",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WidgetSurface {

@@ -57,6 +57,8 @@ class WallpaperDisplaysView {
   final List<WallpaperFit> availableFits;
   final String? error;
   int get displayCount => displays.length;
+  DisplayDescriptor? get primaryDisplay =>
+      displays.where((d) => d.isPrimary).firstOrNull ?? displays.firstOrNull;
   bool get canTargetIndividual =>
       displayCount > 1 && (capabilities?.perDisplay ?? false);
 }
@@ -246,7 +248,11 @@ final class WallpaperDisplays extends ChangeNotifier
     _stateChanged(notifyPersistence: notifyPersistence);
   }
 
-  void restoreBindings(Map<String, String> bindings, {String? targetId}) {
+  void restoreBindings(
+    Map<String, String> bindings, {
+    String? targetId,
+    bool notifyPersistence = true,
+  }) {
     final ids = targetId == null
         ? {..._displays.map((d) => d.id), ...bindings.keys}
         : {targetId};
@@ -258,12 +264,20 @@ final class WallpaperDisplays extends ChangeNotifier
         _bindings[id] = value;
       }
     }
-    _stateChanged();
+    _stateChanged(notifyPersistence: notifyPersistence);
   }
 
   void replaceWallpaperBindings(Map<String, String> bindings) {
     _bindings = Map.of(bindings);
     _stateChanged();
+  }
+
+  void applyRemoteStableFits(Map<String, WallpaperFit> fits) {
+    _fits = {
+      for (final entry in fits.entries)
+        if (entry.key.isNotEmpty) entry.key: entry.value,
+    };
+    _changed();
   }
 
   void removeAssets(Set<String> ids) {

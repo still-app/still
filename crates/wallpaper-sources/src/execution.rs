@@ -762,6 +762,28 @@ impl SourceContext {
         asset_id: Uuid,
         transport: T,
     ) -> Result<Value, String> {
+        match self.attempt_ensure_original_asset_with_transport(asset_id, transport)? {
+            OriginalAssetAttempt::AlreadyOriginal(value)
+            | OriginalAssetAttempt::Upgraded(value) => Ok(value),
+            OriginalAssetAttempt::PermanentFailure {
+                fallback_payload,
+                error,
+            }
+            | OriginalAssetAttempt::TransientFailure {
+                fallback_payload,
+                error,
+            } => match fallback_payload {
+                Some(value) => Ok(value),
+                None => Err(error),
+            },
+        }
+    }
+
+    fn attempt_ensure_original_asset_with_transport<T: HttpTransport>(
+        &self,
+        asset_id: Uuid,
+        transport: T,
+    ) -> Result<OriginalAssetAttempt, String> {
         let mut asset = self
             .database
             .asset(asset_id)
@@ -773,55 +795,32 @@ impl SourceContext {
             .get("download.is_preview")
             .and_then(|value| value.as_bool())
             == Some(true);
-        let legacy_unsplash = download_cache::is_legacy_low_res_unsplash(&asset);
-        if !is_preview && !legacy_unsplash && local_exists {
-            return Ok(json!({
+        if !is_preview && local_exists {
+            return Ok(OriginalAssetAttempt::AlreadyOriginal(json!({
                 "assetId": asset.id,
                 "localPath": asset.local_path,
                 "upgraded": false,
-            }));
+            })));
         }
-
-        let synthesized_unsplash =
-            if !asset.metadata.contains_key("download.original") && legacy_unsplash {
-                asset
-                    .metadata
-                    .get("download.url")
-                    .and_then(|v| v.as_str())
-                    .and_then(|u| Url::parse(u).ok())
-                    .map(|mut url| {
-                        url.query_pairs_mut()
-                            .append_pair("fm", "jpg")
-                            .append_pair("q", "85")
-                            .append_pair("w", "3840")
-                            .append_pair("fit", "max");
-                        serde_json::Map::from_iter([
-                            ("url".into(), json!(url.as_str())),
-                            ("mime_type".into(), json!("image/jpeg")),
-                        ])
-                    })
-            } else {
-                None
-            };
 
         let Some(original) = asset
             .metadata
             .get("download.original")
             .and_then(|value| value.as_object())
             .cloned()
-            .or(synthesized_unsplash)
         else {
-            if local_exists {
-                return Ok(json!({
-                    "assetId": asset.id,
-                    "localPath": asset.local_path,
-                    "upgraded": false,
-                }));
-            }
-            return Err(
-                "Original wallpaper download metadata is missing and local file is unavailable"
-                    .into(),
-            );
+            return Ok(OriginalAssetAttempt::PermanentFailure {
+                fallback_payload: local_exists.then(|| {
+                    json!({
+                        "assetId": asset.id,
+                        "localPath": asset.local_path,
+                        "upgraded": false,
+                    })
+                }),
+                error:
+                    "Original wallpaper download metadata is missing and local file is unavailable"
+                        .into(),
+            });
         };
 
         let Some(parsed_url) = original
@@ -831,16 +830,23 @@ impl SourceContext {
             .filter(|value| !value.is_empty())
             .and_then(|value| Url::parse(value).ok())
         else {
-            if local_exists {
-                return Ok(json!({
-                    "assetId": asset.id,
-                    "localPath": asset.local_path,
-                    "upgraded": false,
-                    "fallback": true,
-                    "error": "Original wallpaper URL is invalid",
-                }));
-            }
-            return Err("Original wallpaper URL is missing or invalid".into());
+            let err = if local_exists {
+                "Original wallpaper URL is invalid"
+            } else {
+                "Original wallpaper URL is missing or invalid"
+            };
+            return Ok(OriginalAssetAttempt::PermanentFailure {
+                fallback_payload: local_exists.then(|| {
+                    json!({
+                        "assetId": asset.id,
+                        "localPath": asset.local_path,
+                        "upgraded": false,
+                        "fallback": true,
+                        "error": err,
+                    })
+                }),
+                error: err.into(),
+            });
         };
 
         let variant = WallpaperVariant {
@@ -904,16 +910,20 @@ impl SourceContext {
             .unwrap_or(plugin_id.as_str());
         let proxy = match self.proxy(use_proxy) {
             Ok(proxy) => proxy,
-            Err(error) if local_exists => {
-                return Ok(json!({
-                    "assetId": asset.id,
-                    "localPath": asset.local_path,
-                    "upgraded": false,
-                    "fallback": true,
-                    "error": error,
-                }));
+            Err(error) => {
+                return Ok(OriginalAssetAttempt::TransientFailure {
+                    fallback_payload: local_exists.then(|| {
+                        json!({
+                            "assetId": asset.id,
+                            "localPath": asset.local_path,
+                            "upgraded": false,
+                            "fallback": true,
+                            "error": error,
+                        })
+                    }),
+                    error,
+                });
             }
-            Err(error) => return Err(error),
         };
 
         let mut options = ImportOptions::new(self.paths.source_files.join(cache_bucket));
@@ -935,16 +945,29 @@ impl SourceContext {
             proxy.as_ref(),
         ) {
             Ok(downloaded) => downloaded,
-            Err(error) if local_exists => {
-                return Ok(json!({
-                    "assetId": asset.id,
-                    "localPath": asset.local_path,
-                    "upgraded": false,
-                    "fallback": true,
-                    "error": message(error),
-                }));
+            Err(error) => {
+                let err_message = message(&error);
+                let fallback_payload = local_exists.then(|| {
+                    json!({
+                        "assetId": asset.id,
+                        "localPath": asset.local_path,
+                        "upgraded": false,
+                        "fallback": true,
+                        "error": err_message,
+                    })
+                });
+                return Ok(if is_permanent_host_error(&error) {
+                    OriginalAssetAttempt::PermanentFailure {
+                        fallback_payload,
+                        error: err_message,
+                    }
+                } else {
+                    OriginalAssetAttempt::TransientFailure {
+                        fallback_payload,
+                        error: err_message,
+                    }
+                });
             }
-            Err(error) => return Err(message(error)),
         };
 
         asset.local_path = downloaded.local_path;
@@ -966,16 +989,13 @@ impl SourceContext {
             asset.metadata.insert("download.url".into(), url);
         }
         if let Some(direct_url) = downloaded.metadata.get("download.direct_url").cloned() {
-            asset.metadata.insert("download.direct_url".into(), direct_url);
+            asset
+                .metadata
+                .insert("download.direct_url".into(), direct_url);
         }
         asset
             .metadata
             .insert("download.quality".into(), json!(DownloadQuality::Original));
-        if legacy_unsplash {
-            asset
-                .metadata
-                .insert("download.unsplash_upgraded".into(), json!(true));
-        }
         asset.metadata.remove("download.is_preview");
         asset.metadata.remove("download.original");
         download_cache::Selection::new(&variant, DownloadQuality::Original).record(&mut asset);
@@ -1004,13 +1024,13 @@ impl SourceContext {
         }
         asset.updated_at = Utc::now();
         self.database.upsert_asset(&asset).map_err(message)?;
-        Ok(json!({
+        Ok(OriginalAssetAttempt::Upgraded(json!({
             "assetId": asset.id,
             "localPath": asset.local_path,
             "width": asset.width,
             "height": asset.height,
             "upgraded": true,
-        }))
+        })))
     }
 
     fn resolve_asset_metadata(&self, asset_id: Uuid) -> Result<Value, String> {
@@ -1030,7 +1050,12 @@ impl SourceContext {
         if asset.deleted_at.is_some() {
             return Err("Wallpaper asset has been deleted".to_string());
         }
-        if asset.metadata.get("detail.resolved").and_then(Value::as_bool) == Some(true) {
+        if asset
+            .metadata
+            .get("detail.resolved")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
             return Ok(json!({
                 "assetId": asset.id,
                 "resolved": false,
@@ -1103,13 +1128,6 @@ impl SourceContext {
         }
         if resolved.description.is_some() {
             asset.description = resolved.description;
-        } else if plugin_id == "org.wallpaper.source.wallhaven"
-            && asset
-                .description
-                .as_deref()
-                .is_some_and(|desc| matches!(desc.trim(), "general" | "anime" | "people"))
-        {
-            asset.description = None;
         }
         if !resolved.tags.is_empty() {
             asset.tags = resolved.tags;
@@ -1124,7 +1142,10 @@ impl SourceContext {
                     .author
                     .as_ref()
                     .and_then(|author| author.url.as_ref().map(ToString::to_string)),
-                license: resolved.license.as_ref().map(|license| license.name.clone()),
+                license: resolved
+                    .license
+                    .as_ref()
+                    .map(|license| license.name.clone()),
                 license_url: resolved
                     .license
                     .as_ref()
@@ -1136,14 +1157,6 @@ impl SourceContext {
         };
         if resolved_attribution.is_some() {
             asset.attribution = resolved_attribution;
-        } else if plugin_id == "org.wallpaper.source.wallhaven"
-            && asset.attribution.as_ref().is_some_and(|attr| {
-                attr.author.is_none()
-                    && attr.license.is_none()
-                    && attr.text.as_deref() == Some("Source: Wallhaven")
-            })
-        {
-            asset.attribution = None;
         }
         for (key, value) in resolved.metadata {
             asset.metadata.insert(key, value);
@@ -1161,6 +1174,18 @@ impl SourceContext {
     }
 
     fn upgrade_low_res_assets(&self, retire_unupgradable: bool) -> Result<Value, String> {
+        self.upgrade_low_res_assets_with_transport(retire_unupgradable, || UreqTransport)
+    }
+
+    pub(super) fn upgrade_low_res_assets_with_transport<F, T>(
+        &self,
+        retire_unupgradable: bool,
+        transport_factory: F,
+    ) -> Result<Value, String>
+    where
+        F: Fn() -> T + Sync,
+        T: HttpTransport,
+    {
         let active_assets: Vec<wallpaper_core::Asset> = self
             .database
             .list_assets()
@@ -1185,7 +1210,6 @@ impl SourceContext {
                     .get("download.is_preview")
                     .and_then(|value| value.as_bool())
                     == Some(true)
-                    || download_cache::is_legacy_low_res_unsplash(asset)
             })
             .map(|asset| asset.id)
             .collect();
@@ -1205,13 +1229,20 @@ impl SourceContext {
             let cursor = AtomicUsize::new(0);
             let outcomes: Mutex<Vec<(Uuid, UpgradeOutcome)>> =
                 Mutex::new(Vec::with_capacity(candidates.len()));
+            let worker_error: Mutex<Option<String>> = Mutex::new(None);
             let paths = &self.paths;
             std::thread::scope(|scope| {
                 for _ in 0..workers {
                     scope.spawn(|| {
-                        let Ok(database) = wallpaper_storage::Database::open(&paths.database)
-                        else {
-                            return;
+                        let database = match wallpaper_storage::Database::open(&paths.database) {
+                            Ok(database) => database,
+                            Err(error) => {
+                                let mut slot = worker_error.lock().expect("worker error poisoned");
+                                if slot.is_none() {
+                                    *slot = Some(message(error));
+                                }
+                                return;
+                            }
                         };
                         let ctx = SourceContext {
                             paths: paths.clone(),
@@ -1223,33 +1254,19 @@ impl SourceContext {
                                 break;
                             }
                             let asset_id = candidates[slot];
-                            let outcome = match ctx.ensure_original_asset(asset_id) {
-                                Ok(value) => {
-                                    if value.get("upgraded").and_then(|v| v.as_bool()) == Some(true)
-                                    {
-                                        UpgradeOutcome::Upgraded
-                                    } else if let Some(err) =
-                                        value.get("error").and_then(|v| v.as_str())
-                                    {
-                                        if is_permanent_upgrade_failure(err) {
-                                            UpgradeOutcome::PermanentFailure
-                                        } else {
-                                            UpgradeOutcome::TransientFailure
-                                        }
-                                    } else if value.get("fallback").and_then(|v| v.as_bool())
-                                        == Some(true)
-                                    {
-                                        UpgradeOutcome::TransientFailure
-                                    } else {
-                                        UpgradeOutcome::PermanentFailure
-                                    }
+                            let outcome = match ctx.attempt_ensure_original_asset_with_transport(
+                                asset_id,
+                                transport_factory(),
+                            ) {
+                                Ok(
+                                    OriginalAssetAttempt::Upgraded(_)
+                                    | OriginalAssetAttempt::AlreadyOriginal(_),
+                                ) => UpgradeOutcome::Upgraded,
+                                Ok(OriginalAssetAttempt::PermanentFailure { .. }) => {
+                                    UpgradeOutcome::PermanentFailure
                                 }
-                                Err(err) => {
-                                    if is_permanent_upgrade_failure(&err) {
-                                        UpgradeOutcome::PermanentFailure
-                                    } else {
-                                        UpgradeOutcome::TransientFailure
-                                    }
+                                Ok(OriginalAssetAttempt::TransientFailure { .. }) | Err(_) => {
+                                    UpgradeOutcome::TransientFailure
                                 }
                             };
                             outcomes
@@ -1260,6 +1277,9 @@ impl SourceContext {
                     });
                 }
             });
+            if let Some(error) = worker_error.into_inner().expect("worker error poisoned") {
+                return Err(error);
+            }
             let results = outcomes.into_inner().expect("upgrade results poisoned");
             let mut recorded: HashSet<Uuid> = HashSet::with_capacity(results.len());
             for (asset_id, outcome) in results {
@@ -1580,16 +1600,30 @@ impl SourceContext {
     }
 }
 
-fn is_permanent_upgrade_failure(error: &str) -> bool {
-    let lower = error.to_ascii_lowercase();
-    lower.contains("404")
-        || lower.contains("410")
-        || lower.contains("not found")
-        || lower.contains("no original")
-        || lower.contains("url is invalid")
-        || lower.contains("url is missing")
-        || lower.contains("metadata is missing")
-        || lower.contains("unsupported")
+enum OriginalAssetAttempt {
+    AlreadyOriginal(Value),
+    Upgraded(Value),
+    PermanentFailure {
+        fallback_payload: Option<Value>,
+        error: String,
+    },
+    TransientFailure {
+        fallback_payload: Option<Value>,
+        error: String,
+    },
+}
+
+fn is_permanent_host_error(error: &HostError) -> bool {
+    matches!(
+        error,
+        HostError::DownloadHttpStatus {
+            status: 404 | 410,
+            ..
+        } | HostError::HttpStatus(404 | 410)
+            | HostError::InvalidDownloadUrl(_)
+            | HostError::InvalidImage(_)
+            | HostError::NoUsableVariant
+    )
 }
 
 fn normalize_sha256_hex(raw: &str) -> Option<String> {

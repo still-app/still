@@ -38,6 +38,7 @@ final class SelectionEffectsCoordinator {
     required this.notifySyncIfInitialized,
     required this.notifyHost,
     required this.recordError,
+    this.pluginSupportsResolve,
   });
 
   final LibraryWorkspaceController library;
@@ -56,6 +57,7 @@ final class SelectionEffectsCoordinator {
   final VoidCallback notifySyncIfInitialized;
   final VoidCallback notifyHost;
   final void Function(String component, String event, Object error) recordError;
+  final bool Function(String pluginId)? pluginSupportsResolve;
 
   final ValueNotifier<int> _galleryRevision = ValueNotifier(0);
   final ValueNotifier<int> _detailRevision = ValueNotifier(0);
@@ -166,18 +168,18 @@ final class SelectionEffectsCoordinator {
     );
   }
 
+  static void _recordBoundedChecked(Set<String> checked, String id) {
+    if (checked.length >= 512) {
+      checked.remove(checked.first);
+    }
+    checked.add(id);
+  }
+
   void _maybeUpgradeSelectedAsset(WallpaperAsset? asset) {
     if (!isInitializationComplete() || isDisposed() || !coreBridge.available) {
       return;
     }
-    if (asset == null || !isCoreAssetId(asset.id)) return;
-    final needsUpgrade =
-        asset.isPreview ||
-        (asset.sourcePluginId == WallpaperSource.unsplash.name &&
-            asset.width > 0 &&
-            asset.width <= 1080 &&
-            asset.height <= 1080);
-    if (!needsUpgrade) return;
+    if (asset == null || !isCoreAssetId(asset.id) || !asset.isPreview) return;
     if (_upgradingOriginalIds.contains(asset.id) ||
         _checkedOriginalIds.contains(asset.id)) {
       return;
@@ -186,10 +188,10 @@ final class SelectionEffectsCoordinator {
     unawaited(() async {
       try {
         await downloadPolicy.check();
-        _checkedOriginalIds.add(asset.id);
         await wallpaperService.ensureOriginal?.call(asset.id);
+        _recordBoundedChecked(_checkedOriginalIds, asset.id);
       } catch (_) {
-        // Offline, Wi-Fi-only paused, or unavailable original retains preview.
+        // Offline, Wi-Fi-only paused, or transient error keeps asset retryable.
       } finally {
         _upgradingOriginalIds.remove(asset.id);
       }
@@ -201,8 +203,10 @@ final class SelectionEffectsCoordinator {
       return;
     }
     if (asset == null || !isCoreAssetId(asset.id)) return;
-    if (asset.sourcePluginId != 'org.wallpaper.source.wallhaven' ||
-        asset.tags.isNotEmpty) {
+    final pluginId = asset.sourcePluginId;
+    if (pluginId == null ||
+        asset.detailResolved ||
+        !(pluginSupportsResolve?.call(pluginId) ?? false)) {
       return;
     }
     if (_resolvingMetadataIds.contains(asset.id) ||
@@ -213,13 +217,13 @@ final class SelectionEffectsCoordinator {
     unawaited(() async {
       try {
         await downloadPolicy.check();
-        _checkedMetadataIds.add(asset.id);
         final result = await coreBridge.resolveAssetMetadata(asset.id);
+        _recordBoundedChecked(_checkedMetadataIds, asset.id);
         if (result['resolved'] == true && !isDisposed()) {
           unawaited(library.refreshSources());
         }
       } catch (_) {
-        // Offline, Wi-Fi-only paused, or rate-limited retains existing metadata.
+        // Offline, Wi-Fi-only paused, or rate-limited retains existing metadata for retry.
       } finally {
         _resolvingMetadataIds.remove(asset.id);
       }

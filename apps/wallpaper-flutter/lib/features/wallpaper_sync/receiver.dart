@@ -413,7 +413,8 @@ class WallpaperSyncReceiver {
     final itemId = item.metadata.sourceItemId;
     if (pluginId != null && itemId != null) {
       for (final asset in assets) {
-        if (asset.sourcePluginId == pluginId && asset.id == itemId) {
+        if (asset.sourcePluginId == pluginId &&
+            (asset.sourceItemId == itemId || asset.id == itemId)) {
           return asset;
         }
       }

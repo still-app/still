@@ -308,13 +308,8 @@ impl<T: HttpTransport, S: SecretProvider> SourceHost<T, S> {
                     manifest.network.max_retries,
                 )
             };
-            let resp = self.execute_with_retry(
-                manifest,
-                &download_request,
-                timeout,
-                max_retries,
-                proxy,
-            )?;
+            let resp =
+                self.execute_with_retry(manifest, &download_request, timeout, max_retries, proxy)?;
             if matches!(resp.status, 301 | 302 | 303 | 307 | 308)
                 && hops < MAX_IMAGE_REDIRECTS
                 && let Some(raw_location) = resp.location.as_deref()

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use wallpaper_core::{PortablePaths, SourceInstance};
 use wallpaper_plugin_registry::PluginRegistry;
-use wallpaper_plugin_sdk::SourcePlugin;
+use wallpaper_plugin_sdk::{PluginKind, SourcePlugin};
 use wallpaper_storage::Database;
 
 mod activation;
@@ -26,6 +26,7 @@ mod validation;
 
 pub use activation::plugin_enabled;
 pub use commands::Command;
+pub use installation::cleanup_uninstalled_plugin;
 type Config = BTreeMap<String, Value>;
 
 pub fn execute(root: PathBuf, command: Command) -> Result<Value, String> {
@@ -86,16 +87,9 @@ impl SourceContext {
 }
 
 fn utility_plugin(plugin: &dyn SourcePlugin) -> bool {
-    plugin.ui().is_some()
-        && plugin.capabilities() == wallpaper_plugin_sdk::SourceCapabilities::default()
-        && plugin.image_processor().is_none()
-        && plugin.content_policy().is_none()
-        && plugin.text_processor().is_none()
+    plugin.kind() == PluginKind::Utility
 }
 
 fn is_source_plugin(plugin: &dyn SourcePlugin) -> bool {
-    plugin.image_processor().is_none()
-        && plugin.content_policy().is_none()
-        && plugin.text_processor().is_none()
-        && !utility_plugin(plugin)
+    plugin.kind() == PluginKind::Source
 }

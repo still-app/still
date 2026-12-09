@@ -105,6 +105,7 @@ class SyncHttpTransport {
     required String deviceId,
     required String clientVersion,
     Map<String, Object?>? p2pMetadata,
+    bool reactivate = false,
   }) async {
     await requestJson(
       'PUT',
@@ -115,6 +116,7 @@ class SyncHttpTransport {
         'platform': Platform.operatingSystem,
         'clientVersion': clientVersion,
         if (p2pMetadata != null) 'p2pMetadata': p2pMetadata,
+        if (reactivate) 'reactivate': true,
       },
     );
   }

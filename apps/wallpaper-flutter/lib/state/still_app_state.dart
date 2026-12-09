@@ -212,6 +212,8 @@ class StillAppState extends ChangeNotifier {
       },
       onDesktopApplied: (asset, {displayId}) =>
           _wiring.handleLocalDesktopApplied(asset, displayId: displayId),
+      onDesktopRestored: (asset, {displayId}) =>
+          _wiring.handleLocalDesktopRestored(asset, displayId: displayId),
       rotationInterval: () => automationWorkspace.view.interval,
     );
     _sessionReady = true;
@@ -303,6 +305,9 @@ class StillAppState extends ChangeNotifier {
         automation: automationWorkspace,
         sources: sourcesWorkspace,
         settings: settingsWorkspace,
+        localDeviceId: () => resolvedSyncService is SyncDataService
+            ? resolvedSyncService.deviceId
+            : null,
         persist: () => _persistence.flush(),
       ),
       onPreferencesChanged: (_) => _persistence.scheduleSettings(),
@@ -316,6 +321,11 @@ class StillAppState extends ChangeNotifier {
         ),
       ),
     );
+    wallpaperSession.processing.onPreferencesChanged = () {
+      if (!_disposed && initializationComplete) {
+        accountWorkspace.notifyLocalChange();
+      }
+    };
     wallpaperSync = buildWallpaperSyncController(
       paths: _wallpaperService.paths,
       syncService: resolvedSyncService,
@@ -323,6 +333,7 @@ class StillAppState extends ChangeNotifier {
       library: library,
       wallpaperSession: wallpaperSession,
       lastManualApplyUtc: () => _lastManualDesktopApplyUtc,
+      isAutoRotationEnabled: () => automationWorkspace.view.enabled,
       onSyncedDesktopApplied: runtime.deferNextRotation,
       downloadPolicy: _downloadPolicy,
     );
@@ -390,6 +401,9 @@ class StillAppState extends ChangeNotifier {
       },
       notifyHost: _notifyIfActive,
       recordError: _recordError,
+      pluginSupportsResolve: (pluginId) => pluginsWorkspace.sourcePlugins.any(
+        (plugin) => plugin.id == pluginId && plugin.supportsResolve,
+      ),
     )..bind();
     _wiring = CrossDomainWiring(
       library: library,
@@ -531,9 +545,8 @@ class StillAppState extends ChangeNotifier {
 
   (int, int) _primaryDisplaySize() {
     if (!_sessionReady) return (0, 0);
-    final displays = wallpaperSession.displays.view.displays;
-    if (displays.isEmpty) return (0, 0);
-    final p = displays.first;
+    final p = wallpaperSession.displays.view.primaryDisplay;
+    if (p == null) return (0, 0);
     return (p.width ?? 0, p.height ?? 0);
   }
 

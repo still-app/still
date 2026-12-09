@@ -16,4 +16,5 @@ wallpaper-platform = { path = "../../crates/wallpaper-platform" }
 wallpaper-plugin-registry = { path = "../../crates/wallpaper-plugin-registry" }
 wallpaper-plugin-sdk = { path = "../../crates/wallpaper-plugin-sdk" }
 wallpaper-source-host = { path = "../../crates/wallpaper-source-host" }
+wallpaper-sources = { path = "../../crates/wallpaper-sources" }
 wallpaper-storage = { path = "../../crates/wallpaper-storage" }

@@ -4,6 +4,7 @@ use serde::Deserialize;
 use url::Url;
 use wallpaper_plugin_sdk::{
     Author, ContentRating, License, PluginError, WallpaperItem, WallpaperPage, WallpaperVariant,
+    deterministic_shuffle, strip_html_to_plain_text,
 };
 
 #[derive(Debug, Deserialize)]
@@ -95,6 +96,7 @@ pub(crate) fn parse_wikimedia_category_json(
     body: &[u8],
     limit: usize,
     random_seed: u64,
+    provider_id: &str,
 ) -> Result<WallpaperPage, PluginError> {
     let payload: CommonsResponse = serde_json::from_slice(body)
         .map_err(|error| PluginError::InvalidResponse(error.to_string()))?;
@@ -136,8 +138,8 @@ pub(crate) fn parse_wikimedia_category_json(
                 .and_then(|raw| Url::parse(raw).ok())
                 .filter(|url| url.scheme() == "https")
                 .map(|url| WallpaperVariant {
+                    mime_type: infer_image_mime(&url),
                     url,
-                    mime_type: Some("image/jpeg".into()),
                     width: info.thumbwidth,
                     height: info.thumbheight,
                     file_size: None,
@@ -198,7 +200,7 @@ pub(crate) fn parse_wikimedia_category_json(
                 variants,
                 metadata: BTreeMap::from([(
                     "mediarss.provider".into(),
-                    serde_json::json!("wikimedia_featured"),
+                    serde_json::json!(provider_id),
                 )]),
             });
         }
@@ -214,40 +216,18 @@ pub(crate) fn parse_wikimedia_category_json(
     Ok(WallpaperPage { items, next_cursor })
 }
 
-fn deterministic_shuffle<T>(items: &mut [T], seed: u64) {
-    let mut state = seed;
-    for upper in (1..items.len()).rev() {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut value = state;
-        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        value ^= value >> 31;
-        items.swap(upper, value as usize % (upper + 1));
+fn infer_image_mime(url: &Url) -> Option<String> {
+    let ext = url.path().rsplit('.').next()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" => Some("image/jpeg".into()),
+        "png" => Some("image/png".into()),
+        "webp" => Some("image/webp".into()),
+        _ => None,
     }
 }
 
 fn meta_text(map: &BTreeMap<String, ExtMetaValue>, key: &str) -> Option<String> {
     let raw = map.get(key)?.value.as_ref()?.as_str()?;
-    let stripped = strip_html(raw);
-    let collapsed = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    let collapsed = strip_html_to_plain_text(raw);
     (!collapsed.is_empty()).then_some(collapsed)
-}
-
-fn strip_html(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut in_tag = false;
-    for ch in input.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => {
-                in_tag = false;
-                out.push(' ');
-            }
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
-    }
-    quick_xml::escape::unescape(&out)
-        .map(|value| value.into_owned())
-        .unwrap_or(out)
 }

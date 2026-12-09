@@ -85,11 +85,14 @@ fn resolve_paths(options: &CliOptions) -> Result<PortablePaths, String> {
 
 #[cfg(not(windows))]
 fn run_headless(paths: PortablePaths) -> Result<(), String> {
-    let service = DaemonService::new(paths);
+    let service = DaemonService::new(paths.clone());
     loop {
         let next = match service.run_event(RuleEvent::Timer, false) {
             Ok(outcome) => outcome.next_check_seconds,
-            Err(_) => 60,
+            Err(err) => {
+                service::log_daemon_error(&paths, "headless_timer", &err);
+                60
+            }
         };
         std::thread::sleep(std::time::Duration::from_secs(next.clamp(1, 3600)));
     }
@@ -106,8 +109,9 @@ fn main() {
         std::process::exit(1);
     };
     if options.check_once {
-        let service = DaemonService::new(paths);
-        if service.run_event(RuleEvent::Timer, false).is_err() {
+        let service = DaemonService::new(paths.clone());
+        if let Err(err) = service.run_event(RuleEvent::Timer, false) {
+            service::log_daemon_error(&paths, "check_once", &err);
             std::process::exit(1);
         }
         return;
@@ -115,7 +119,8 @@ fn main() {
 
     #[cfg(windows)]
     {
-        if windows_daemon::run(paths, options.chinese).is_err() {
+        if let Err(err) = windows_daemon::run(paths.clone(), options.chinese) {
+            service::log_daemon_error(&paths, "windows_daemon", &err);
             std::process::exit(1);
         }
     }

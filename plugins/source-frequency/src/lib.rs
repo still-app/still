@@ -18,7 +18,7 @@ impl Plugin for SourceFrequencyPlugin {
             "Choose how often each source appears in the mixed gallery",
             std::iter::empty::<String>(),
         );
-        manifest.api_version = "1.11.0".into();
+        manifest.api_version = CONTENT_MEMBERSHIP_API_VERSION.into();
         manifest
     }
     fn config_schema(&self) -> ConfigSchema {

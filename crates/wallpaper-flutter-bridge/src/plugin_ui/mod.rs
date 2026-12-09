@@ -9,8 +9,8 @@ use std::{
 };
 use wallpaper_plugin_registry::PluginRegistry;
 use wallpaper_plugin_sdk::{
-    ConfigFieldKind, SourceCapabilities, SourcePlugin, UiActionRequest, UiActionResult,
-    UiExtension, ui_action_available, ui_default_config, validate_ui_config, validate_ui_field,
+    ConfigFieldKind, SourcePlugin, UiActionRequest, UiActionResult, UiExtension,
+    ui_action_available, ui_default_config, validate_ui_config, validate_ui_field,
 };
 
 const SETTING: &str = "plugin_ui.preferences";
@@ -87,12 +87,7 @@ fn require_revision(entry: &Entry, expected: &str) -> Result<(), String> {
     }
 }
 fn utility(plugin: &dyn SourcePlugin) -> bool {
-    plugin.ui().is_some()
-        && plugin.capabilities() == SourceCapabilities::default()
-        && plugin.image_processor().is_none()
-        && plugin.text_processor().is_none()
-        && plugin.content_policy().is_none()
-        && plugin.widget().is_none()
+    plugin.kind() == wallpaper_plugin_sdk::PluginKind::Utility
 }
 fn installed(root: &Path, id: &str) -> Result<Arc<dyn SourcePlugin>, String> {
     let plugin = PluginRegistry::discover_selected(

@@ -53,6 +53,7 @@ final class AccountWorkspaceController extends ChangeNotifier {
   final Set<Future<void>> _pending = {};
   Timer? _checkoutPollTimer;
   int _checkoutPollTicks = 0;
+  DateTime? _lastResumeBillingRefreshAt;
   bool get checkoutPolling => _checkoutPollTimer != null;
   Future<T> _track<T>(Future<T> operation) {
     final settled = operation.then<void>(
@@ -248,6 +249,7 @@ final class AccountWorkspaceController extends ChangeNotifier {
 
   Future<void> _afterSignIn() async {
     _stopCheckoutPolling();
+    _lastResumeBillingRefreshAt = null;
     _replication.reset();
     _tools.clear();
     await _tools.initialize();
@@ -274,6 +276,7 @@ final class AccountWorkspaceController extends ChangeNotifier {
   Future<void> _signOut() async {
     if (!accepting || _session.busy) return;
     _stopCheckoutPolling();
+    _lastResumeBillingRefreshAt = null;
     _replication.cancel();
     await _replication.pending;
     if (await _session.signOut()) {
@@ -389,6 +392,13 @@ final class AccountWorkspaceController extends ChangeNotifier {
         (_checkoutPollTimer != null ||
             _tools.billing?.checkoutPending == true ||
             billingSupported)) {
+      final now = DateTime.now();
+      if (_lastResumeBillingRefreshAt != null &&
+          now.difference(_lastResumeBillingRefreshAt!) <
+              const Duration(seconds: 15)) {
+        return;
+      }
+      _lastResumeBillingRefreshAt = now;
       unawaited(refreshBilling(silent: true));
     }
   }

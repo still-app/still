@@ -6,20 +6,7 @@ import 'package:flutter/foundation.dart';
 class WallpaperSource {
   const WallpaperSource(this.name, this.label);
 
-  static const local = WallpaperSource('local', '本地');
-  static const unsplash = WallpaperSource(
-    'org.wallpaper.source.unsplash',
-    'Unsplash',
-  );
-  static const artStation = WallpaperSource(
-    'org.wallpaper.source.artstation',
-    'ArtStation',
-  );
-  static const earthView = WallpaperSource(
-    'org.wallpaper.source.google-earth-view',
-    'Google Earth View',
-  );
-  static const values = [local, unsplash, artStation, earthView];
+  static const local = WallpaperSource('local', 'Local');
 
   final String name;
   final String label;
@@ -49,6 +36,7 @@ class WallpaperAsset {
     required this.palette,
     this.thumbnailPath,
     this.sourcePluginId,
+    this.sourceItemId,
     this.sourceInstanceId,
     this.sourceInstanceIds = const [],
     this.contentHash,
@@ -60,6 +48,7 @@ class WallpaperAsset {
     this.tileAspectRatio = 1.4,
     this.favorite = false,
     this.isPreview = false,
+    this.detailResolved = false,
   });
 
   final String id;
@@ -69,6 +58,7 @@ class WallpaperAsset {
   final String? downloadUrl;
   final WallpaperSource source;
   final String? sourcePluginId;
+  final String? sourceItemId;
   final String? sourceInstanceId;
   final List<String> sourceInstanceIds;
   final String? contentHash;
@@ -88,9 +78,10 @@ class WallpaperAsset {
   final double tileAspectRatio;
   final bool favorite;
   final bool isPreview;
+  final bool detailResolved;
 
   String get resolution => '$width × $height';
-  double get aspectRatio => width / height;
+  double get aspectRatio => height <= 0 ? 1.0 : width / height;
 
   static String formatFileSize(int bytes) {
     const megabyte = 1024 * 1024;
@@ -118,6 +109,7 @@ class WallpaperAsset {
     String? location,
     DateTime? createdAt,
     bool? isPreview,
+    bool? detailResolved,
   }) {
     return WallpaperAsset(
       id: id,
@@ -127,6 +119,7 @@ class WallpaperAsset {
       downloadUrl: downloadUrl ?? this.downloadUrl,
       source: source,
       sourcePluginId: sourcePluginId,
+      sourceItemId: sourceItemId,
       sourceInstanceId: clearSourceInstance
           ? null
           : sourceInstanceId ?? this.sourceInstanceId,
@@ -152,6 +145,7 @@ class WallpaperAsset {
       tileAspectRatio: tileAspectRatio,
       favorite: favorite ?? this.favorite,
       isPreview: isPreview ?? this.isPreview,
+      detailResolved: detailResolved ?? this.detailResolved,
     );
   }
 }

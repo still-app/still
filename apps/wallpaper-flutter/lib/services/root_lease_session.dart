@@ -125,17 +125,22 @@ final class RootLeaseSession {
     _profile = null;
     var expected = previous.epoch;
     _Lease? exclusive;
+    var actionSucceeded = false;
     try {
       await _release(previous);
       exclusive = await _acquire('exclusive', expectedEpoch: expected);
       expected = exclusive.epoch;
-      return await runZoned(action, zoneValues: {_scopeKey: exclusive});
+      final result = await runZoned(action, zoneValues: {_scopeKey: exclusive});
+      actionSucceeded = true;
+      return result;
     } finally {
       try {
         if (exclusive != null) await _release(exclusive);
         // Detect another process restoring data in either handoff gap. Old
         // in-memory services must never resume over that newer data.
         _profile = await _acquire('shared', expectedEpoch: expected);
+      } catch (_) {
+        if (actionSucceeded) rethrow;
       } finally {
         _transitioning = false;
       }

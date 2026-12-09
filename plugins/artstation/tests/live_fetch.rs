@@ -27,7 +27,7 @@ fn fetch_live(req: &HostHttpRequest) -> HostHttpResponse {
         .unwrap();
     HostHttpResponse {
         status,
-        content_type: Some("application/rss+xml".into()),
+        content_type: Some("application/json".into()),
         body: raw[..split].to_vec(),
     }
 }
@@ -64,7 +64,7 @@ fn verify_image_reachable(url: &str) {
 }
 
 #[test]
-#[ignore = "hits live ArtStation artwork.rss feed"]
+#[ignore = "hits live ArtStation Environment Concept Art community JSON feed"]
 fn live_zero_config_artstation_returns_reachable_wallpapers() {
     let plugin = ArtStationPlugin;
     let req = SourceRequest {

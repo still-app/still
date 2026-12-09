@@ -72,8 +72,7 @@ class _FakeBridge implements CoreBridge {
                   'description': 'Test plugin',
                   'allowed_hosts': const <String>[],
                 },
-                'logo_data_url':
-                    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAkklEQVR4nO3QuxVAAAAEQV3oQKB3tShBKZQg8J71mWDzuxnGad7/3FAPqANQD6gDUA+oA1APqANQD6gDUA+oex3Asq2nAQAAAAAAAAAAAAAA4HkAVw8AAAAAAAAAAAAAABAB1AcAAAAAAAAAAAAAAAAAAAAAAPcDfC0A9YA6APWAOgD1gDoA9YA6APWAOgD1gLoDDqsDDRtZxGwAAAAASUVORK5CYII=',
+                'logo_data_url': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAkklEQVR4nO3QuxVAAAAEQV3oQKB3tShBKZQg8J71mWDzuxnGad7/3FAPqANQD6gDUA+oA1APqANQD6gDUA+oex3Asq2nAQAAAAAAAAAAAAAA4HkAVw8AAAAAAAAAAAAAABAB1AcAAAAAAAAAAAAAAAAAAAAAAPcDfC0A9YA6APWAOgD1gDoA9YA6APWAOgD1gLoDDqsDDRtZxGwAAAAASUVORK5CYII=',
                 'capabilities': {
                   'list': true,
                   'search': false,
@@ -177,109 +176,106 @@ Future<(PluginsWorkspaceController, SourceManager, Directory)> _buildHarness(
 }
 
 void main() {
-  test(
-    'bootstraps Bing, Wikimedia Featured, Wallhaven, Google Earth View, and NASA APOD once on a fresh profile',
-    () async {
-      final bridge = _FakeBridge();
-      final (plugins, sources, dir) = await _buildHarness(bridge);
-      addTearDown(() async {
-        plugins.dispose();
-        sources.dispose();
-        await dir.delete(recursive: true);
-      });
+  test('bootstraps Bing, Wikimedia Featured, Wallhaven, Google Earth View, and NASA APOD once on a fresh profile', () async {
+    final bridge = _FakeBridge();
+    final (plugins, sources, dir) = await _buildHarness(bridge);
+    addTearDown(() async {
+      plugins.dispose();
+      sources.dispose();
+      await dir.delete(recursive: true);
+    });
 
-      final created = await bootstrapDefaultSources(
-        bridge: bridge,
-        plugins: plugins,
-        sources: sources,
-        localeTag: 'zh-CN',
-      );
-      expect(created, isTrue);
-      expect(bridge.settings[defaultSourcesBootstrapSettingKey], 'done');
-      expect(bridge.settings[defaultSourcesUpgradeV2SettingKey], 'done');
-      expect(bridge.instances.map((e) => e['plugin_id']), [
-        'org.wallpaper.source.bing',
-        'org.wallpaper.source.mediarss',
-        'org.wallpaper.source.wallhaven',
-        'org.wallpaper.source.google-earth-view',
-        'org.wallpaper.source.nasa-apod',
-      ]);
-      expect(bridge.instances.map((e) => e['id']), [
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000006',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000004',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000005',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000002',
-      ]);
-      expect(bridge.instances.map((e) => e['content_id']), [
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000101',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000106',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000104',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000105',
-        '7a9d4e8c-1f2a-5b3c-8d4e-000000000102',
-      ]);
-      expect(bridge.pluginEnabled['org.wallpaper.source.bing'], isTrue);
-      expect(bridge.pluginEnabled['org.wallpaper.source.mediarss'], isTrue);
-      expect(bridge.pluginEnabled['org.wallpaper.source.wallhaven'], isTrue);
-      expect(
-        bridge.pluginEnabled['org.wallpaper.source.google-earth-view'],
-        isTrue,
-      );
-      expect(bridge.pluginEnabled['org.wallpaper.source.nasa-apod'], isTrue);
-      expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isNot(true));
-      expect(
-        bridge.pluginEnabled['org.wallpaper.source.artstation'],
-        isNot(true),
-      );
+    final created = await bootstrapDefaultSources(
+      bridge: bridge,
+      plugins: plugins,
+      sources: sources,
+      localeTag: 'zh-CN',
+    );
+    expect(created, isTrue);
+    expect(bridge.settings[defaultSourcesBootstrapSettingKey], 'done');
+    expect(bridge.settings[defaultSourcesUpgradeV2SettingKey], 'done');
+    expect(bridge.instances.map((e) => e['plugin_id']), [
+      'org.wallpaper.source.bing',
+      'org.wallpaper.source.mediarss',
+      'org.wallpaper.source.wallhaven',
+      'org.wallpaper.source.google-earth-view',
+      'org.wallpaper.source.nasa-apod',
+    ]);
+    expect(bridge.instances.map((e) => e['id']), [
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000006',
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000004',
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000005',
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000002',
+    ]);
+    expect(bridge.instances.map((e) => e['content_id']), [
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000101',
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000106',
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000104',
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000105',
+      '7a9d4e8c-1f2a-5b3c-8d4e-000000000102',
+    ]);
+    expect(bridge.pluginEnabled['org.wallpaper.source.bing'], isTrue);
+    expect(bridge.pluginEnabled['org.wallpaper.source.mediarss'], isTrue);
+    expect(bridge.pluginEnabled['org.wallpaper.source.wallhaven'], isTrue);
+    expect(
+      bridge.pluginEnabled['org.wallpaper.source.google-earth-view'],
+      isTrue,
+    );
+    expect(bridge.pluginEnabled['org.wallpaper.source.nasa-apod'], isTrue);
+    expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isNot(true));
+    expect(
+      bridge.pluginEnabled['org.wallpaper.source.artstation'],
+      isNot(true),
+    );
 
-      final bingConfig =
-          bridge.savedConfigs.firstWhere(
-                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
-              )['config']
-              as Map;
-      expect(bingConfig['market'], 'zh-CN');
-      expect(bingConfig['quality'], 'uhd');
+    final bingConfig =
+        bridge.savedConfigs.firstWhere(
+              (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
+            )['config']
+            as Map;
+    expect(bingConfig['market'], 'zh-CN');
+    expect(bingConfig['quality'], 'uhd');
 
-      final mediarssConfig =
-          bridge.savedConfigs.firstWhere(
-                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000006',
-              )['config']
-              as Map;
-      expect(mediarssConfig['preset'], 'wikimedia_featured');
+    final mediarssConfig =
+        bridge.savedConfigs.firstWhere(
+              (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000006',
+            )['config']
+            as Map;
+    expect(mediarssConfig['preset'], 'wikimedia_featured');
 
-      final wallhavenConfig =
-          bridge.savedConfigs.firstWhere(
-                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000004',
-              )['config']
-              as Map;
-      expect(wallhavenConfig['preset'], 'humanistic');
-      expect(wallhavenConfig.containsKey('query'), isFalse);
-      expect(wallhavenConfig['sorting'], 'favorites');
-      expect(wallhavenConfig['categories'], '100');
-      expect(wallhavenConfig['purity'], '100');
-      expect(wallhavenConfig['ratios'], 'landscape');
-      expect(wallhavenConfig['atleast'], '1920x1080');
+    final wallhavenConfig =
+        bridge.savedConfigs.firstWhere(
+              (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000004',
+            )['config']
+            as Map;
+    expect(wallhavenConfig['preset'], 'humanistic');
+    expect(wallhavenConfig.containsKey('query'), isFalse);
+    expect(wallhavenConfig['sorting'], 'favorites');
+    expect(wallhavenConfig['categories'], '100');
+    expect(wallhavenConfig['purity'], '100');
+    expect(wallhavenConfig['ratios'], 'landscape');
+    expect(wallhavenConfig['atleast'], '1920x1080');
 
-      final nasaConfig =
-          bridge.savedConfigs.firstWhere(
-                (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000002',
-              )['config']
-              as Map;
-      expect(nasaConfig['history_days'], 730);
+    final nasaConfig =
+        bridge.savedConfigs.firstWhere(
+              (e) => e['id'] == '7a9d4e8c-1f2a-5b3c-8d4e-000000000002',
+            )['config']
+            as Map;
+    expect(nasaConfig['history_days'], 730);
 
-      // Second launch never recreates even if the user removed all instances.
-      bridge.instances.clear();
-      await sources.load();
-      final secondRun = await bootstrapDefaultSources(
-        bridge: bridge,
-        plugins: plugins,
-        sources: sources,
-        localeTag: 'zh-CN',
-      );
-      expect(secondRun, isFalse);
-      expect(bridge.instances, isEmpty);
-    },
-  );
+    // Second launch never recreates even if the user removed all instances.
+    bridge.instances.clear();
+    await sources.load();
+    final secondRun = await bootstrapDefaultSources(
+      bridge: bridge,
+      plugins: plugins,
+      sources: sources,
+      localeTag: 'zh-CN',
+    );
+    expect(secondRun, isFalse);
+    expect(bridge.instances, isEmpty);
+  });
 
   test(
     'never modifies an existing local-only profile that already has sources',
@@ -319,179 +315,173 @@ void main() {
     },
   );
 
-  test(
-    'upgrades existing v0.1.4 online profile once: adds Wikimedia Featured, migrates legacy Wallhaven to humanistic preset, disables unconfigured Unsplash',
-    () async {
-      final bridge = _FakeBridge(
-        initialSettings: {defaultSourcesBootstrapSettingKey: 'done'},
-        initialPluginEnabled: {
-          'org.wallpaper.source.bing': true,
-          'org.wallpaper.source.wallhaven': true,
-          'org.wallpaper.source.unsplash': true,
+  test('upgrades existing v0.1.4 online profile once: adds Wikimedia Featured, migrates legacy Wallhaven to humanistic preset, disables unconfigured Unsplash', () async {
+    final bridge = _FakeBridge(
+      initialSettings: {defaultSourcesBootstrapSettingKey: 'done'},
+      initialPluginEnabled: {
+        'org.wallpaper.source.bing': true,
+        'org.wallpaper.source.wallhaven': true,
+        'org.wallpaper.source.unsplash': true,
+      },
+      initialInstances: [
+        {
+          'id': '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
+          'plugin_id': 'org.wallpaper.source.bing',
+          'name': '必应每日壁纸',
+          'plugin_version': '0.1.3',
+          'enabled': true,
+          'use_proxy': false,
+          'config_schema_version': 1,
+          'config': {'market': 'zh-CN', 'quality': 'uhd'},
+          'updated_at': '2026-12-06T00:00:00Z',
         },
-        initialInstances: [
-          {
-            'id': '7a9d4e8c-1f2a-5b3c-8d4e-000000000001',
-            'plugin_id': 'org.wallpaper.source.bing',
-            'name': '必应每日壁纸',
-            'plugin_version': '0.1.3',
-            'enabled': true,
-            'use_proxy': false,
-            'config_schema_version': 1,
-            'config': {'market': 'zh-CN', 'quality': 'uhd'},
-            'updated_at': '2026-12-06T00:00:00Z',
+        {
+          'id': '7a9d4e8c-1f2a-5b3c-8d4e-000000000004',
+          'plugin_id': 'org.wallpaper.source.wallhaven',
+          'name': 'Wallhaven',
+          'plugin_version': '0.2.1',
+          'enabled': true,
+          'use_proxy': false,
+          'config_schema_version': 1,
+          'config': {
+            'sorting': 'favorites',
+            'categories': '100',
+            'purity': '100',
+            'ratios': 'landscape',
+            'atleast': '1920x1080',
           },
-          {
-            'id': '7a9d4e8c-1f2a-5b3c-8d4e-000000000004',
-            'plugin_id': 'org.wallpaper.source.wallhaven',
-            'name': 'Wallhaven',
-            'plugin_version': '0.2.1',
-            'enabled': true,
-            'use_proxy': false,
-            'config_schema_version': 1,
-            'config': {
-              'sorting': 'favorites',
-              'categories': '100',
-              'purity': '100',
-              'ratios': 'landscape',
-              'atleast': '1920x1080',
-            },
-            'updated_at': '2026-12-06T00:00:00Z',
-          },
-          {
-            'id': '7a9d4e8c-1f2a-5b3c-8d4e-000000000003',
-            'plugin_id': 'org.wallpaper.source.unsplash',
-            'name': 'Unsplash',
-            'plugin_version': '0.3.4',
-            'enabled': true,
-            'use_proxy': false,
-            'config_schema_version': 2,
-            'config': {'mode': 'topic', 'identifier': 'wallpapers'},
-            'updated_at': '2026-12-06T00:00:00Z',
-          },
-        ],
-      );
-      final (plugins, sources, dir) = await _buildHarness(bridge);
-      addTearDown(() async {
-        plugins.dispose();
-        sources.dispose();
-        await dir.delete(recursive: true);
-      });
+          'updated_at': '2026-12-06T00:00:00Z',
+        },
+        {
+          'id': '7a9d4e8c-1f2a-5b3c-8d4e-000000000003',
+          'plugin_id': 'org.wallpaper.source.unsplash',
+          'name': 'Unsplash',
+          'plugin_version': '0.3.4',
+          'enabled': true,
+          'use_proxy': false,
+          'config_schema_version': 2,
+          'config': {'mode': 'topic', 'identifier': 'wallpapers'},
+          'updated_at': '2026-12-06T00:00:00Z',
+        },
+      ],
+    );
+    final (plugins, sources, dir) = await _buildHarness(bridge);
+    addTearDown(() async {
+      plugins.dispose();
+      sources.dispose();
+      await dir.delete(recursive: true);
+    });
 
-      final migrated = await bootstrapDefaultSources(
-        bridge: bridge,
-        plugins: plugins,
-        sources: sources,
-        localeTag: 'zh-CN',
-      );
-      expect(migrated, isTrue);
-      expect(bridge.settings[defaultSourcesUpgradeV2SettingKey], 'done');
+    final migrated = await bootstrapDefaultSources(
+      bridge: bridge,
+      plugins: plugins,
+      sources: sources,
+      localeTag: 'zh-CN',
+    );
+    expect(migrated, isTrue);
+    expect(bridge.settings[defaultSourcesUpgradeV2SettingKey], 'done');
 
-      final wikimedia = bridge.instances.firstWhere(
+    final wikimedia = bridge.instances.firstWhere(
+      (e) => e['plugin_id'] == 'org.wallpaper.source.mediarss',
+    );
+    expect(wikimedia['id'], '7a9d4e8c-1f2a-5b3c-8d4e-000000000006');
+    expect((wikimedia['config'] as Map)['preset'], 'wikimedia_featured');
+    expect(bridge.pluginEnabled['org.wallpaper.source.mediarss'], isTrue);
+
+    final wallhaven = bridge.instances.firstWhere(
+      (e) => e['plugin_id'] == 'org.wallpaper.source.wallhaven',
+    );
+    expect(wallhaven['name'], 'Wallhaven 人文与胶片');
+    expect((wallhaven['config'] as Map)['preset'], 'humanistic');
+    expect((wallhaven['config'] as Map).containsKey('query'), isFalse);
+
+    final unsplash = bridge.instances.firstWhere(
+      (e) => e['plugin_id'] == 'org.wallpaper.source.unsplash',
+    );
+    expect(unsplash['enabled'], isFalse);
+    expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isFalse);
+
+    // Re-running after user removes Wikimedia never re-adds it.
+    bridge.instances.removeWhere(
+      (e) => e['plugin_id'] == 'org.wallpaper.source.mediarss',
+    );
+    await sources.load();
+    final secondRun = await bootstrapDefaultSources(
+      bridge: bridge,
+      plugins: plugins,
+      sources: sources,
+      localeTag: 'zh-CN',
+    );
+    expect(secondRun, isFalse);
+    expect(
+      bridge.instances.where(
         (e) => e['plugin_id'] == 'org.wallpaper.source.mediarss',
-      );
-      expect(wikimedia['id'], '7a9d4e8c-1f2a-5b3c-8d4e-000000000006');
-      expect((wikimedia['config'] as Map)['preset'], 'wikimedia_featured');
-      expect(bridge.pluginEnabled['org.wallpaper.source.mediarss'], isTrue);
+      ),
+      isEmpty,
+    );
+  });
 
-      final wallhaven = bridge.instances.firstWhere(
-        (e) => e['plugin_id'] == 'org.wallpaper.source.wallhaven',
-      );
-      expect(wallhaven['name'], 'Wallhaven 人文与胶片');
-      expect((wallhaven['config'] as Map)['preset'], 'humanistic');
-      expect((wallhaven['config'] as Map).containsKey('query'), isFalse);
-
-      final unsplash = bridge.instances.firstWhere(
-        (e) => e['plugin_id'] == 'org.wallpaper.source.unsplash',
-      );
-      expect(unsplash['enabled'], isFalse);
-      expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isFalse);
-
-      // Re-running after user removes Wikimedia never re-adds it.
-      bridge.instances.removeWhere(
-        (e) => e['plugin_id'] == 'org.wallpaper.source.mediarss',
-      );
-      await sources.load();
-      final secondRun = await bootstrapDefaultSources(
-        bridge: bridge,
-        plugins: plugins,
-        sources: sources,
-        localeTag: 'zh-CN',
-      );
-      expect(secondRun, isFalse);
-      expect(
-        bridge.instances.where(
-          (e) => e['plugin_id'] == 'org.wallpaper.source.mediarss',
-        ),
-        isEmpty,
-      );
-    },
-  );
-
-  test(
-    'v2 upgrade preserves custom Wallhaven queries and configured Unsplash access_key',
-    () async {
-      final bridge = _FakeBridge(
-        initialSettings: {defaultSourcesBootstrapSettingKey: 'done'},
-        initialPluginEnabled: {
-          'org.wallpaper.source.wallhaven': true,
-          'org.wallpaper.source.unsplash': true,
+  test('v2 upgrade preserves custom Wallhaven queries and configured Unsplash access_key', () async {
+    final bridge = _FakeBridge(
+      initialSettings: {defaultSourcesBootstrapSettingKey: 'done'},
+      initialPluginEnabled: {
+        'org.wallpaper.source.wallhaven': true,
+        'org.wallpaper.source.unsplash': true,
+      },
+      initialConfiguredSecrets: {
+        'user-unsplash': ['access_key'],
+      },
+      initialInstances: [
+        {
+          'id': 'user-wallhaven',
+          'plugin_id': 'org.wallpaper.source.wallhaven',
+          'name': 'My Alpine Feed',
+          'plugin_version': '0.2.2',
+          'enabled': true,
+          'use_proxy': false,
+          'config_schema_version': 1,
+          'config': {'query': 'alpine peaks', 'sorting': 'toplist'},
+          'updated_at': '2026-12-06T00:00:00Z',
         },
-        initialConfiguredSecrets: {
-          'user-unsplash': ['access_key'],
+        {
+          'id': 'user-unsplash',
+          'plugin_id': 'org.wallpaper.source.unsplash',
+          'name': 'Unsplash Personal',
+          'plugin_version': '0.3.6',
+          'enabled': true,
+          'use_proxy': false,
+          'config_schema_version': 2,
+          'config': {'mode': 'topic', 'identifier': 'wallpapers'},
+          'updated_at': '2026-12-06T00:00:00Z',
         },
-        initialInstances: [
-          {
-            'id': 'user-wallhaven',
-            'plugin_id': 'org.wallpaper.source.wallhaven',
-            'name': 'My Alpine Feed',
-            'plugin_version': '0.2.2',
-            'enabled': true,
-            'use_proxy': false,
-            'config_schema_version': 1,
-            'config': {'query': 'alpine peaks', 'sorting': 'toplist'},
-            'updated_at': '2026-12-06T00:00:00Z',
-          },
-          {
-            'id': 'user-unsplash',
-            'plugin_id': 'org.wallpaper.source.unsplash',
-            'name': 'Unsplash Personal',
-            'plugin_version': '0.3.6',
-            'enabled': true,
-            'use_proxy': false,
-            'config_schema_version': 2,
-            'config': {'mode': 'topic', 'identifier': 'wallpapers'},
-            'updated_at': '2026-12-06T00:00:00Z',
-          },
-        ],
-      );
-      final (plugins, sources, dir) = await _buildHarness(bridge);
-      addTearDown(() async {
-        plugins.dispose();
-        sources.dispose();
-        await dir.delete(recursive: true);
-      });
+      ],
+    );
+    final (plugins, sources, dir) = await _buildHarness(bridge);
+    addTearDown(() async {
+      plugins.dispose();
+      sources.dispose();
+      await dir.delete(recursive: true);
+    });
 
-      final migrated = await bootstrapDefaultSources(
-        bridge: bridge,
-        plugins: plugins,
-        sources: sources,
-        localeTag: 'en-US',
-      );
-      expect(migrated, isTrue);
+    final migrated = await bootstrapDefaultSources(
+      bridge: bridge,
+      plugins: plugins,
+      sources: sources,
+      localeTag: 'en-US',
+    );
+    expect(migrated, isTrue);
 
-      final wallhaven = bridge.instances.firstWhere(
-        (e) => e['id'] == 'user-wallhaven',
-      );
-      expect(wallhaven['name'], 'My Alpine Feed');
-      expect((wallhaven['config'] as Map)['query'], 'alpine peaks');
-      expect((wallhaven['config'] as Map).containsKey('preset'), isFalse);
+    final wallhaven = bridge.instances.firstWhere(
+      (e) => e['id'] == 'user-wallhaven',
+    );
+    expect(wallhaven['name'], 'My Alpine Feed');
+    expect((wallhaven['config'] as Map)['query'], 'alpine peaks');
+    expect((wallhaven['config'] as Map).containsKey('preset'), isFalse);
 
-      final unsplash = bridge.instances.firstWhere(
-        (e) => e['id'] == 'user-unsplash',
-      );
-      expect(unsplash['enabled'], isTrue);
-      expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isTrue);
-    },
-  );
+    final unsplash = bridge.instances.firstWhere(
+      (e) => e['id'] == 'user-unsplash',
+    );
+    expect(unsplash['enabled'], isTrue);
+    expect(bridge.pluginEnabled['org.wallpaper.source.unsplash'], isTrue);
+  });
 }

@@ -436,16 +436,23 @@ impl DesktopCom {
         mut callback: impl FnMut(&str, *const u16, Rect, usize) -> Result<()>,
     ) -> Result<()> {
         let count = self.monitor_count()?;
+        let mut seen = BTreeSet::new();
         let mut visible = 0usize;
         for index in 0..count {
             let Some(path) = self.monitor_path_at(index) else {
                 continue;
             };
+            let utf8_path = path.to_utf8();
+            if utf8_path.is_empty() {
+                continue;
+            }
             let Some(rect) = self.monitor_rect(path.as_ptr()) else {
                 continue;
             };
+            if !seen.insert(utf8_path.to_ascii_lowercase()) {
+                continue;
+            }
             visible += 1;
-            let utf8_path = path.to_utf8();
             callback(&utf8_path, path.as_ptr(), rect, visible)?;
         }
         Ok(())
@@ -1000,8 +1007,21 @@ mod tests {
             let displays = NativeWindowsDesktop::list_displays().unwrap();
             assert!(!displays.is_empty());
             assert!(displays.iter().all(|d| !d.id.is_empty()));
+            let unique_ids: BTreeSet<String> =
+                displays.iter().map(|d| d.id.to_ascii_lowercase()).collect();
+            assert_eq!(unique_ids.len(), displays.len());
             let _wallpapers = NativeWindowsDesktop::current_desktop_wallpapers().unwrap();
-            let _snapshot = NativeWindowsDesktop::capture_desktop_state().unwrap();
+            if let Some(snapshot) = NativeWindowsDesktop::capture_desktop_state().unwrap() {
+                let entries = snapshot.state["displays"].as_array().unwrap();
+                assert_eq!(entries.len(), displays.len());
+                let snap_ids: BTreeSet<String> = entries
+                    .iter()
+                    .filter_map(|e| e["id"].as_str())
+                    .filter(|id| !id.is_empty())
+                    .map(|id| id.to_ascii_lowercase())
+                    .collect();
+                assert_eq!(snap_ids.len(), entries.len());
+            }
         }
     }
 }

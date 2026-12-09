@@ -12,12 +12,13 @@ class SyncCancelToken {
 
   bool get isCancelled => _cancelled;
 
-  void onCancel(void Function() callback) {
+  void Function() onCancel(void Function() callback) {
     if (_cancelled) {
       callback();
-    } else {
-      _listeners.add(callback);
+      return () {};
     }
+    _listeners.add(callback);
+    return () => _listeners.remove(callback);
   }
 
   void cancel() {

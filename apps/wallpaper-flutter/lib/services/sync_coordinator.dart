@@ -47,6 +47,15 @@ class SyncRunResult {
 typedef SyncSnapshotReader = Future<List<SyncEntity>> Function();
 typedef RemoteSyncApplier = Future<void> Function(RemoteSyncChange change);
 
+bool isForeignDeviceScopedEntity(
+  String entityType,
+  String entityId,
+  String localDeviceId,
+) =>
+    entityType == 'preference' &&
+    entityId.startsWith('device:') &&
+    entityId != 'device:$localDeviceId';
+
 /// Non-fatal deferral signaled when a remote change depends on a plugin or
 /// parent entity not yet present on this device. The coordinator parks the
 /// change in its durable deferred queue without blocking the pull cursor.
@@ -125,7 +134,16 @@ class PortableSyncCoordinator {
             .toList(growable: false)
           ..sort((left, right) => left.sequence.compareTo(right.sequence));
     final replayedDeferred = <RemoteSyncChange>[];
+    final staleForeignKeys = <String>[];
     for (final change in deferredToApply) {
+      if (isForeignDeviceScopedEntity(
+        change.entityType,
+        change.entityId,
+        transport.deviceId,
+      )) {
+        staleForeignKeys.add(_remoteKey(change));
+        continue;
+      }
       try {
         await _mergeRemote(journal, change, applyRemote, const {});
         replayedDeferred.add(change);
@@ -133,6 +151,10 @@ class PortableSyncCoordinator {
       } on SyncDeferredChangeException {
         // Dependency still absent; keep parked in deferred without blocking.
       }
+    }
+    for (final key in staleForeignKeys) {
+      journal.deferred.remove(key);
+      journalDirty = true;
     }
     // Commit the application state before acknowledging replayed events or
     // uploading a local diff. A failed commit must leave the durable journal
@@ -155,6 +177,7 @@ class PortableSyncCoordinator {
         persistRemote: persistRemote,
         nextBaselineHashes: journal.baselineHashes,
         pushedThisRun: const {},
+        includeSelfAuthored: true,
       );
     }
 
@@ -216,6 +239,7 @@ class PortableSyncCoordinator {
         persistRemote: persistRemote,
         nextBaselineHashes: nextBaselineHashes,
         pushedThisRun: pushedThisRun,
+        includeSelfAuthored: false,
       );
     }
 
@@ -250,6 +274,7 @@ class PortableSyncCoordinator {
     required Future<void> Function() persistRemote,
     required Map<String, String> nextBaselineHashes,
     required Map<String, DateTime> pushedThisRun,
+    required bool includeSelfAuthored,
   }) async {
     var pulled = 0;
     var hasMore = true;
@@ -259,7 +284,16 @@ class PortableSyncCoordinator {
       var pageApplied = 0;
       var pageDeferred = 0;
       for (final change in page.changes) {
-        if (change.deviceId == transport.deviceId) continue;
+        if (isForeignDeviceScopedEntity(
+          change.entityType,
+          change.entityId,
+          transport.deviceId,
+        )) {
+          continue;
+        }
+        if (!includeSelfAuthored && change.deviceId == transport.deviceId) {
+          continue;
+        }
         if (enabledEntityTypes.contains(change.entityType)) {
           try {
             final applied = await _mergeRemote(
@@ -371,7 +405,14 @@ class PortableSyncCoordinator {
       final (removedType, removedId) = _splitEntityKey(removedKey);
       // Local history is a bounded ring buffer (max 100 entries). Aging out of
       // the local window must not delete history on other devices.
-      if (removedType == 'history') continue;
+      if (removedType == 'history' ||
+          isForeignDeviceScopedEntity(
+            removedType,
+            removedId,
+            transport.deviceId,
+          )) {
+        continue;
+      }
       mutated = true;
       _compactAndAdd(
         journal,

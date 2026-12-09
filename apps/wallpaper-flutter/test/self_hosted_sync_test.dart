@@ -477,7 +477,7 @@ void main() {
       title: 'Original B',
       assetPath: '/tmp/b.jpg',
       sourceUri: 'https://example.test/b',
-      source: WallpaperSource.unsplash,
+      source: WallpaperSource('org.wallpaper.source.unsplash', 'Unsplash'),
       sourceDetail: 'unsplash',
       width: 1920,
       height: 1080,

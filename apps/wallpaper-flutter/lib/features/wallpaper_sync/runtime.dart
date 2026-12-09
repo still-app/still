@@ -42,6 +42,7 @@ class WallpaperSyncRuntime {
     required this.localName,
     required bool Function() isPluginActive,
     required this.isReceiveEnabled,
+    bool Function()? isRotationCapable,
     required bool Function() isAutoApplyLiveEnabled,
     required bool Function() isRespectManualOverrideEnabled,
     required DateTime? Function() lastManualApplyUtc,
@@ -62,6 +63,7 @@ class WallpaperSyncRuntime {
     required void Function(String sha256) onDesktopAppliedSha256,
     this.isLanMeshCoveringCloud,
     ByosStorageConfig Function()? byosConfigProvider,
+    String Function(String deviceId)? resolveSourceLabel,
     required this.onChanged,
     required DateTime Function() clock,
   }) : _deviceIdProvider = deviceIdProvider,
@@ -71,7 +73,8 @@ class WallpaperSyncRuntime {
        _lastAppliedSyncUtc = lastAppliedSyncUtc,
        _tempDirectory = paths.temporary,
        _clock = clock,
-       _directory = directory {
+       _directory = directory,
+       _isRotationCapable = isRotationCapable ?? (() => false) {
     cloudTransport = cloudAuth == null
         ? null
         : WallpaperSyncCloudTransport(auth: cloudAuth, clock: clock);
@@ -158,6 +161,8 @@ class WallpaperSyncRuntime {
       markEventProcessed: (id) => markEventProcessed(id),
       byosConfigProvider: byosConfigProvider,
       tryDownloadFromPeers: _tryDownloadFromOnlinePeers,
+      resolveSourceLabel: resolveSourceLabel,
+      onError: onError,
       tempDirectory: paths.temporary,
       clock: clock,
     );
@@ -181,7 +186,8 @@ class WallpaperSyncRuntime {
   final List<WallpaperAsset> Function() listAssets;
   final String Function() localName;
   final bool Function() isReceiveEnabled;
-  final Future<CloudPollOutcome?> Function({int waitSeconds}) onPollTick;
+  final bool Function() _isRotationCapable;
+  final Future<CloudPollOutcome> Function({int waitSeconds}) onPollTick;
   final void Function() onChanged;
   final DateTime Function() _clock;
   final WallpaperSyncPeerDirectory _directory;
@@ -387,6 +393,7 @@ class WallpaperSyncRuntime {
             platform: Platform.operatingSystem,
             httpPort: lanTransport.boundPort ?? 0,
             receiveEnabled: isReceiveEnabled(),
+            rotationCapable: _isRotationCapable(),
             hosts: _cachedLanHosts,
           ),
           onPeerSeen: _directory.mergeDiscoveredPeer,
@@ -470,30 +477,33 @@ class WallpaperSyncRuntime {
       if (!_cloudLoopActive || epoch != _cloudLoopEpoch) break;
 
       Duration nextDelay;
-      if (outcome == null) {
-        final idx = consecutiveFailures < failureBackoffs.length
-            ? consecutiveFailures
-            : failureBackoffs.length - 1;
-        consecutiveFailures++;
-        nextDelay = failureBackoffs[idx];
-      } else {
-        consecutiveFailures = 0;
-        if (outcome.pausedForWifi) {
+      switch (outcome.disposition) {
+        case CloudPollDisposition.failed:
+          final idx = consecutiveFailures < failureBackoffs.length
+              ? consecutiveFailures
+              : failureBackoffs.length - 1;
+          consecutiveFailures++;
+          nextDelay = failureBackoffs[idx];
+        case CloudPollDisposition.skipped:
           nextDelay = cloudPollInterval;
-        } else if (outcome.receivedEvents) {
-          nextDelay = const Duration(milliseconds: 50);
-        } else if (lanCovered) {
-          // All authorized devices are directly reachable over LAN/Overlay P2P:
-          // drop to ultra-light standby fallback to keep Cloud server load near zero.
-          nextDelay = cloudStandbyPollInterval;
-        } else if (waitSecs > 0 &&
-            outcome.elapsed < const Duration(seconds: 2)) {
-          // Server returned immediately with no events (legacy server without
-          // long-poll support); fall back to periodic polling to avoid spinning.
-          nextDelay = cloudPollInterval;
-        } else {
-          nextDelay = const Duration(milliseconds: 50);
-        }
+        case CloudPollDisposition.completed:
+          consecutiveFailures = 0;
+          if (outcome.pausedForWifi) {
+            nextDelay = cloudPollInterval;
+          } else if (outcome.receivedEvents) {
+            nextDelay = const Duration(milliseconds: 50);
+          } else if (lanCovered) {
+            // All authorized devices are directly reachable over LAN/Overlay P2P:
+            // drop to ultra-light standby fallback to keep Cloud server load near zero.
+            nextDelay = cloudStandbyPollInterval;
+          } else if (waitSecs > 0 &&
+              outcome.elapsed < const Duration(seconds: 2)) {
+            // Server returned immediately with no events (legacy server without
+            // long-poll support); fall back to periodic polling to avoid spinning.
+            nextDelay = cloudPollInterval;
+          } else {
+            nextDelay = const Duration(milliseconds: 50);
+          }
       }
       await _sleepPollLoop(nextDelay, epoch);
     }
@@ -717,7 +727,7 @@ class WallpaperSyncRuntime {
         'bytes': size,
         'source_plugin_id': pluginId,
         'source_instance_id': asset.sourceInstanceId ?? '',
-        'source_item_id': asset.id,
+        'source_item_id': asset.sourceItemId ?? asset.id,
         'source_page_url': asset.sourceUri,
         'title': asset.title,
         if (asset.description != null) 'description': asset.description,

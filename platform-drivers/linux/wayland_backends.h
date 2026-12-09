@@ -536,8 +536,33 @@ inline Json query_wayfire_wallpapers() {
   Json values = json_map();
   const auto config_home = xdg_config_home();
   if (config_home.empty()) return values;
-  const std::string img = read_ini_section_key(config_home / "wayfire.ini", "background", "image");
-  if (!img.empty()) json_set(values, "all", json_string(img.c_str()));
+  std::string contents;
+  if (!read_small_file(config_home / "wayfire.ini", &contents)) return values;
+  std::istringstream lines(contents);
+  std::string line;
+  std::string target_key;
+  while (std::getline(lines, line)) {
+    const std::string trimmed = trim(line);
+    if (trimmed.empty() || trimmed.front() == '#' || trimmed.front() == ';') continue;
+    if (trimmed.size() >= 2 && trimmed.front() == '[' && trimmed.back() == ']') {
+      const std::string header = trim(trimmed.substr(1, trimmed.size() - 2));
+      if (header == "background") {
+        target_key = "all";
+      } else if (header.rfind("background:", 0) == 0 && header.size() > 11) {
+        target_key = trim(header.substr(11));
+      } else {
+        target_key.clear();
+      }
+      continue;
+    }
+    if (target_key.empty()) continue;
+    const size_t eq = trimmed.find('=');
+    if (eq == std::string::npos) continue;
+    if (trim(trimmed.substr(0, eq)) == "image") {
+      const std::string img = file_path_from_uri_or_quoted(trimmed.substr(eq + 1));
+      if (!img.empty()) json_set(values, target_key.c_str(), json_string(img.c_str()));
+    }
+  }
   return values;
 }
 
@@ -571,37 +596,6 @@ inline Json query_weston_wallpapers() {
 }
 
 // ---------------- wpaperd ----------------
-
-inline std::filesystem::path wpaperd_config_path() {
-  const auto config_home = xdg_config_home();
-  if (config_home.empty()) return {};
-  return config_home / "wpaperd/wallpaper.toml";
-}
-
-inline std::map<std::string, std::map<std::string, std::string>> parse_wpaperd_toml(
-    const std::string& contents) {
-  std::map<std::string, std::map<std::string, std::string>> sections;
-  std::istringstream lines(contents);
-  std::string line, current;
-  while (std::getline(lines, line)) {
-    line = trim(line);
-    if (line.empty() || line.front() == '#') continue;
-    if (line.front() == '[' && line.back() == ']') {
-      current = trim(line.substr(1, line.size() - 2));
-      if (current.size() >= 2 && current.front() == '"' && current.back() == '"') {
-        current = current.substr(1, current.size() - 2);
-      }
-      sections[current];
-      continue;
-    }
-    const size_t eq = line.find('=');
-    if (eq == std::string::npos || current.empty()) continue;
-    const std::string k = trim(line.substr(0, eq));
-    const std::string v = trim(line.substr(eq + 1));
-    sections[current][k] = v;
-  }
-  return sections;
-}
 
 inline bool set_wpaperd_wallpaper(const std::string& image_path,
                                   const std::string& placement,

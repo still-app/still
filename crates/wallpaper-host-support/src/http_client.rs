@@ -41,7 +41,11 @@ impl std::error::Error for CancelledError {}
 #[derive(Debug)]
 struct CancellableTcpConnector {
     inner: TcpConnector,
-    cancel: Option<Arc<AtomicBool>>,
+    cancels: Vec<Arc<AtomicBool>>,
+}
+
+fn any_cancelled(cancels: &[Arc<AtomicBool>]) -> bool {
+    cancels.iter().any(|c| c.load(Ordering::Relaxed))
 }
 
 impl<In: Transport> Connector<In> for CancellableTcpConnector {
@@ -52,11 +56,7 @@ impl<In: Transport> Connector<In> for CancellableTcpConnector {
         details: &ConnectionDetails,
         chained: Option<In>,
     ) -> Result<Option<Self::Out>, ureq::Error> {
-        if self
-            .cancel
-            .as_ref()
-            .is_some_and(|c| c.load(Ordering::Relaxed))
-        {
+        if any_cancelled(&self.cancels) {
             return Err(ureq::Error::Other(Box::new(CancelledError)));
         }
         Ok(self
@@ -64,7 +64,7 @@ impl<In: Transport> Connector<In> for CancellableTcpConnector {
             .connect(details, chained)?
             .map(|inner| CancellableTransport {
                 inner,
-                cancel: self.cancel.clone(),
+                cancels: self.cancels.clone(),
             }))
     }
 }
@@ -72,7 +72,7 @@ impl<In: Transport> Connector<In> for CancellableTcpConnector {
 #[derive(Debug)]
 struct CancellableTransport<T: Transport> {
     inner: T,
-    cancel: Option<Arc<AtomicBool>>,
+    cancels: Vec<Arc<AtomicBool>>,
 }
 
 impl<T: Transport> Transport for CancellableTransport<T> {
@@ -81,23 +81,19 @@ impl<T: Transport> Transport for CancellableTransport<T> {
     }
 
     fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
-        if self
-            .cancel
-            .as_ref()
-            .is_some_and(|c| c.load(Ordering::Relaxed))
-        {
+        if any_cancelled(&self.cancels) {
             return Err(ureq::Error::Other(Box::new(CancelledError)));
         }
         self.inner.transmit_output(amount, timeout)
     }
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
-        let Some(cancel) = self.cancel.as_ref() else {
+        if self.cancels.is_empty() {
             return self.inner.await_input(timeout);
-        };
+        }
         let deadline = timeout.not_zero().map(|d| Instant::now() + *d);
         loop {
-            if cancel.load(Ordering::Relaxed) {
+            if any_cancelled(&self.cancels) {
                 return Err(ureq::Error::Other(Box::new(CancelledError)));
             }
             let slice = match deadline {
@@ -116,7 +112,7 @@ impl<T: Transport> Transport for CancellableTransport<T> {
             };
             match self.inner.await_input(sliced) {
                 Err(ureq::Error::Timeout(_)) => {
-                    if cancel.load(Ordering::Relaxed) {
+                    if any_cancelled(&self.cancels) {
                         return Err(ureq::Error::Other(Box::new(CancelledError)));
                     }
                     if let Some(dl) = deadline
@@ -201,6 +197,22 @@ pub fn build_agent(
     pinned: Option<(&str, Vec<SocketAddr>)>,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Agent {
+    build_agent_with_cancels(
+        connect_timeout,
+        total_timeout,
+        use_proxy,
+        pinned,
+        cancel.into_iter().collect(),
+    )
+}
+
+pub fn build_agent_with_cancels(
+    connect_timeout: Duration,
+    total_timeout: Duration,
+    use_proxy: bool,
+    pinned: Option<(&str, Vec<SocketAddr>)>,
+    cancels: Vec<Arc<AtomicBool>>,
+) -> Agent {
     let mut cfg = Config::builder()
         .max_redirects(0)
         .http_status_as_error(false)
@@ -217,7 +229,7 @@ pub fn build_agent(
     let connector = ()
         .chain(CancellableTcpConnector {
             inner: TcpConnector::default(),
-            cancel,
+            cancels,
         })
         .chain(ConnectProxyConnector::default())
         .chain(RustlsConnector::default());
@@ -559,8 +571,7 @@ pub fn fetch_range_probe(
     } else {
         content_length
     };
-    let accept_ranges =
-        (status == 206 && content_range_total.is_some()) || accept_ranges_header;
+    let accept_ranges = (status == 206 && content_range_total.is_some()) || accept_ranges_header;
 
     Ok(RangeProbeResult {
         status,
@@ -756,7 +767,9 @@ mod tests {
             Some("http://127.0.0.1:7890".to_owned())
         );
         assert_eq!(
-            parse_windows_proxy_server("http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892"),
+            parse_windows_proxy_server(
+                "http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892"
+            ),
             Some("http://127.0.0.1:7891".to_owned())
         );
         assert_eq!(

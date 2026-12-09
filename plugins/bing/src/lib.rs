@@ -7,7 +7,7 @@ use wallpaper_plugin_sdk::{
     CardConfigItem, CardFieldWidth, ConfigField, ConfigFieldKind, ConfigSchema, ConfigUiSchema,
     ContentRating, HostHttpRequest, HostHttpResponse, HttpMethod, NetworkPolicy, NetworkScope,
     PluginError, PluginManifest, SelectOption, SourceCapabilities, SourcePlugin, SourceRequest,
-    WallpaperItem, WallpaperPage, WallpaperVariant, ensure_success,
+    WallpaperItem, WallpaperPage, WallpaperVariant, deterministic_shuffle, ensure_success,
 };
 
 #[derive(Debug, Default)]
@@ -188,18 +188,6 @@ impl SourcePlugin for BingPlugin {
             items,
             next_cursor: has_more.then(|| next.to_string()),
         })
-    }
-}
-
-fn deterministic_shuffle<T>(items: &mut [T], seed: u64) {
-    let mut state = seed;
-    for upper in (1..items.len()).rev() {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut value = state;
-        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        value ^= value >> 31;
-        items.swap(upper, value as usize % (upper + 1));
     }
 }
 

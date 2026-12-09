@@ -9,15 +9,7 @@ pub const PLUGIN_UI_API_VERSION: &str = "1.8.0";
 pub const PLUGIN_UI_REGIONS_API_VERSION: &str = "1.9.0";
 pub const PLUGIN_UI_COLLECTIONS_API_VERSION: &str = "1.10.0";
 pub fn supports_native_ui_api(version: &str) -> bool {
-    matches!(
-        version,
-        PLUGIN_UI_API_VERSION
-            | PLUGIN_UI_REGIONS_API_VERSION
-            | PLUGIN_UI_COLLECTIONS_API_VERSION
-            | crate::CONTENT_MEMBERSHIP_API_VERSION
-            | crate::WIDGET_API_VERSION
-            | crate::WIDGET_TEXT_INPUT_API_VERSION
-    )
+    matches!(crate::parse_semver(version), Some((1, 8..=13, 0)))
 }
 pub type UiText = BTreeMap<String, String>;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

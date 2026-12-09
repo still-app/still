@@ -130,7 +130,9 @@ impl PreparedRestore {
             // Migrations and path rebasing operate on a private SQLite copy,
             // never on the archive member or the live destination. This also
             // prevents a caller-supplied alias/hardlink from mutating live data.
-            let temporary = root.join("temp");
+            let temporary = wallpaper_core::storage_layout::StorageLayout::open(root)
+                .map(|layout| layout.temporary)
+                .map_err(failure)?;
             ensure_private_directory(&temporary, true).map_err(failure)?;
             let clone = temporary.join(format!("restore-database-{}.sqlite", Uuid::new_v4()));
             prepared.path = Some(clone.clone());

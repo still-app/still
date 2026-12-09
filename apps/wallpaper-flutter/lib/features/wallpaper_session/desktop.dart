@@ -36,6 +36,7 @@ final class WallpaperDesktop extends ChangeNotifier {
     required this.onAutomaticApplied,
     required this.rotationInterval,
     this.onDesktopApplied,
+    this.onDesktopRestored,
   });
   final WallpaperApplicationService application;
   final AutomationController automation;
@@ -50,8 +51,11 @@ final class WallpaperDesktop extends ChangeNotifier {
   final VoidCallback? persistRoutine;
   final void Function(String assetId, {int? sequenceSlot}) onAutomaticApplied;
   final Duration Function() rotationInterval;
-  final void Function(WallpaperAsset asset, {String? displayId})?
-  onDesktopApplied;
+  final void Function(
+    WallpaperAsset asset, {
+    String? displayId,
+  })? onDesktopApplied,
+      onDesktopRestored;
   bool _accepting = true, _disposed = false;
 
   bool get applying => const {
@@ -74,7 +78,7 @@ final class WallpaperDesktop extends ChangeNotifier {
     }
     _validateChoice(choice);
     final wasEnabled = automation.enabled;
-    final pauseIntent = automation.intentGeneration + 1;
+    var pauseIntent = automation.intentGeneration;
     onManualPause();
     await automation.manual(WallpaperExecutionKind.manualDesktop, (
       lease,
@@ -104,8 +108,17 @@ final class WallpaperDesktop extends ChangeNotifier {
           }
         }
         if (_disposed) return;
-        displays.rememberWallpaper(displayId, asset.id);
-        final entry = history.record(asset.id, HistoryAction.desktop, target);
+        displays.rememberWallpaper(
+          displayId,
+          asset.id,
+          notifyPersistence: false,
+        );
+        final entry = history.record(
+          asset.id,
+          HistoryAction.desktop,
+          target,
+          notifyPersistence: false,
+        );
         final targets = displayId == null
             ? displays.view.displays.map((display) => display.id)
             : [displayId];
@@ -138,12 +151,13 @@ final class WallpaperDesktop extends ChangeNotifier {
           target,
           success: false,
           error: message,
+          notifyPersistence: false,
         );
         (persistRoutine ?? persist)();
         notifyListeners();
         rethrow;
       }
-    });
+    }, onPauseIntentClaimed: (generation) => pauseIntent = generation);
   }
 
   void _validateChoice(ImageProcessingChoice? choice) {
@@ -172,7 +186,9 @@ final class WallpaperDesktop extends ChangeNotifier {
     if (!(view.capabilities?.desktop ?? false)) {
       throw StateError('The active platform adapter cannot set wallpaper');
     }
-    if (displayIds.isNotEmpty && !(view.capabilities?.perDisplay ?? false)) {
+    final normalizedDisplayIds = normalizeTransactionDisplayIds(displayIds);
+    if (normalizedDisplayIds.isNotEmpty &&
+        !(view.capabilities?.perDisplay ?? false)) {
       throw StateError('Per-display wallpaper control is unavailable');
     }
     reportError(null);
@@ -187,8 +203,8 @@ final class WallpaperDesktop extends ChangeNotifier {
             fallbackPath: imagePath,
           )
         : await application.materializeOriginal(asset!);
-    final targets = displayIds.isNotEmpty
-        ? displayIds.map<String?>((id) => id).toList()
+    final targets = normalizedDisplayIds.isNotEmpty
+        ? normalizedDisplayIds.map<String?>((id) => id).toList()
         : useDisplayDefault &&
               processing.options.isEmpty &&
               (view.capabilities?.perDisplay ?? false) &&
@@ -294,6 +310,7 @@ final class WallpaperDesktop extends ChangeNotifier {
         title: action.title,
         assetPath: action.imagePath,
         sourceUri: action.sourcePageUrl,
+        notifyPersistence: false,
       );
     }
     (persistRoutine ?? persist)();
@@ -313,7 +330,7 @@ final class WallpaperDesktop extends ChangeNotifier {
     final mayResume =
         memento.resumeAutomation &&
         memento.automationIntent == automation.intentGeneration;
-    final intent = automation.intentGeneration + 1;
+    var intent = automation.intentGeneration;
     await automation.manual(WallpaperExecutionKind.undoDesktop, (lease) async {
       reportError(null);
       try {
@@ -338,8 +355,9 @@ final class WallpaperDesktop extends ChangeNotifier {
         displays.restoreBindings(
           memento.stableBindings,
           targetId: memento.targetId,
+          notifyPersistence: false,
         );
-        history.removeLegacy(memento.historyEntry);
+        history.removeLegacy(memento.historyEntry, notifyPersistence: false);
         undo.clearDesktop();
         if (mayResume) {
           await automation.setEnabled(
@@ -349,10 +367,7 @@ final class WallpaperDesktop extends ChangeNotifier {
           );
         }
         (persistRoutine ?? persist)();
-        final primaryId = displays.view.displays
-            .where((display) => display.isPrimary)
-            .firstOrNull
-            ?.id;
+        final primaryId = displays.view.primaryDisplay?.id;
         final restoredId =
             (memento.targetId != null
                 ? displays.data.stableBindings[memento.targetId]
@@ -365,7 +380,7 @@ final class WallpaperDesktop extends ChangeNotifier {
             ? null
             : history.assets().where((a) => a.id == restoredId).firstOrNull;
         if (restoredAsset != null) {
-          onDesktopApplied?.call(restoredAsset, displayId: memento.targetId);
+          onDesktopRestored?.call(restoredAsset, displayId: memento.targetId);
         }
       } on WallpaperExecutionCancelled {
         rethrow;
@@ -376,7 +391,7 @@ final class WallpaperDesktop extends ChangeNotifier {
       } finally {
         if (!_disposed) notifyListeners();
       }
-    });
+    }, onPauseIntentClaimed: (generation) => intent = generation);
   }
 
   /// Applies a wallpaper received from cross-device sync onto this device's
@@ -414,8 +429,13 @@ final class WallpaperDesktop extends ChangeNotifier {
         nativeCompleted = true;
         if (_disposed) return;
         undo.clearDesktop();
-        displays.rememberWallpaper(null, asset.id);
-        history.record(asset.id, HistoryAction.desktop, 0);
+        displays.rememberWallpaper(null, asset.id, notifyPersistence: false);
+        history.record(
+          asset.id,
+          HistoryAction.desktop,
+          0,
+          notifyPersistence: false,
+        );
         if (automation.enabled) {
           try {
             await automation.setEnabled(
@@ -440,6 +460,7 @@ final class WallpaperDesktop extends ChangeNotifier {
           0,
           success: false,
           error: message,
+          notifyPersistence: false,
         );
         (persistRoutine ?? persist)();
         notifyListeners();
@@ -458,3 +479,6 @@ final class WallpaperDesktop extends ChangeNotifier {
     super.dispose();
   }
 }
+
+List<String> normalizeTransactionDisplayIds(List<String> displayIds) =>
+    displayIds.where((id) => id.isNotEmpty).toSet().toList(growable: false);

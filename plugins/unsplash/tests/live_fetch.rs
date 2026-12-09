@@ -65,18 +65,23 @@ fn verify_image_reachable(url: &str) {
 }
 
 #[test]
-#[ignore = "hits live Still cached Unsplash relay and images.unsplash.com"]
-fn live_zero_config_unsplash_returns_reachable_wallpapers() {
+#[ignore = "hits live Unsplash API (requires UNSPLASH_ACCESS_KEY) and images.unsplash.com"]
+fn live_official_unsplash_returns_reachable_wallpapers() {
+    let Ok(access_key) = std::env::var("UNSPLASH_ACCESS_KEY") else {
+        panic!("UNSPLASH_ACCESS_KEY must be set to run live Unsplash test");
+    };
     let plugin = UnsplashPlugin;
     let req = SourceRequest {
         context: Default::default(),
-        config: BTreeMap::new(),
+        config: BTreeMap::from([("access_key".into(), serde_json::json!("secret:unsplash"))]),
         query: None,
         cursor: None,
         limit: 10,
     };
-    let http = plugin.build_list_request(&req).unwrap();
+    let mut http = plugin.build_list_request(&req).unwrap();
     assert!(request_is_allowed(&plugin.manifest(), &http, &req.config));
+    http.headers
+        .insert("Authorization".into(), format!("Client-ID {access_key}"));
     let response = fetch_live(&http);
     assert_eq!(response.status, 200);
     let page = plugin.parse_list_response(&req, response).unwrap();

@@ -104,7 +104,7 @@ void main() {
     );
     await core.openProfileLease();
     final bytes = base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/mXPo5QAAAABJRU5ErkJggg==',
     );
     oldPath = (await File('${scratch.path}/old.png').writeAsBytes(bytes)).path;
     newPath = (await File('${scratch.path}/new.png').writeAsBytes(bytes)).path;

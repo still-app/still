@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import '../../platform/portable_paths.dart';
 import '../../platform/private_storage.dart';
+import 'machine_identity.dart';
 import 'models.dart';
 
 class SyncEndpointConfiguration {
@@ -163,8 +163,13 @@ void validateSyncRemoteUri(Uri uri, {bool allowPrivateNetwork = false}) {
 /// Portable disk persistence for sync configuration, refreshable session
 /// grants, and the stable device identifier.
 class SyncPortableStore {
-  SyncPortableStore({required this.paths, required DateTime Function() clock})
-    : _clock = clock;
+  SyncPortableStore({
+    required this.paths,
+    required DateTime Function() clock,
+    String Function()? hardwareDeviceIdProvider,
+  }) : _clock = clock,
+       _hardwareDeviceIdProvider =
+           hardwareDeviceIdProvider ?? resolveHardwareDeviceIdSync;
 
   static const configurationSchemaVersion = 1;
   static const sessionSchemaVersion = 1;
@@ -181,6 +186,7 @@ class SyncPortableStore {
 
   final PortablePaths paths;
   final DateTime Function() _clock;
+  final String Function() _hardwareDeviceIdProvider;
   SyncEndpointConfiguration? _configuration;
 
   bool get available =>
@@ -338,7 +344,12 @@ class SyncPortableStore {
   }
 
   String loadOrCreateDeviceIdSync() {
+    final canonical = _hardwareDeviceIdProvider().trim();
+    if (canonical.isEmpty || canonical.length > 128) {
+      throw StateError('Invalid deterministic device identity');
+    }
     ensurePrivateDirectorySync(paths.root, restrictExisting: false);
+    ensurePrivateDirectorySync(paths.permissions);
     protectPrivateTreeSync(paths.permissions);
     final file = File(paths.syncDeviceFile);
     final backup = File('${file.path}.bak');
@@ -348,26 +359,17 @@ class SyncPortableStore {
     if (file.existsSync()) {
       try {
         final decoded = jsonDecode(file.readAsStringSync());
-        if (decoded is Map && decoded['deviceId'] is String) {
-          final value = decoded['deviceId'] as String;
-          if (value.isNotEmpty && value.length <= 128) return value;
+        if (decoded is Map && decoded['deviceId'] == canonical) {
+          return canonical;
         }
       } on Object {
-        // Replace a corrupt device identity with a new stable identity.
+        // Rewrite corrupt or legacy random device identity with canonical ID.
       }
     }
-    return replaceDeviceIdSync();
-  }
-
-  String replaceDeviceIdSync() {
-    ensurePrivateDirectorySync(paths.permissions);
-    final value = _uuidV4();
-    final file = File(paths.syncDeviceFile);
-    final backup = File('${file.path}.bak');
     final temporary = File('${file.path}.tmp');
     writePrivateTextSync(
       temporary.path,
-      '${jsonEncode({'schemaVersion': 1, 'deviceId': value})}\n',
+      '${jsonEncode({'schemaVersion': 1, 'deviceId': canonical})}\n',
     );
     var movedOriginal = false;
     try {
@@ -385,7 +387,7 @@ class SyncPortableStore {
       }
       rethrow;
     }
-    return value;
+    return canonical;
   }
 
   Future<void> _atomicWrite(File file, Map<String, Object?> document) async {
@@ -429,18 +431,5 @@ class SyncPortableStore {
     } on FileSystemException {
       // Preserve unreadable data if the filesystem refuses the quarantine.
     }
-  }
-
-  String _uuidV4() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex = bytes
-        .map((value) => value.toRadixString(16).padLeft(2, '0'))
-        .join();
-    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
-        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
-        '${hex.substring(20)}';
   }
 }

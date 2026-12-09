@@ -28,11 +28,14 @@ function displayIdentity(displayID) {
 function screens() {
   var values = $.NSScreen.screens;
   var result = [];
+  var seen = {};
   for (var index = 0; index < Number(values.count); index++) {
     var screen = values.objectAtIndex(index);
     var number = screen.deviceDescription.objectForKey('NSScreenNumber');
     var legacy = String(ObjC.unwrap(number));
     var identity = displayIdentity(Number(ObjC.unwrap(number)));
+    if (!identity || Object.prototype.hasOwnProperty.call(seen, identity)) continue;
+    seen[identity] = true;
     result.push({screen: screen, id: identity, legacy: legacy});
   }
   return result;
@@ -299,14 +302,13 @@ function dispatch(args) {
   if (operation === 'currentLockScreenWallpaper') return null;
   if (operation !== 'setDesktop' || args.length !== 4) throw new Error('Unsupported driver operation or arguments');
   var image = args[1], placement = args[2], target = args[3];
-  if (!$.NSFileManager.defaultManager.fileExistsAtPath(image)) throw new Error('Wallpaper image does not exist');
+  var url = validImage(image);
   if (['fill', 'fit', 'stretch', 'center'].indexOf(placement) === -1) throw new Error('Unsupported placement');
   var selected = displays.filter(function(item) { return !target || item.id === target || item.legacy === target; });
   if (selected.length === 0) throw new Error('The target display is no longer available');
   var options = $.NSMutableDictionary.alloc.init;
   options.setObjectForKey($(placement === 'stretch' ? 1 : placement === 'center' ? 2 : 3), $.NSWorkspaceDesktopImageScalingKey);
   options.setObjectForKey($(placement === 'fill'), $.NSWorkspaceDesktopImageAllowClippingKey);
-  var url = $.NSURL.fileURLWithPath(image);
   selected.forEach(function(item) {
     var error = Ref();
     if (!$.NSWorkspace.sharedWorkspace.setDesktopImageURLForScreenOptionsError(url, item.screen, options, error)) {

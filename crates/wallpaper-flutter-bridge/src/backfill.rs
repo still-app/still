@@ -1,5 +1,5 @@
-use image::ImageReader;
 use serde_json::Value;
+use std::io::Read;
 use std::path::Path;
 use std::sync::{
     Mutex,
@@ -7,7 +7,7 @@ use std::sync::{
 };
 use uuid::Uuid;
 use wallpaper_core::{PortablePaths, extract_palette};
-use wallpaper_host_support::thumbnails;
+use wallpaper_host_support::{image_limits, thumbnails};
 use wallpaper_storage::Database;
 
 const MAX_BACKFILL_BATCH: usize = 500;
@@ -83,41 +83,34 @@ pub(super) fn thumbnails(
     database: &Database,
     limit: usize,
 ) -> Result<Value, String> {
+    let batch_limit = limit.clamp(1, 32);
     let candidates: Vec<_> = database
-        .list_assets()
+        .list_assets_missing_thumbnails(batch_limit.saturating_mul(4))
         .map_err(|error| error.to_string())?
         .into_iter()
         .filter(|asset| {
-            asset.deleted_at.is_none()
-                && asset
-                    .metadata
-                    .get("thumbnail_unavailable")
-                    .and_then(Value::as_bool)
-                    != Some(true)
-                && !thumbnails::has_valid_thumbnail(asset)
+            !thumbnails::has_valid_thumbnail(asset)
                 && asset.local_path.as_deref().is_some_and(Path::is_file)
         })
+        .take(batch_limit)
         .collect();
-    let total_candidates = candidates.len();
-    let batch_limit = limit.clamp(1, 32);
-    let batch: Vec<_> = candidates.into_iter().take(batch_limit).collect();
-    let processed = batch.len();
-    let remaining = total_candidates.saturating_sub(processed);
+    let processed = candidates.len();
     let mut updated = 0usize;
-    if !batch.is_empty() {
+    if !candidates.is_empty() {
         let cursor = AtomicUsize::new(0);
-        let workers = batch.len().min(MAX_BACKFILL_WORKERS);
-        let results: Mutex<Vec<wallpaper_core::Asset>> =
-            Mutex::new(Vec::with_capacity(batch.len()));
+        let workers = candidates.len().min(MAX_BACKFILL_WORKERS);
+        type ThumbnailBackfillOutcome = (Uuid, Option<String>, Option<Vec<String>>);
+        let results: Mutex<Vec<ThumbnailBackfillOutcome>> =
+            Mutex::new(Vec::with_capacity(candidates.len()));
         std::thread::scope(|scope| {
             for _ in 0..workers {
                 scope.spawn(|| {
                     loop {
                         let index = cursor.fetch_add(1, Ordering::Relaxed);
-                        let Some(mut asset) = batch.get(index).cloned() else {
+                        let Some(asset) = candidates.get(index) else {
                             break;
                         };
-                        let Some(local_path) = asset.local_path.clone() else {
+                        let Some(local_path) = asset.local_path.as_deref() else {
                             continue;
                         };
                         let key = asset
@@ -128,57 +121,45 @@ pub(super) fn thumbnails(
                         let need_palette = !asset.metadata.contains_key("palette");
                         let (thumb, palette) = thumbnails::ensure_thumbnail_and_palette(
                             &paths.thumbnail_cache,
-                            &local_path,
+                            local_path,
                             &key,
                             extract_palette,
                             need_palette,
                         );
-                        if let Some(thumb) = thumb {
-                            asset.metadata.insert(
-                                "thumbnail_path".into(),
-                                serde_json::json!(thumb.to_string_lossy().to_string()),
-                            );
-                            asset.metadata.remove("thumbnail_unavailable");
-                            if let Some(palette) = palette {
-                                asset
-                                    .metadata
-                                    .insert("palette".into(), serde_json::json!(palette));
-                            }
-                        } else {
-                            asset
-                                .metadata
-                                .insert("thumbnail_unavailable".into(), Value::Bool(true));
-                        }
                         results
                             .lock()
                             .expect("thumbnail backfill results poisoned")
-                            .push(asset);
+                            .push((
+                                asset.id,
+                                thumb.map(|p| p.to_string_lossy().to_string()),
+                                palette,
+                            ));
                     }
                 });
             }
         });
-        let updated_assets = results
+        let outcome_rows = results
             .into_inner()
             .expect("thumbnail backfill results poisoned");
         database
             .with_transaction(|db| {
-                for asset in &updated_assets {
-                    db.upsert_asset(asset)?;
+                for (id, thumb, palette) in &outcome_rows {
+                    let changed = db.set_asset_thumbnail_and_palette(
+                        *id,
+                        thumb.as_deref(),
+                        palette.as_deref(),
+                    )?;
+                    if changed && thumb.is_some() {
+                        updated += 1;
+                    }
                 }
                 Ok(())
             })
             .map_err(|error| error.to_string())?;
-        updated = updated_assets
-            .iter()
-            .filter(|asset| {
-                asset
-                    .metadata
-                    .get("thumbnail_unavailable")
-                    .and_then(Value::as_bool)
-                    != Some(true)
-            })
-            .count();
     }
+    let remaining = database
+        .count_assets_missing_thumbnails()
+        .map_err(|error| error.to_string())?;
     Ok(serde_json::json!({
         "processed": processed,
         "updated": updated,
@@ -187,12 +168,16 @@ pub(super) fn thumbnails(
 }
 
 fn extract_palette_from_path(path: &Path) -> Option<Vec<String>> {
-    let decoded = ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .decode()
+    let file = std::fs::File::open(path).ok()?;
+    let cap = image_limits::MAX_INPUT_BYTES;
+    let mut bytes = Vec::new();
+    file.take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
         .ok()?;
+    if (bytes.len() as u64) > cap {
+        return None;
+    }
+    let decoded = image_limits::image_reader(&bytes).ok()?.decode().ok()?;
     let palette = extract_palette(&decoded);
     (!palette.is_empty()).then_some(palette)
 }

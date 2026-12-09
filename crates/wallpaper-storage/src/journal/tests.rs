@@ -727,7 +727,7 @@ fn schema_eight_upgrade_backfills_only_history_links_and_preserves_the_ledger() 
     let database = Database::open(&root.path().join("wallpaper.db")).unwrap();
     assert_eq!(
         super::super::schema_version(&database.connection).unwrap(),
-        13
+        super::super::CURRENT_SCHEMA_VERSION
     );
     assert_eq!(
         database.setting("history.upgrade").unwrap().as_deref(),

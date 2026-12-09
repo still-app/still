@@ -26,7 +26,13 @@ String electRotationLeader({
   required List<LanPeer> onlinePeers,
 }) {
   final activePeers = onlinePeers
-      .where((p) => p.paired && p.online && p.deviceId != localDeviceId)
+      .where(
+        (p) =>
+            p.paired &&
+            p.online &&
+            p.rotationCapable &&
+            p.deviceId != localDeviceId,
+      )
       .toList(growable: false);
   if (activePeers.isEmpty) return localDeviceId;
 
@@ -173,6 +179,7 @@ class WallpaperSyncMeshCoordinator {
     required this.deviceId,
     required this.isActive,
     required this.isDisposed,
+    required this.isRotationCapable,
     required this.state,
     required this.runtime,
     required this.directory,
@@ -187,6 +194,7 @@ class WallpaperSyncMeshCoordinator {
   final String Function() deviceId;
   final bool Function() isActive;
   final bool Function() isDisposed;
+  final bool Function() isRotationCapable;
   final WallpaperSyncPersistedState Function() state;
   final WallpaperSyncRuntime runtime;
   final WallpaperSyncPeerDirectory directory;
@@ -407,6 +415,7 @@ class WallpaperSyncMeshCoordinator {
       'certificatePem': pem,
       'certificateSha256': pin,
       'receiveEnabled': state().receiveEnabled,
+      'rotationCapable': isRotationCapable(),
       if (natEp != null) 'natEndpoint': natEp.toJson(),
     };
     while (hosts.length > 1 &&

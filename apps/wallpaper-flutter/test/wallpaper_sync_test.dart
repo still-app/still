@@ -145,7 +145,10 @@ class _DeviceHarness {
       title: title,
       assetPath: file.path,
       sourceUri: sourceUri,
-      source: WallpaperSource.unsplash,
+      source: const WallpaperSource(
+        'org.wallpaper.source.unsplash',
+        'Unsplash',
+      ),
       sourceDetail: 'Unsplash',
       contentHash: hash,
       width: 3840,

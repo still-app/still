@@ -7,7 +7,7 @@ use wallpaper_plugin_sdk::{
     CardConfigItem, CardFieldWidth, ConfigField, ConfigFieldKind, ConfigSchema, ConfigUiSchema,
     ContentRating, HostHttpRequest, HostHttpResponse, HttpMethod, License, Location, NetworkPolicy,
     NetworkScope, PluginError, PluginManifest, SourceCapabilities, SourcePlugin, SourceRequest,
-    WallpaperItem, WallpaperPage, WallpaperVariant, ensure_success,
+    WallpaperItem, WallpaperPage, WallpaperVariant, deterministic_shuffle, ensure_success,
 };
 
 const DEFAULT_CATALOG_URL: &str =
@@ -113,6 +113,40 @@ impl SourcePlugin for GoogleEarthViewPlugin {
         request: &SourceRequest,
         response: HostHttpResponse,
     ) -> Result<WallpaperPage, PluginError> {
+        let items = self.parse_catalog_items(request, response)?;
+        paginate_earth_view(items, request)
+    }
+
+    fn build_random_request(
+        &self,
+        request: &SourceRequest,
+    ) -> Result<HostHttpRequest, PluginError> {
+        self.build_list_request(request)
+    }
+
+    fn parse_random_response(
+        &self,
+        request: &SourceRequest,
+        response: HostHttpResponse,
+    ) -> Result<WallpaperPage, PluginError> {
+        let mut items = self.parse_catalog_items(request, response)?;
+        if request.context.random_seed != 0 && items.len() > 1 {
+            deterministic_shuffle(&mut items, request.context.random_seed);
+        }
+        items.truncate(usize::from(request.limit.max(1)));
+        Ok(WallpaperPage {
+            items,
+            next_cursor: None,
+        })
+    }
+}
+
+impl GoogleEarthViewPlugin {
+    fn parse_catalog_items(
+        &self,
+        request: &SourceRequest,
+        response: HostHttpResponse,
+    ) -> Result<Vec<WallpaperItem>, PluginError> {
         ensure_success(&response)?;
         let archived = response
             .body
@@ -142,7 +176,7 @@ impl SourcePlugin for GoogleEarthViewPlugin {
             .and_then(serde_json::Value::as_str)
             .unwrap_or("")
             .to_lowercase();
-        let items: Vec<WallpaperItem> = entries
+        Ok(entries
             .into_iter()
             .filter(|entry| {
                 filter.is_empty()
@@ -157,31 +191,7 @@ impl SourcePlugin for GoogleEarthViewPlugin {
                 }
                 Some(item)
             })
-            .collect();
-        paginate_earth_view(items, request)
-    }
-
-    fn build_random_request(
-        &self,
-        request: &SourceRequest,
-    ) -> Result<HostHttpRequest, PluginError> {
-        self.build_list_request(request)
-    }
-
-    fn parse_random_response(
-        &self,
-        request: &SourceRequest,
-        response: HostHttpResponse,
-    ) -> Result<WallpaperPage, PluginError> {
-        let mut all_request = request.clone();
-        all_request.limit = u16::MAX;
-        all_request.cursor = None;
-        let mut page = self.parse_list_response(&all_request, response)?;
-        deterministic_shuffle(&mut page.items, request.context.random_seed);
-        if page.items.len() > usize::from(request.limit.max(1)) {
-            page.items.truncate(usize::from(request.limit.max(1)));
-        }
-        Ok(page)
+            .collect())
     }
 }
 
@@ -226,21 +236,6 @@ fn paginate_earth_view(
         });
     }
     paginate_items(items, request)
-}
-
-/// Fisher–Yates driven only by the host-provided seed. Keeping this tiny PRNG
-/// local avoids pulling an operating-system random backend into a no-WASI
-/// plugin while preserving reproducible random results.
-fn deterministic_shuffle<T>(items: &mut [T], seed: u64) {
-    let mut state = seed;
-    for upper in (1..items.len()).rev() {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut value = state;
-        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        value ^= value >> 31;
-        items.swap(upper, value as usize % (upper + 1));
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -325,10 +320,15 @@ impl EarthViewEntry {
         if !is_https(&self.image_url) || !is_https(&self.source_page_url) {
             return None;
         }
+        let description = [self.region.trim(), self.country.trim()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
         Some(WallpaperItem {
             id: self.id,
             title: Some(self.title),
-            description: Some(format!("{}, {}", self.region, self.country)),
+            description: (!description.is_empty()).then_some(description),
             author: None,
             source_page_url: self.source_page_url,
             license: Some(License {

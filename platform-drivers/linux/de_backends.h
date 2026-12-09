@@ -419,7 +419,12 @@ inline Json query_gsettings_de_wallpapers(const std::string& adapter,
                           "picture-filename"},
                          &output, error);
   }
-  if (!ok) return nullptr;
+  if (!ok) {
+    if (error != nullptr && error->empty()) {
+      *error = "Failed to query desktop background via gsettings";
+    }
+    return nullptr;
+  }
   const std::string path = file_path_from_uri_or_quoted(output);
   if (!path.empty()) json_set(values, "all", json_string(path.c_str()));
   return values;

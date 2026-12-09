@@ -66,11 +66,7 @@ impl SourcePlugin for UnsplashPlugin {
             env!("CARGO_PKG_VERSION"),
             "Wallpaper contributors",
             "Optional source: enter your own Unsplash Access Key to browse high-resolution photography via the official Unsplash API",
-            [
-                "api.unsplash.com",
-                "images.unsplash.com",
-                "unsplash.com",
-            ],
+            ["api.unsplash.com", "images.unsplash.com", "unsplash.com"],
         );
         manifest.documentation_url =
             Url::parse("https://still.numolen.com/docs/guides/source-credentials/#unsplash").ok();
@@ -130,7 +126,7 @@ impl SourcePlugin for UnsplashPlugin {
                     key: "order_by".into(),
                     label: "Sort order".into(),
                     description: Some(
-                        "Applies to Topic and Feed modes; Popular surfaces curated favorites first."
+                        "Applies to Topic and Latest modes; Popular surfaces curated favorites first."
                             .into(),
                     ),
                     required: false,
@@ -388,7 +384,15 @@ impl UnsplashPlugin {
                     .append_pair("page", &page.to_string())
                     .append_pair("per_page", &request.limit.clamp(1, 30).to_string());
                 if matches!(mode.as_str(), "topic" | "latest") {
-                    pairs.append_pair("order_by", value(&request.config, "order_by", "popular"));
+                    let default_order = if mode == "latest" {
+                        "latest"
+                    } else {
+                        "popular"
+                    };
+                    pairs.append_pair(
+                        "order_by",
+                        value(&request.config, "order_by", default_order),
+                    );
                 }
                 if matches!(mode.as_str(), "topic" | "user" | "collection") {
                     pairs.append_pair("orientation", "landscape");

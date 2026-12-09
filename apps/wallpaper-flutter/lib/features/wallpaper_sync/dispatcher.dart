@@ -118,9 +118,13 @@ class WallpaperSyncDispatcher {
     LanPeer peer,
     WallpaperSyncEvent event, {
     SyncCancelToken? cancelToken,
-  }) => tasks.run((token) {
-    cancelToken?.onCancel(token.cancel);
-    return _dispatchLan(peer, event, token);
+  }) => tasks.run((token) async {
+    final removeCancelListener = cancelToken?.onCancel(token.cancel);
+    try {
+      return await _dispatchLan(peer, event, token);
+    } finally {
+      removeCancelListener?.call();
+    }
   });
 
   Future<SyncTransferRecord> _dispatchLan(
@@ -204,10 +208,13 @@ class WallpaperSyncDispatcher {
       );
     } on Object catch (error) {
       onError(error.toString());
+      final (httpStatus, errorCode) = _extractStructuredError(error);
       record = record.copyWith(
         transferPhase: SyncTransferPhase.failed,
         applyPhase: SyncApplyPhase.failed,
         reason: error.toString(),
+        httpStatus: httpStatus,
+        errorCode: errorCode,
         updatedAtUtc: _clock().toUtc(),
       );
     } finally {
@@ -220,16 +227,19 @@ class WallpaperSyncDispatcher {
   Future<SyncTransferRecord> dispatchCloud(
     WallpaperSyncEvent event, {
     SyncCancelToken? cancelToken,
-  }) => tasks.run((token) {
-    cancelToken?.onCancel(token.cancel);
-    return _dispatchCloud(event, token);
+  }) => tasks.run((token) async {
+    final removeCancelListener = cancelToken?.onCancel(token.cancel);
+    try {
+      return await _dispatchCloud(event, token);
+    } finally {
+      removeCancelListener?.call();
+    }
   });
 
   Future<SyncTransferRecord> _dispatchCloud(
     WallpaperSyncEvent event,
     SyncCancelToken token,
   ) async {
-    final cloud = cloudTransport!;
     final total = event.items.fold<int>(0, (s, i) => s + i.bytes);
     final id = 'cloud-${event.eventId}';
     registerToken(id, token);
@@ -256,6 +266,10 @@ class WallpaperSyncDispatcher {
     );
     onTransferUpdate(record);
     try {
+      final cloud = cloudTransport;
+      if (cloud == null) {
+        throw const CloudTransportException('cloud_sync_unavailable');
+      }
       var uploadedBytes = 0;
       var uploadedAny = false;
       final byos = byosConfigProvider?.call() ?? const ByosStorageConfig();
@@ -398,30 +412,20 @@ class WallpaperSyncDispatcher {
             if (file == null) {
               throw FileSystemException('Missing wallpaper blob', item.sha256);
             }
-            try {
-              await cloud.uploadBlob(
-                sha256: item.sha256,
-                file: file,
-                mimeType: item.mimeType,
-                cancelToken: token,
-                onProgress: (sent, _) {
-                  record = record.copyWith(
-                    bytesTransferred: uploadedBytes + sent,
-                    updatedAtUtc: _clock().toUtc(),
-                  );
-                  onTransferUpdate(record);
-                },
-              );
-              uploadedAny = true;
-            } on CloudTransportException catch (error) {
-              if (error.statusCode == HttpStatus.requestEntityTooLarge &&
-                  hasRemoteMapping) {
-                publishedItems.add(item.copyWith(blobUploaded: false));
-                uploadedBytes += item.bytes;
-                continue;
-              }
-              rethrow;
-            }
+            await cloud.uploadBlob(
+              sha256: item.sha256,
+              file: file,
+              mimeType: item.mimeType,
+              cancelToken: token,
+              onProgress: (sent, _) {
+                record = record.copyWith(
+                  bytesTransferred: uploadedBytes + sent,
+                  updatedAtUtc: _clock().toUtc(),
+                );
+                onTransferUpdate(record);
+              },
+            );
+            uploadedAny = true;
           }
           publishedItems.add(item);
           uploadedBytes += item.bytes;
@@ -467,10 +471,13 @@ class WallpaperSyncDispatcher {
       );
     } on Object catch (error) {
       onError(error.toString());
+      final (httpStatus, errorCode) = _extractStructuredError(error);
       record = record.copyWith(
         transferPhase: SyncTransferPhase.failed,
         applyPhase: SyncApplyPhase.failed,
         reason: error.toString(),
+        httpStatus: httpStatus,
+        errorCode: errorCode,
         updatedAtUtc: _clock().toUtc(),
       );
     } finally {
@@ -479,6 +486,17 @@ class WallpaperSyncDispatcher {
     }
     return record;
   }
+
+  static (int?, String?) _extractStructuredError(Object error) =>
+      switch (error) {
+        final CloudTransportException e => (
+          e.statusCode,
+          e.serverCode ?? e.code,
+        ),
+        final ByosStorageException e => (e.statusCode, e.code),
+        final LanTransportException e => (e.statusCode, e.code),
+        _ => (null, null),
+      };
 
   Future<File> _createTempEncryptedFile(String sha256) async {
     final baseDir = tempDirectory != null

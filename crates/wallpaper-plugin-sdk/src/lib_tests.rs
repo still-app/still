@@ -63,7 +63,7 @@ fn configured_url_scope_allows_only_the_configured_origin() {
 
 #[test]
 fn subdomain_scope_does_not_allow_lookalike_domains() {
-    let manifest = PluginManifest::new("test", "Test", "1.0.0", "Test", "", Vec::<String>::new());
+    let manifest = PluginManifest::new("test", "Test", "1.0.0", "Test", "", ["artstation.com"]);
     let mut request = HostHttpRequest {
         method: HttpMethod::Get,
         url: Url::parse("https://artist.artstation.com/rss").unwrap(),
@@ -78,6 +78,29 @@ fn subdomain_scope_does_not_allow_lookalike_domains() {
     assert!(request_is_allowed(&manifest, &request, &BTreeMap::new()));
     request.url = Url::parse("https://artstation.com.attacker.example/rss").unwrap();
     assert!(!request_is_allowed(&manifest, &request, &BTreeMap::new()));
+}
+
+#[test]
+fn subdomain_scope_rejects_undeclared_parent_host() {
+    let manifest = PluginManifest::new("test", "Test", "1.0.0", "Test", "", Vec::<String>::new());
+    let request = HostHttpRequest {
+        method: HttpMethod::Get,
+        url: Url::parse("https://attacker.example/secret").unwrap(),
+        headers: BTreeMap::new(),
+        form_fields: BTreeMap::new(),
+        max_response_bytes: 1024,
+        network_scope: NetworkScope::SubdomainOf {
+            parent: "attacker.example".into(),
+        },
+        credential_injections: Vec::new(),
+    };
+    assert!(!request_is_allowed(&manifest, &request, &BTreeMap::new()));
+}
+
+#[test]
+fn strip_html_to_plain_text_decodes_entities_and_collapses_whitespace() {
+    let input = "<p>Hello&nbsp;<strong>World</strong> &amp; &#39;Still&#x21;&#39;</p>";
+    assert_eq!(strip_html_to_plain_text(input), "Hello World & 'Still!'");
 }
 
 #[test]

@@ -176,6 +176,19 @@ pub fn load_existing_automation(
     if !has_automation(database, paths)? {
         return Ok(None);
     }
+    let legacy_path = paths.root.join("automation.json");
+    if !file_exists(&paths.automation)?
+        && legacy_path != paths.automation
+        && file_exists(&legacy_path)?
+    {
+        let legacy_doc = database
+            .load_automation(&legacy_path, Default::default())
+            .map_err(|error| error.to_string())?;
+        return database
+            .save_automation(&paths.automation, legacy_doc.config, None)
+            .map(Some)
+            .map_err(|error| error.to_string());
+    }
     database
         .load_automation(&paths.automation, Default::default())
         .map(Some)
@@ -387,21 +400,11 @@ pub fn plan_rules_in_database(
             .cloned()
             .collect();
         if desktop_filter.is_active() {
-            let filtered: Vec<_> = candidates
-                .iter()
-                .filter(|asset| {
-                    favorites.contains(&asset.id)
-                        || asset
-                            .source_plugin_id
-                            .as_deref()
-                            .is_none_or(|pid| pid == "org.wallpaper.source.local-folders")
-                        || desktop_filter.matches(asset)
-                })
-                .cloned()
-                .collect();
-            if !filtered.is_empty() {
-                candidates = filtered;
-            }
+            candidates.retain(|asset| {
+                favorites.contains(&asset.id)
+                    || asset.kind == wallpaper_core::AssetKind::Local
+                    || desktop_filter.matches(asset)
+            });
         }
         decision.candidate_count = candidates.len();
         let seed = u64::from_le_bytes(

@@ -37,7 +37,7 @@ pub use planner::{
 
 pub use sources::SourceMembership;
 
-const CURRENT_SCHEMA_VERSION: i64 = 13;
+const CURRENT_SCHEMA_VERSION: i64 = 14;
 
 const MIGRATION_001: &str = include_str!("../migrations/001_initial.sql");
 const MIGRATION_002: &str = include_str!("../migrations/002_library_folders.sql");
@@ -186,6 +186,7 @@ impl Database {
         apply_asset_hidden_migration(&transaction)?;
         apply_asset_metadata_cleanup_migration(&transaction)?;
         apply_source_dedup_migration(&transaction)?;
+        apply_legacy_metadata_and_kind_cleanup_migration(&transaction)?;
         transaction.commit()?;
         Ok(Self { connection })
     }
@@ -589,6 +590,69 @@ fn apply_source_dedup_migration(connection: &Connection) -> Result<(), StorageEr
     connection.execute(
         "INSERT OR IGNORE INTO schema_version (version, applied_at)
          VALUES (13, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+        [],
+    )?;
+    Ok(())
+}
+
+fn apply_legacy_metadata_and_kind_cleanup_migration(
+    connection: &Connection,
+) -> Result<(), StorageError> {
+    if schema_version(connection)? >= 14 {
+        return Ok(());
+    }
+    let rows = {
+        let mut statement = connection.prepare("SELECT id, source_plugin_id, json FROM assets")?;
+        let values = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        values.collect::<Result<Vec<_>, _>>()?
+    };
+    {
+        let mut update = connection.prepare("UPDATE assets SET json = ?1 WHERE id = ?2")?;
+        for (id, source_plugin_id, raw_json) in rows {
+            let Ok(mut asset) = serde_json::from_str::<wallpaper_core::Asset>(&raw_json) else {
+                continue;
+            };
+            let mut changed = false;
+            if let Some(pid) = source_plugin_id.as_deref()
+                && pid != "org.wallpaper.source.local-folders"
+                && asset.kind != wallpaper_core::AssetKind::Remote
+            {
+                asset.kind = wallpaper_core::AssetKind::Remote;
+                changed = true;
+            }
+            if source_plugin_id.as_deref() == Some("org.wallpaper.source.wallhaven") {
+                if asset
+                    .description
+                    .as_deref()
+                    .is_some_and(|desc| matches!(desc.trim(), "general" | "anime" | "people"))
+                {
+                    asset.description = None;
+                    changed = true;
+                }
+                if asset.attribution.as_ref().is_some_and(|attr| {
+                    attr.author.is_none()
+                        && attr.license.is_none()
+                        && attr.text.as_deref() == Some("Source: Wallhaven")
+                }) {
+                    asset.attribution = None;
+                    changed = true;
+                }
+            }
+            if changed {
+                let updated_json = serde_json::to_string(&asset)?;
+                update.execute(rusqlite::params![updated_json, id])?;
+            }
+        }
+    }
+    connection.execute(
+        "INSERT OR IGNORE INTO schema_version (version, applied_at)
+         VALUES (14, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
         [],
     )?;
     Ok(())

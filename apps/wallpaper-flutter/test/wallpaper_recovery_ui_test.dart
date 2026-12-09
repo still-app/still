@@ -190,7 +190,7 @@ class _Fixture {
     final image = File('${scratch.path}/Recovery fixture.png');
     await image.writeAsBytes(
       base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/mXPo5QAAAABJRU5ErkJggg==',
       ),
     );
     final scan = await core.request('scan_path', {'path': image.path}) as Map;

@@ -394,7 +394,6 @@ impl Plugin for SuperResolutionPlugin {
                     blur_sigma: 0.0,
                 }]
             }
-            "upscale-blur" if w == ow && h == oh => vec![foreground],
             "upscale-blur" => {
                 let (sx, sy, cw, ch) = cover_crop();
                 vec![

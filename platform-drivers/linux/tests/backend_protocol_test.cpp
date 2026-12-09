@@ -187,7 +187,8 @@ int main(int argc, char** argv) {
         "all-wallpapers) printf '[{\"display\":\"DP-1\",\"path\":\"%s\"}]\\n' \"$AUDIT_IMAGE\";;\n"
         "*) exit 1;; esac\n");
     require(linux_driver::wpaperd_ready(), "wpaperd needs live IPC and supported set command");
-    const auto config = linux_driver::wpaperd_config_path();
+    const auto config = root / "wpaperd/config.toml";
+    std::filesystem::create_directories(config.parent_path());
     const std::string complex_toml = "# retain user formatting\n[DP-1]\npath = '/old'\ntransition = [\n  'fade',\n]\n";
     require(linux_driver::atomic_write_file(config, complex_toml, &error), "wpaperd config fixture");
     require(linux_driver::set_wpaperd_wallpaper(image, "fill", "all", &error), "wpaperd sets through IPC");

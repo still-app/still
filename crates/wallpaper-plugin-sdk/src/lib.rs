@@ -22,23 +22,23 @@ use url::Url;
 
 pub const PLUGIN_API_VERSION: &str = "1.4.0";
 
+pub fn parse_semver(version: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse::<u32>().ok()?;
+    let minor = parts.next()?.parse::<u32>().ok()?;
+    let patch = parts.next()?.parse::<u32>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
 /// 1.4 adds optional processing descriptors and commands; existing 1.3 source
 /// packages keep their wire shape and remain independently installable.
 pub fn supports_plugin_api(version: &str) -> bool {
-    let parts: Option<Vec<u32>> = version.split('.').map(|part| part.parse().ok()).collect();
     matches!(
-        parts.as_deref(),
-        Some([1, 3, _])
-            | Some([1, 4, 0])
-            | Some([1, 5, 0])
-            | Some([1, 6, 0])
-            | Some([1, 7, 0])
-            | Some([1, 8, 0])
-            | Some([1, 9, 0])
-            | Some([1, 10, 0])
-            | Some([1, 11, 0])
-            | Some([1, 12, 0])
-            | Some([1, 13, 0])
+        parse_semver(version),
+        Some((1, 3, _)) | Some((1, 4..=13, 0))
     )
 }
 
@@ -502,6 +502,21 @@ pub trait Plugin: Send + Sync {
         None
     }
     fn capabilities(&self) -> SourceCapabilities;
+    fn kind(&self) -> PluginKind {
+        if self.widget().is_some() {
+            PluginKind::Widget
+        } else if self.text_processor().is_some() {
+            PluginKind::TextProcessor
+        } else if self.content_policy().is_some() {
+            PluginKind::ContentPolicy
+        } else if self.image_processor().is_some() {
+            PluginKind::ImageProcessor
+        } else if self.ui().is_some() && self.capabilities() == SourceCapabilities::default() {
+            PluginKind::Utility
+        } else {
+            PluginKind::Source
+        }
+    }
     fn validate_config(
         &self,
         config: &BTreeMap<String, serde_json::Value>,
@@ -628,13 +643,113 @@ pub fn request_is_allowed(
                     && configured.host_str() == request.url.host_str()
                     && configured.port_or_known_default() == request.url.port_or_known_default()
             }),
-        NetworkScope::SubdomainOf { parent } => request.url.host_str().is_some_and(|host| {
-            host == parent
-                || host
-                    .strip_suffix(parent)
-                    .is_some_and(|prefix| prefix.ends_with('.'))
-        }),
+        NetworkScope::SubdomainOf { parent } => {
+            let parent_declared = is_valid_parent_domain(parent)
+                && manifest.allowed_hosts.iter().any(|allowed| {
+                    allowed == parent || allowed.strip_prefix("*.") == Some(parent.as_str())
+                });
+            parent_declared
+                && request.url.host_str().is_some_and(|host| {
+                    host == parent
+                        || host
+                            .strip_suffix(parent)
+                            .is_some_and(|prefix| prefix.ends_with('.'))
+                })
+        }
     }
+}
+
+fn is_valid_parent_domain(parent: &str) -> bool {
+    !parent.is_empty()
+        && !parent.starts_with('.')
+        && !parent.ends_with('.')
+        && parent.contains('.')
+        && !parent.bytes().any(|b| b.is_ascii_whitespace())
+}
+
+pub fn deterministic_shuffle<T>(items: &mut [T], seed: u64) {
+    let mut state = seed;
+    for upper in (1..items.len()).rev() {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = state;
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        value ^= value >> 31;
+        items.swap(upper, value as usize % (upper + 1));
+    }
+}
+
+pub fn strip_html_to_plain_text(raw: &str) -> String {
+    let mut output = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    let mut last_was_space = true;
+    for ch in raw.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                if !last_was_space {
+                    output.push(' ');
+                    last_was_space = true;
+                }
+            }
+            '>' => {
+                in_tag = false;
+            }
+            _ if in_tag => {}
+            c if c.is_whitespace() => {
+                if !last_was_space {
+                    output.push(' ');
+                    last_was_space = true;
+                }
+            }
+            c => {
+                output.push(c);
+                last_was_space = false;
+            }
+        }
+    }
+    let decoded = decode_html_entities(&output);
+    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn decode_html_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after = &rest[amp..];
+        if let Some(semi) = after.find(';')
+            && semi <= 12
+        {
+            let entity = &after[1..semi];
+            let decoded_char = match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" | "#39" => Some('\''),
+                "nbsp" => Some(' '),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                }
+                _ if entity.starts_with('#') => {
+                    entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(ch) = decoded_char {
+                out.push(ch);
+                rest = &after[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &rest[amp + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 pub fn ensure_success(response: &HostHttpResponse) -> Result<(), PluginError> {

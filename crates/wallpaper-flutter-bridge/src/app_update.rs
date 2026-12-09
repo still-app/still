@@ -133,7 +133,14 @@ pub(super) fn execute(root: PathBuf, command: Command) -> Result<Value, String> 
             sha256,
             package_type,
             version,
-        } => download_and_stage(&root, &url, &fallback_urls, &sha256, &package_type, &version),
+        } => download_and_stage(
+            &root,
+            &url,
+            &fallback_urls,
+            &sha256,
+            &package_type,
+            &version,
+        ),
         Command::LaunchInstaller {
             stage_id,
             relaunch_args,
@@ -401,8 +408,8 @@ fn probe_candidate_with_redirects(
                     let next = current
                         .join(&location)
                         .map_err(|e| format!("Invalid redirect URL: {e}"))?;
-                    let scheme_ok =
-                        next.scheme() == "https" || (allow_http_for_tests && next.scheme() == "http");
+                    let scheme_ok = next.scheme() == "https"
+                        || (allow_http_for_tests && next.scheme() == "http");
                     if !scheme_ok {
                         return Err("Refusing insecure update redirect".into());
                     }
@@ -444,7 +451,8 @@ fn rank_candidates(
             return Err("No update package URL provided".into());
         };
         let probe_cancel = Arc::clone(cancel);
-        if let Ok(probed) = probe_candidate_with_redirects(only, &probe_cancel, allow_http_for_tests)
+        if let Ok(probed) =
+            probe_candidate_with_redirects(only, &probe_cancel, allow_http_for_tests)
         {
             return Ok(vec![DownloadCandidate {
                 target_url: probed.final_url,
@@ -777,13 +785,13 @@ fn download_single_stream(
 ) -> Result<(), String> {
     let mut current = initial_url;
     for hop in 0..=MAX_REDIRECTS {
-        let combined_cancel = Arc::new(AtomicBool::new(cancel.load(Ordering::Relaxed)));
-        let agent = http_client::build_agent(
+        let slow_cancel = Arc::new(AtomicBool::new(false));
+        let agent = http_client::build_agent_with_cancels(
             CONNECT_TIMEOUT,
             DOWNLOAD_TIMEOUT,
             true,
             None,
-            Some(Arc::clone(&combined_cancel)),
+            vec![Arc::clone(cancel), Arc::clone(&slow_cancel)],
         );
         let out_file = File::create(dest).map_err(|e| e.to_string())?;
         let mut writer = BufWriter::with_capacity(FILE_BUFFER_BYTES, out_file);
@@ -799,21 +807,17 @@ fn download_single_stream(
             &[],
             &mut writer,
             MAX_PACKAGE_BYTES,
-            Some(&combined_cancel),
+            Some(cancel),
             |received, total| {
                 if cancel.load(Ordering::Relaxed) {
-                    combined_cancel.store(true, Ordering::Relaxed);
                     return Err("Update download cancelled".into());
                 }
                 if has_more_candidates && started.elapsed() >= SLOW_FALLBACK_WARMUP {
-                    let speed =
-                        (received as f64 / started.elapsed().as_secs_f64().max(0.1)) as u64;
+                    let speed = (received as f64 / started.elapsed().as_secs_f64().max(0.1)) as u64;
                     if speed < MIN_SINGLE_STREAM_SPEED_BYTES_PER_SEC {
                         slow_aborted = true;
-                        combined_cancel.store(true, Ordering::Relaxed);
-                        return Err(
-                            "Source transfer is too slow; trying fallback mirror".into()
-                        );
+                        slow_cancel.store(true, Ordering::Relaxed);
+                        return Err("Source transfer is too slow; trying fallback mirror".into());
                     }
                 }
                 let finished = total.is_some_and(|t| t > 0 && received >= t);
@@ -850,8 +854,8 @@ fn download_single_stream(
                     let next = current
                         .join(&location)
                         .map_err(|e| format!("Invalid redirect URL: {e}"))?;
-                    let scheme_ok =
-                        next.scheme() == "https" || (allow_http_for_tests && next.scheme() == "http");
+                    let scheme_ok = next.scheme() == "https"
+                        || (allow_http_for_tests && next.scheme() == "http");
                     if !scheme_ok {
                         return Err("Refusing insecure update redirect".into());
                     }
@@ -990,12 +994,16 @@ fn download_and_stage(
             staged: None,
         };
     }
+    let mut active_guard = ActiveJobGuard { armed: true };
 
     let update_dir = paths.temporary.join("app-update").join(&clean_version);
     if update_dir.exists() {
         let _ = fs::remove_dir_all(&update_dir);
     }
-    fs::create_dir_all(&update_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&update_dir).map_err(|e| {
+        active_guard.fail(&e.to_string());
+        e.to_string()
+    })?;
 
     let ext = match package_type {
         "installer-exe" => "exe",
@@ -1003,16 +1011,20 @@ fn download_and_stage(
         "app-tar-xz" | "portable-tar-xz" => "tar.xz",
         "appimage" => "AppImage",
         _ => {
-            reset_job_error("Unsupported update package type");
+            active_guard.fail("Unsupported update package type");
             return Err("Unsupported update package type".into());
         }
     };
     let archive_path = update_dir.join(format!("still-{clean_version}.{ext}"));
 
-    if let Err(err) =
-        download_verified_from_candidates(candidate_urls, &normalized_sha, &archive_path, &cancel, false)
-    {
-        reset_job_error(&err);
+    if let Err(err) = download_verified_from_candidates(
+        candidate_urls,
+        &normalized_sha,
+        &archive_path,
+        &cancel,
+        false,
+    ) {
+        active_guard.fail(&err);
         return Err(err);
     }
 
@@ -1021,7 +1033,10 @@ fn download_and_stage(
         guard.fraction = Some(1.0);
     }
 
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe().map_err(|e| {
+        active_guard.fail(&e.to_string());
+        e.to_string()
+    })?;
     let inspected = inspect_install_at(&exe, |k| std::env::var(k).ok());
     let staged_dir = update_dir.join("staged");
 
@@ -1029,7 +1044,7 @@ fn download_and_stage(
         Ok(path) => path,
         Err(err) => {
             let _ = fs::remove_dir_all(&update_dir);
-            reset_job_error(&err);
+            active_guard.fail(&err);
             return Err(err);
         }
     };
@@ -1048,6 +1063,7 @@ fn download_and_stage(
         guard.cancel = None;
         guard.staged = Some(staged.clone());
     }
+    active_guard.disarm();
 
     Ok(json!({
         "stageId": staged.stage_id,
@@ -1056,6 +1072,29 @@ fn download_and_stage(
         "packageType": staged.package_type,
         "installKind": staged.install_kind,
     }))
+}
+
+struct ActiveJobGuard {
+    armed: bool,
+}
+
+impl ActiveJobGuard {
+    fn fail(&mut self, message: &str) {
+        reset_job_error(message);
+        self.armed = false;
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for ActiveJobGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            reset_job_error("Update aborted unexpectedly");
+        }
+    }
 }
 
 fn reset_job_error(message: &str) {
@@ -1093,19 +1132,7 @@ fn stage_verified_artifact(
             Ok(staged_dir.to_path_buf())
         }
         "app-tar-xz" | "portable-tar-xz" => {
-            fs::create_dir_all(staged_dir).map_err(|e| e.to_string())?;
-            let status = ProcessCommand::new("tar")
-                .args([
-                    "-xJf",
-                    &archive_path.to_string_lossy(),
-                    "-C",
-                    &staged_dir.to_string_lossy(),
-                ])
-                .status()
-                .map_err(|e| format!("Failed to extract archive: {e}"))?;
-            if !status.success() {
-                return Err("Failed to extract release archive".into());
-            }
+            extract_tar_xz_safely(archive_path, staged_dir)?;
             if package_type == "app-tar-xz"
                 && !staged_dir
                     .join("Still.app/Contents/MacOS/still_desktop")
@@ -1120,6 +1147,96 @@ fn stage_verified_artifact(
         }
         _ => Err("Unsupported package type".into()),
     }
+}
+
+fn extract_tar_xz_safely(archive_path: &Path, dest_dir: &Path) -> Result<(), String> {
+    let verbose = ProcessCommand::new("tar")
+        .args(["-tvJf", &archive_path.to_string_lossy()])
+        .output()
+        .map_err(|e| format!("Failed to inspect release archive: {e}"))?;
+    if !verbose.status.success() {
+        return Err("Failed to inspect release archive entries".into());
+    }
+    let verbose_text = String::from_utf8_lossy(&verbose.stdout);
+    for line in verbose_text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !matches!(trimmed.chars().next(), Some('-' | 'd')) {
+            return Err(format!(
+                "Refusing non-regular entry in update archive: {trimmed}"
+            ));
+        }
+        if trimmed.contains(" -> ") || trimmed.contains(" link to ") {
+            return Err(format!("Refusing link entry in update archive: {trimmed}"));
+        }
+    }
+
+    let list = ProcessCommand::new("tar")
+        .args(["-tJf", &archive_path.to_string_lossy()])
+        .output()
+        .map_err(|e| format!("Failed to list release archive: {e}"))?;
+    if !list.status.success() {
+        return Err("Failed to list release archive entries".into());
+    }
+    for raw in String::from_utf8_lossy(&list.stdout).lines() {
+        let normalized = raw.replace('\\', "/");
+        let stripped = normalized.strip_prefix("./").unwrap_or(&normalized);
+        let trimmed = stripped.trim_end_matches('/');
+        if trimmed.is_empty() || trimmed == "." {
+            continue;
+        }
+        validate_safe_rel_path(trimmed)?;
+    }
+
+    fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
+    let status = ProcessCommand::new("tar")
+        .args([
+            "-xJf",
+            &archive_path.to_string_lossy(),
+            "-C",
+            &dest_dir.to_string_lossy(),
+        ])
+        .status()
+        .map_err(|e| format!("Failed to extract archive: {e}"))?;
+    if !status.success() {
+        let _ = fs::remove_dir_all(dest_dir);
+        return Err("Failed to extract release archive".into());
+    }
+
+    if let Err(err) = audit_extracted_tree(dest_dir, MAX_PACKAGE_BYTES) {
+        let _ = fs::remove_dir_all(dest_dir);
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn audit_extracted_tree(root: &Path, max_bytes: u64) -> Result<(), String> {
+    let mut stack = vec![root.to_path_buf()];
+    let mut total_bytes: u64 = 0;
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+            if meta.file_type().is_symlink() {
+                return Err(format!(
+                    "Refusing symlink in extracted update: {}",
+                    path.display()
+                ));
+            }
+            if meta.is_dir() {
+                stack.push(path);
+            } else if meta.is_file() {
+                total_bytes = total_bytes.saturating_add(meta.len());
+                if total_bytes > max_bytes {
+                    return Err("Update archive exceeds uncompressed size limit".into());
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_safe_rel_path(name: &str) -> Result<PathBuf, String> {
@@ -1152,7 +1269,7 @@ fn extract_zip_safely(archive_path: &Path, dest_dir: &Path) -> Result<(), String
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid ZIP: {e}"))?;
     let mut total_unpacked: u64 = 0;
     for idx in 0..archive.len() {
-        let mut entry = archive.by_index(idx).map_err(|e| e.to_string())?;
+        let entry = archive.by_index(idx).map_err(|e| e.to_string())?;
         if let Some(mode) = entry.unix_mode()
             && (mode & 0o170000) == 0o120000
         {
@@ -1169,15 +1286,17 @@ fn extract_zip_safely(archive_path: &Path, dest_dir: &Path) -> Result<(), String
             fs::create_dir_all(&target).map_err(|e| e.to_string())?;
             continue;
         }
-        total_unpacked = total_unpacked.saturating_add(entry.size());
-        if total_unpacked > MAX_PACKAGE_BYTES {
-            return Err("Update archive exceeds uncompressed size limit".into());
-        }
+        let remaining = MAX_PACKAGE_BYTES.saturating_sub(total_unpacked);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         let mut out = File::create(&target).map_err(|e| e.to_string())?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        let written = std::io::copy(&mut entry.take(remaining.saturating_add(1)), &mut out)
+            .map_err(|e| e.to_string())?;
+        if written > remaining {
+            return Err("Update archive exceeds uncompressed size limit".into());
+        }
+        total_unpacked = total_unpacked.saturating_add(written);
     }
     Ok(())
 }
@@ -1255,7 +1374,11 @@ fn spawn_windows_updater_powershell(script_path: &Path) -> Result<std::process::
         .map_err(|e| format!("Failed to spawn updater helper: {e}"))
 }
 
-fn launch_installer(root: &Path, stage_id: &str, relaunch_args: Vec<String>) -> Result<Value, String> {
+fn launch_installer(
+    root: &Path,
+    stage_id: &str,
+    relaunch_args: Vec<String>,
+) -> Result<Value, String> {
     let staged = {
         let guard = job_state().lock().map_err(|_| "Update state poisoned")?;
         guard
@@ -1491,7 +1614,9 @@ if ($copyOk) {{
             exe = ps_quote(&executable_path.to_string_lossy()),
         )
     };
-    format!("{common_wait}{body}Remove-Item -LiteralPath $selfScript -Force -ErrorAction SilentlyContinue\n")
+    format!(
+        "{common_wait}{body}Remove-Item -LiteralPath $selfScript -Force -ErrorAction SilentlyContinue\n"
+    )
 }
 
 #[cfg(any(not(target_os = "windows"), test))]
@@ -1827,7 +1952,11 @@ mod tests {
                 });
             }
         });
-        (format!("http://127.0.0.1:{}/update.bin", addr.port()), stop, handle)
+        (
+            format!("http://127.0.0.1:{}/update.bin", addr.port()),
+            stop,
+            handle,
+        )
     }
 
     #[test]
@@ -1859,7 +1988,8 @@ mod tests {
         assert_eq!(fs::read(&dest1).unwrap(), *payload);
 
         let dest2 = dir.path().join("raced-fallback.bin");
-        let urls2 = collect_candidate_urls(&fail_url, std::slice::from_ref(&range_url), true).unwrap();
+        let urls2 =
+            collect_candidate_urls(&fail_url, std::slice::from_ref(&range_url), true).unwrap();
         download_verified_from_candidates(urls2, &expected_sha, &dest2, &cancel, true).unwrap();
         assert_eq!(fs::read(&dest2).unwrap(), *payload);
 

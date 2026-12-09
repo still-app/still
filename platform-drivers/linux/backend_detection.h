@@ -49,40 +49,6 @@ inline bool lxqt_pcmanfm_desktop_active() {
          process_running_with_arg("pcmanfm-qt", "--desktop");
 }
 
-inline bool is_known_x11_wm_token(const std::vector<std::string>& tokens) {
-  static const char* const kX11Wms[] = {
-      "awesome", "qtile", "i3", "bspwm", "dwm", "xmonad", "openbox",
-      "herbstluftwm", "spectrwm", "ratpoison", "stumpwm", "cwm", "jwm",
-      "pekwm", "afterstep", "twm", "ctwm", "vtwm", "mwm", "fvwm", "fvwm3",
-      "fluxbox", "blackbox", "icewm", "wmaker", "windowmaker", "berry",
-      "worm", "dk", "frankenwm", "2bwm", "sawfish", "matchbox", "evilwm",
-      "wmii", "sowm", "tinywm", "leftwm", "notion", "exwm", "ion",
-      "ratpoison", "echinus", "larswm", "musca", "subtle", "wmfs",
-  };
-  for (const char* wm : kX11Wms) {
-    if (has_desktop_token(tokens, wm)) return true;
-  }
-  return false;
-}
-
-inline bool is_known_wayland_compositor_token(const std::vector<std::string>& tokens) {
-  static const char* const kWaylandCompositors[] = {
-      "hyprland", "sway", "swayfx", "scroll", "niri", "river", "wayfire",
-      "weston", "labwc", "dwl", "cage", "cagebreak", "mangowc", "jay",
-      "miracle-wm", "hikari", "qtile", "newm", "velox", "vivarium", "kiwmi",
-      "dms", "dankmaterialshell", "noctalia", "noctalia-shell",
-  };
-  for (const char* comp : kWaylandCompositors) {
-    if (has_desktop_token(tokens, comp)) return true;
-  }
-  return !env_or_empty("HYPRLAND_INSTANCE_SIGNATURE").empty() ||
-         !env_or_empty("SWAYSOCK").empty() ||
-         !env_or_empty("SCROLLSOCK").empty() ||
-         !env_or_empty("NIRI_SOCKET").empty() ||
-         !env_or_empty("RIVER_SOCKET").empty() ||
-         !env_or_empty("DMS_SOCKET").empty();
-}
-
 inline bool qtile_ready() {
   if (!command_exists("qtile")) return false;
   std::string out, err;
@@ -117,7 +83,6 @@ inline std::string detect_x11_setter(const std::vector<std::string>& tokens) {
       command_exists("fvwm-root")) {
     return "linux-fvwm-root";
   }
-  (void)is_known_x11_wm_token(tokens);
   if (command_exists("xwallpaper")) return "linux-xwallpaper";
   if (command_exists("feh")) return "linux-feh";
   if (command_exists("nitrogen")) return "linux-nitrogen";
@@ -259,7 +224,6 @@ inline std::string detect_wayland_setter(const std::vector<std::string>& tokens)
     return "linux-weston";
   }
 
-  (void)is_known_wayland_compositor_token(tokens);
   if (layer_shell_available()) {
     if (wpaperd_ready()) return "linux-wpaperd";
     if (oguri_ready()) return "linux-oguri";

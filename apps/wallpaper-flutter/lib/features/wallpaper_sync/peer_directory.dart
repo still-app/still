@@ -113,6 +113,7 @@ class WallpaperSyncPeerDirectory {
             hosts: List.unmodifiable(mergedHosts),
             httpPort: discovered.httpPort,
             receiveEnabled: discovered.receiveEnabled,
+            rotationCapable: discovered.rotationCapable,
             online: true,
             lastSeenUtc: discovered.lastSeenUtc,
           );
@@ -124,6 +125,7 @@ class WallpaperSyncPeerDirectory {
         !listEquals(existing.hosts, updated.hosts) ||
         existing.httpPort != updated.httpPort ||
         existing.receiveEnabled != updated.receiveEnabled ||
+        existing.rotationCapable != updated.rotationCapable ||
         existing.online != updated.online;
     _peersById[discovered.deviceId] = updated;
     if (visibleChanged) {
@@ -145,7 +147,15 @@ class WallpaperSyncPeerDirectory {
     var peersChanged = false;
     var trustChanged = false;
     for (final device in devices) {
-      if (device.revoked || device.id == localDeviceId) continue;
+      if (device.id == localDeviceId) continue;
+      if (device.revoked) {
+        final removed = _peersById.remove(device.id);
+        if (removed != null) {
+          peersChanged = true;
+          if (removed.paired) trustChanged = true;
+        }
+        continue;
+      }
       final meta = device.p2pMetadata;
       if (meta == null || meta['protocolVersion'] != 2) continue;
       final rawPort = meta['lanPort'];
@@ -178,6 +188,7 @@ class WallpaperSyncPeerDirectory {
       }
       if (hosts.isEmpty) continue;
       final receiveEnabled = meta['receiveEnabled'] != false;
+      final rotationCapable = meta['rotationCapable'] == true;
       final existing = _peersById[device.id];
       final certChanged =
           existing == null ||
@@ -190,7 +201,8 @@ class WallpaperSyncPeerDirectory {
           existing.httpPort != port ||
           existing.name != device.name ||
           !listEquals(existing.hosts, hosts) ||
-          existing.receiveEnabled != receiveEnabled;
+          existing.receiveEnabled != receiveEnabled ||
+          existing.rotationCapable != rotationCapable;
       if (!certChanged && !endpointChanged) continue;
       final next =
           (existing ??
@@ -203,6 +215,7 @@ class WallpaperSyncPeerDirectory {
                     httpPort: port,
                     paired: true,
                     receiveEnabled: receiveEnabled,
+                    rotationCapable: rotationCapable,
                     online: false,
                     lastSeenUtc: nowUtc.toUtc(),
                     certificatePem: pem,
@@ -217,6 +230,7 @@ class WallpaperSyncPeerDirectory {
                 httpPort: port,
                 paired: true,
                 receiveEnabled: receiveEnabled,
+                rotationCapable: rotationCapable,
                 certificatePem: pem,
                 certificateSha256: pin,
                 needsRepair: false,

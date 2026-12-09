@@ -1,5 +1,5 @@
 use std::fs::{self, File, Metadata};
-use std::io::{BufReader, Cursor, Read};
+use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::UNIX_EPOCH;
@@ -174,11 +174,15 @@ fn discover_new_file(item: &PendingScanFile) -> Result<DiscoveredAsset, LibraryE
             source,
         })?;
         let hash = hex::encode(Sha256::digest(&bytes));
-        let (width, height, palette) = decode_dimensions_and_palette_bytes(path, &bytes)?;
+        let (width, height, palette) = decode_dimensions_and_palette(path, Cursor::new(&bytes))?;
         (hash, width, height, palette)
     } else {
         let hash = hash_file(path)?;
-        let (width, height, palette) = decode_dimensions_and_palette_path(path)?;
+        let file = File::open(path).map_err(|source| LibraryError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let (width, height, palette) = decode_dimensions_and_palette(path, BufReader::new(file))?;
         (hash, width, height, palette)
     };
     if width == 0 || height == 0 {
@@ -235,79 +239,29 @@ fn discover_new_file(item: &PendingScanFile) -> Result<DiscoveredAsset, LibraryE
     })
 }
 
-fn decode_dimensions_and_palette_bytes(
+fn decode_dimensions_and_palette<R: BufRead + Seek>(
     path: &Path,
-    bytes: &[u8],
+    reader: R,
 ) -> Result<(u32, u32, Vec<String>), LibraryError> {
-    let reader = ImageReader::new(Cursor::new(bytes))
+    let mut decoder = ImageReader::new(reader)
         .with_guessed_format()
         .map_err(|source| LibraryError::Io {
             path: path.to_path_buf(),
             source,
         })?;
-    match reader.decode() {
-        Ok(decoded) => {
-            let (width, height) = decoded.dimensions();
-            Ok((width, height, extract_palette(&decoded)))
-        }
-        Err(decode_err) => {
-            let fallback = ImageReader::new(Cursor::new(bytes))
-                .with_guessed_format()
-                .map_err(|source| LibraryError::Io {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
-            let (width, height) =
-                fallback
-                    .into_dimensions()
-                    .map_err(|_| LibraryError::InvalidImage {
-                        path: path.to_path_buf(),
-                        message: decode_err.to_string(),
-                    })?;
-            Ok((width, height, Vec::new()))
-        }
-    }
-}
-
-fn decode_dimensions_and_palette_path(
-    path: &Path,
-) -> Result<(u32, u32, Vec<String>), LibraryError> {
-    let reader = ImageReader::open(path)
-        .map_err(|source| LibraryError::Io {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(32_768);
+    limits.max_image_height = Some(32_768);
+    limits.max_alloc = Some(768 * 1024 * 1024);
+    decoder.limits(limits);
+    let decoded = decoder
+        .decode()
+        .map_err(|error| LibraryError::InvalidImage {
             path: path.to_path_buf(),
-            source,
-        })?
-        .with_guessed_format()
-        .map_err(|source| LibraryError::Io {
-            path: path.to_path_buf(),
-            source,
+            message: error.to_string(),
         })?;
-    match reader.decode() {
-        Ok(decoded) => {
-            let (width, height) = decoded.dimensions();
-            Ok((width, height, extract_palette(&decoded)))
-        }
-        Err(decode_err) => {
-            let fallback = ImageReader::open(path)
-                .map_err(|source| LibraryError::Io {
-                    path: path.to_path_buf(),
-                    source,
-                })?
-                .with_guessed_format()
-                .map_err(|source| LibraryError::Io {
-                    path: path.to_path_buf(),
-                    source,
-                })?;
-            let (width, height) =
-                fallback
-                    .into_dimensions()
-                    .map_err(|_| LibraryError::InvalidImage {
-                        path: path.to_path_buf(),
-                        message: decode_err.to_string(),
-                    })?;
-            Ok((width, height, Vec::new()))
-        }
-    }
+    let (width, height) = decoded.dimensions();
+    Ok((width, height, extract_palette(&decoded)))
 }
 
 fn file_mtime_ms(metadata: &Metadata) -> Option<i64> {

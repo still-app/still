@@ -28,8 +28,10 @@ Json list_displays(bool native_only = false) {
       !daemon_outputs.empty()) {
     // The daemon's connectors and GTK monitors are independent enumerations.
     // XWayland can expose only one monitor, or list them in another order.
+    std::set<std::string> seen;
     for (size_t index = 0; index < daemon_outputs.size(); ++index) {
       const auto& output = daemon_outputs[index];
+      if (output.name.empty() || !seen.insert(output.name).second) continue;
       Json item = json_map();
       json_set(item, "id", json_string(output.name.c_str()));
       json_set(item, "name", json_string(output.name.c_str()));
@@ -47,8 +49,10 @@ Json list_displays(bool native_only = false) {
   if (!identified) {
     const auto compositor_monitors = query_compositor_monitors();
     if (!compositor_monitors.empty()) {
+      std::set<std::string> seen;
       for (size_t index = 0; index < compositor_monitors.size(); ++index) {
         const auto& mon = compositor_monitors[index];
+        if (mon.id.empty() || !seen.insert(mon.id).second) continue;
         Json item = json_map();
         json_set(item, "id", json_string(mon.id.c_str()));
         json_set(item, "name", json_string(mon.name.empty() ? mon.id.c_str() : mon.name.c_str()));
@@ -69,6 +73,7 @@ Json list_displays(bool native_only = false) {
   GdkMonitor* primary = gdk_display_get_primary_monitor(display);
   // A server without connector identities can still accept a global wallpaper.
   // Do not persist per-screen preferences under unstable enumeration indices.
+  std::set<std::string> seen;
   for (gint index = 0; index < (identified ? count : std::min(count, 1)); index++) {
     GdkMonitor* monitor = !identified && primary != nullptr
                               ? primary
@@ -76,9 +81,10 @@ Json list_displays(bool native_only = false) {
     GdkRectangle geometry{};
     gdk_monitor_get_geometry(monitor, &geometry);
     const gchar* model = gdk_monitor_get_model(monitor);
+    const std::string id = identified ? connectors[index] : "all";
+    if (id.empty() || !seen.insert(id).second) continue;
     Json item = json_map();
     const gint monitor_scale = gdk_monitor_get_scale_factor(monitor);
-    const std::string id = identified ? connectors[index] : "all";
     const std::string name =
         !identified ? "All displays"
                     : (model == nullptr || std::strlen(model) == 0 ? id : model);
@@ -255,12 +261,14 @@ Json image_only_snapshot(const std::string& adapter) {
   const auto images = linux_driver::current_desktop_wallpapers(&error);
   if (!error.empty()) throw std::runtime_error(error);
   Json state = json_map(), displays = json_list();
-  for (const auto& image : images.object()) {
-    Json display = json_map();
-    display["id"] = image.first;
-    display["imagePath"] = image.second;
-    display["options"] = json_map();
-    displays.append(display);
+  if (images.is_object()) {
+    for (const auto& image : images.object()) {
+      Json display = json_map();
+      display["id"] = image.first;
+      display["imagePath"] = image.second;
+      display["options"] = json_map();
+      displays.append(display);
+    }
   }
   state["schemaVersion"] = int64_t{1};
   state["adapter"] = adapter;

@@ -176,9 +176,9 @@ void main() {
       expect(bodies.length, count + 1);
       service.setShowOriginal(true);
       expect(service.displayText, 'A chapel above the waves. © Jane');
-      final files = Directory(
-        '${scratch.path}/cache/thumbnails/story-translations',
-      ).listSync().whereType<File>();
+      final files = Directory('${scratch.path}/cache/story-translations')
+          .listSync()
+          .whereType<File>();
       expect(files.length, 2);
       expect(Directory('${scratch.path}/library').existsSync(), false);
       final changedConfig = StoryTranslationConfiguration(
@@ -197,12 +197,11 @@ void main() {
       await service.translateCurrent();
       expect(service.result!.cacheHit, false);
       expect(auth.last, 'Bearer replacement-fixture-key');
-      final cacheText =
-          Directory('${scratch.path}/cache/thumbnails/story-translations')
-              .listSync()
-              .whereType<File>()
-              .map((file) => file.readAsStringSync())
-              .join();
+      final cacheText = Directory('${scratch.path}/cache/story-translations')
+          .listSync()
+          .whereType<File>()
+          .map((file) => file.readAsStringSync())
+          .join();
       expect(cacheText, isNot(contains('fixture-key')));
       held = Completer<void>();
       arrived = Completer<void>();

@@ -431,6 +431,194 @@ void main() {
     expect(migratedJson['baselineHashes'], isA<Map>());
     expect(migratedJson.containsKey('baseline'), isFalse);
   });
+
+  test('multi-device device-scoped profiles stay isolated without overwriting or deleting each other', () async {
+    final cloud = <RemoteSyncChange>[];
+    var nextSeq = 1;
+    void recordPushed(String devId, List<SyncChange> changes) {
+      for (final c in changes) {
+        cloud.add(
+          RemoteSyncChange(
+            sequence: nextSeq++,
+            deviceId: devId,
+            clientChangeId: c.clientChangeId,
+            entityType: c.entityType,
+            entityId: c.entityId,
+            operation: c.operation,
+            payload: c.payload,
+            changedAt: c.changedAt,
+            receivedAt: c.changedAt,
+          ),
+        );
+      }
+    }
+
+    final winTransport = _MemorySyncTransport(deviceId: 'dev-win')
+      ..onPush = (changes) => recordPushed('dev-win', changes);
+    final macTransport = _MemorySyncTransport(deviceId: 'dev-mac')
+      ..onPush = (changes) => recordPushed('dev-mac', changes);
+    winTransport.remoteSupplier = () => cloud;
+    macTransport.remoteSupplier = () => cloud;
+
+    final winDir = await Directory.systemTemp.createTemp('still-win-');
+    final macDir = await Directory.systemTemp.createTemp('still-mac-');
+    addTearDown(() async {
+      if (await winDir.exists()) await winDir.delete(recursive: true);
+      if (await macDir.exists()) await macDir.delete(recursive: true);
+    });
+    final winPaths = PortablePaths.discover(root: winDir.path);
+    final macPaths = PortablePaths.discover(root: macDir.path);
+    await winPaths.ensureLayout();
+    await macPaths.ensureLayout();
+
+    final winCoord = PortableSyncCoordinator(
+      paths: winPaths,
+      transport: winTransport,
+    );
+    final macCoord = PortableSyncCoordinator(
+      paths: macPaths,
+      transport: macTransport,
+    );
+
+    final winState = <String, SyncEntity>{
+      'preference\u0000device:dev-win': const SyncEntity(
+        type: 'preference',
+        id: 'device:dev-win',
+        payload: {
+          'displayFitsByDisplay': {'win-mon-1': 'contain'},
+        },
+      ),
+    };
+    final macState = <String, SyncEntity>{
+      'preference\u0000device:dev-mac': const SyncEntity(
+        type: 'preference',
+        id: 'device:dev-mac',
+        payload: {
+          'displayFitsByDisplay': {'mac-mon-1': 'cover'},
+        },
+      ),
+    };
+
+    await winCoord.synchronize(
+      enabledEntityTypes: const {'preference'},
+      readSnapshot: () async => winState.values.toList(),
+      applyRemote: (change) async {
+        winState['${change.entityType}\u0000${change.entityId}'] = SyncEntity(
+          type: change.entityType,
+          id: change.entityId,
+          payload: change.payload!,
+        );
+      },
+      persistRemote: () async {},
+    );
+    await macCoord.synchronize(
+      enabledEntityTypes: const {'preference'},
+      readSnapshot: () async => macState.values.toList(),
+      applyRemote: (change) async {
+        macState['${change.entityType}\u0000${change.entityId}'] = SyncEntity(
+          type: change.entityType,
+          id: change.entityId,
+          payload: change.payload!,
+        );
+      },
+      persistRemote: () async {},
+    );
+
+    // Windows pulls again: ignores device:dev-mac and does NOT emit delete for it.
+    await winCoord.synchronize(
+      enabledEntityTypes: const {'preference'},
+      readSnapshot: () async => winState.values.toList(),
+      applyRemote: (change) async {
+        winState['${change.entityType}\u0000${change.entityId}'] = SyncEntity(
+          type: change.entityType,
+          id: change.entityId,
+          payload: change.payload!,
+        );
+      },
+      persistRemote: () async {},
+    );
+
+    expect(winState.keys, ['preference\u0000device:dev-win']);
+    expect(macState.keys, ['preference\u0000device:dev-mac']);
+    expect(winTransport.pushed.where((c) => c.operation == 'delete'), isEmpty);
+    expect(macTransport.pushed.where((c) => c.operation == 'delete'), isEmpty);
+  });
+
+  test('clearing local data with the same deviceId hydrates self-authored entities and device profile from cloud', () async {
+    final cloud = <RemoteSyncChange>[
+      RemoteSyncChange(
+        sequence: 1,
+        deviceId: 'dev-win',
+        clientChangeId: '00000000-0000-4000-8000-000000000001',
+        entityType: 'favorite',
+        entityId: 'fav-1',
+        operation: 'upsert',
+        payload: const {'favorite': true},
+        changedAt: DateTime.utc(2026, 12, 9, 9),
+        receivedAt: DateTime.utc(2026, 12, 9, 9, 0, 1),
+      ),
+      RemoteSyncChange(
+        sequence: 2,
+        deviceId: 'dev-win',
+        clientChangeId: '00000000-0000-4000-8000-000000000002',
+        entityType: 'preference',
+        entityId: 'device:dev-win',
+        operation: 'upsert',
+        payload: const {
+          'displayFitsByDisplay': {'win-mon-1': 'center'},
+        },
+        changedAt: DateTime.utc(2026, 12, 9, 9, 1),
+        receivedAt: DateTime.utc(2026, 12, 9, 9, 1, 1),
+      ),
+      RemoteSyncChange(
+        sequence: 3,
+        deviceId: 'dev-mac',
+        clientChangeId: '00000000-0000-4000-8000-000000000003',
+        entityType: 'preference',
+        entityId: 'device:dev-mac',
+        operation: 'upsert',
+        payload: const {
+          'displayFitsByDisplay': {'mac-mon-1': 'cover'},
+        },
+        changedAt: DateTime.utc(2026, 12, 9, 9, 2),
+        receivedAt: DateTime.utc(2026, 12, 9, 9, 2, 1),
+      ),
+    ];
+    final freshDir = await Directory.systemTemp.createTemp('still-reinstall-');
+    addTearDown(() async {
+      if (await freshDir.exists()) await freshDir.delete(recursive: true);
+    });
+    final freshPaths = PortablePaths.discover(root: freshDir.path);
+    await freshPaths.ensureLayout();
+    final transport = _MemorySyncTransport(deviceId: 'dev-win')
+      ..remoteSupplier = () => cloud;
+    final coordinator = PortableSyncCoordinator(
+      paths: freshPaths,
+      transport: transport,
+    );
+    final restored = <String, SyncEntity>{};
+
+    final result = await coordinator.synchronize(
+      enabledEntityTypes: const {'favorite', 'preference'},
+      readSnapshot: () async => restored.values.toList(),
+      applyRemote: (change) async {
+        restored['${change.entityType}\u0000${change.entityId}'] = SyncEntity(
+          type: change.entityType,
+          id: change.entityId,
+          payload: change.payload!,
+        );
+      },
+      persistRemote: () async {},
+    );
+
+    expect(result.pulled, 2);
+    expect(result.pushed, 0);
+    expect(restored.containsKey('favorite\u0000fav-1'), isTrue);
+    expect(restored['preference\u0000device:dev-win']?.payload, {
+      'displayFitsByDisplay': {'win-mon-1': 'center'},
+    });
+    expect(restored.containsKey('preference\u0000device:dev-mac'), isFalse);
+  });
 }
 
 RemoteSyncChange _remote({
@@ -452,7 +640,11 @@ RemoteSyncChange _remote({
 );
 
 class _MemorySyncTransport implements SyncDataService {
+  _MemorySyncTransport({this.deviceId = 'local-device'});
+
   List<RemoteSyncChange> remote = const [];
+  List<RemoteSyncChange> Function()? remoteSupplier;
+  void Function(List<SyncChange>)? onPush;
   final List<SyncChange> pushed = [];
   final List<int> pullCursors = [];
   final List<int> batchBytes = [];
@@ -462,7 +654,7 @@ class _MemorySyncTransport implements SyncDataService {
   bool get available => true;
 
   @override
-  String get deviceId => 'local-device';
+  final String deviceId;
 
   @override
   Future<List<SyncDevice>> listDevices() async => const [];
@@ -473,7 +665,8 @@ class _MemorySyncTransport implements SyncDataService {
     int limit = 200,
   }) async {
     pullCursors.add(cursor);
-    final changes = remote
+    final source = remoteSupplier?.call() ?? remote;
+    final changes = source
         .where((change) => change.sequence > cursor)
         .take(limit)
         .toList();
@@ -498,6 +691,7 @@ class _MemorySyncTransport implements SyncDataService {
           .length,
     );
     pushed.addAll(changes);
+    onPush?.call(changes);
     return SyncPushResult(
       cursor: 100,
       acceptedIds: changes.map((change) => change.clientChangeId).toSet(),

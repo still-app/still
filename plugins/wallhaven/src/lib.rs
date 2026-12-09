@@ -8,7 +8,7 @@ use wallpaper_plugin_sdk::{
     ConfigUiSchema, ContentRating, CredentialInjection, CredentialTarget, HostHttpRequest,
     HostHttpResponse, HttpMethod, NetworkPolicy, NetworkScope, PluginError, PluginManifest,
     SelectOption, SourceCapabilities, SourcePlugin, SourceRequest, WallpaperItem, WallpaperPage,
-    WallpaperVariant, ensure_success, page_number,
+    WallpaperVariant, deterministic_shuffle, ensure_success, page_number,
 };
 
 #[derive(Debug, Default)]
@@ -217,7 +217,7 @@ impl SourcePlugin for WallhavenPlugin {
         request: &SourceRequest,
         response: HostHttpResponse,
     ) -> Result<WallpaperPage, PluginError> {
-        parse_response(request, response)
+        parse_response(request, response, request.query.as_deref(), false)
     }
 
     fn build_search_request(
@@ -232,7 +232,7 @@ impl SourcePlugin for WallhavenPlugin {
         request: &SourceRequest,
         response: HostHttpResponse,
     ) -> Result<WallpaperPage, PluginError> {
-        parse_response(request, response)
+        parse_response(request, response, request.query.as_deref(), false)
     }
 
     fn build_random_request(
@@ -247,7 +247,7 @@ impl SourcePlugin for WallhavenPlugin {
         request: &SourceRequest,
         response: HostHttpResponse,
     ) -> Result<WallpaperPage, PluginError> {
-        parse_response(request, response)
+        parse_response(request, response, request.query.as_deref(), true)
     }
 
     fn build_resolve_request(
@@ -522,7 +522,14 @@ struct Tag {
 
 const TOP_FAVORITES_WINDOW: u32 = 40;
 
-fn parse_shuffled_cursor(cursor: &str) -> Result<Option<(u64, u32, u32)>, PluginError> {
+fn is_curated_ranking(parameters: &BTreeMap<String, String>) -> bool {
+    matches!(
+        parameters.get("sorting").map(String::as_str),
+        Some("favorites" | "toplist")
+    ) && parameters.get("q").is_none_or(|q| q.is_empty())
+}
+
+fn parse_shuffled_cursor(cursor: &str) -> Result<Option<(u64, u32, u32, u32)>, PluginError> {
     let Some(rest) = cursor.strip_prefix("s:") else {
         return Ok(None);
     };
@@ -545,15 +552,24 @@ fn parse_shuffled_cursor(cursor: &str) -> Result<Option<(u64, u32, u32)>, Plugin
         .ok_or_else(invalid)?
         .parse::<u32>()
         .map_err(|_| invalid())?;
+    let window = match parts.next() {
+        Some(raw) => raw
+            .parse::<u32>()
+            .ok()
+            .filter(|v| *v >= 1)
+            .ok_or_else(invalid)?,
+        None => TOP_FAVORITES_WINDOW,
+    };
     if parts.next().is_some() {
         return Err(invalid());
     }
-    Ok(Some((seed, start, step)))
+    Ok(Some((seed, start, step, window)))
 }
 
-fn page_for_step(start: u32, step: u32) -> u32 {
-    if step < TOP_FAVORITES_WINDOW {
-        ((start - 1 + step) % TOP_FAVORITES_WINDOW) + 1
+fn page_for_step(start: u32, step: u32, window: u32) -> u32 {
+    let window = window.max(1);
+    if step < window {
+        ((start - 1 + step) % window) + 1
     } else {
         step + 1
     }
@@ -564,62 +580,53 @@ fn resolve_wallhaven_page(
     parameters: &BTreeMap<String, String>,
 ) -> Result<u32, PluginError> {
     if let Some(cursor) = request.cursor.as_deref() {
-        if let Some((_, start, step)) = parse_shuffled_cursor(cursor)? {
-            return Ok(page_for_step(start, step));
+        if let Some((_, start, step, window)) = parse_shuffled_cursor(cursor)? {
+            return Ok(page_for_step(start, step, window));
         }
         return page_number(Some(cursor));
     }
-    let uses_curated_ranking = matches!(
-        parameters.get("sorting").map(String::as_str),
-        Some("favorites" | "toplist")
-    ) && parameters.get("q").is_none_or(|q| q.is_empty());
-    if uses_curated_ranking && request.context.random_seed != 0 {
+    if is_curated_ranking(parameters) && request.context.random_seed != 0 {
         let start = ((request.context.random_seed % u64::from(TOP_FAVORITES_WINDOW)) as u32) + 1;
         return Ok(start);
     }
     Ok(1)
 }
 
-fn deterministic_shuffle<T>(items: &mut [T], seed: u64) {
-    let mut state = seed;
-    for upper in (1..items.len()).rev() {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut value = state;
-        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        value ^= value >> 31;
-        items.swap(upper, value as usize % (upper + 1));
-    }
-}
-
 fn parse_response(
     request: &SourceRequest,
     response: HostHttpResponse,
+    query_override: Option<&str>,
+    force_random: bool,
 ) -> Result<WallpaperPage, PluginError> {
     ensure_success(&response)?;
     let payload: SearchResponse = serde_json::from_slice(&response.body)
         .map_err(|error| PluginError::InvalidResponse(error.to_string()))?;
+    let parameters = search_parameters(&request.config, query_override)?;
+    let curated = !force_random && is_curated_ranking(&parameters);
     let next_cursor = if let Some(cursor) = request.cursor.as_deref()
-        && let Some((seed, start, step)) = parse_shuffled_cursor(cursor)?
+        && let Some((seed, start, step, window)) = parse_shuffled_cursor(cursor)?
     {
+        let effective_window = window.min(payload.meta.last_page).max(1);
         let next_step = step + 1;
-        let next_page = page_for_step(start, next_step);
-        (next_page <= payload.meta.last_page && next_step < payload.meta.last_page)
-            .then(|| format!("s:{seed}:{start}:{next_step}"))
+        let next_page = page_for_step(start.min(effective_window), next_step, effective_window);
+        (next_step < payload.meta.last_page && next_page <= payload.meta.last_page)
+            .then(|| format!("s:{seed}:{start}:{next_step}:{effective_window}"))
     } else if request.cursor.is_none()
+        && curated
         && request.context.random_seed != 0
         && payload.meta.last_page > 1
     {
-        let start = payload.meta.current_page;
-        let next_page = page_for_step(start, 1);
+        let window = payload.meta.last_page.min(TOP_FAVORITES_WINDOW);
+        let start = payload.meta.current_page.clamp(1, window);
+        let next_page = page_for_step(start, 1, window);
         (next_page <= payload.meta.last_page)
-            .then(|| format!("s:{}:{start}:1", request.context.random_seed))
+            .then(|| format!("s:{}:{start}:1:{window}", request.context.random_seed))
     } else {
         (payload.meta.current_page < payload.meta.last_page)
             .then(|| (payload.meta.current_page + 1).to_string())
     };
     let mut entries = payload.data;
-    if request.context.random_seed != 0 {
+    if curated && request.context.random_seed != 0 {
         deterministic_shuffle(
             &mut entries,
             request
@@ -665,7 +672,10 @@ fn entry_into_item(entry: WallhavenEntry) -> WallpaperItem {
         && let Ok(parsed) = Url::parse(source)
         && parsed.scheme() == "https"
     {
-        metadata.insert("wallhaven.source".into(), serde_json::json!(parsed.as_str()));
+        metadata.insert(
+            "wallhaven.source".into(),
+            serde_json::json!(parsed.as_str()),
+        );
     }
     if let Some(views) = entry.views {
         metadata.insert("wallhaven.views".into(), serde_json::json!(views));
@@ -987,10 +997,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(
-            item.title.as_deref(),
-            Some("Street · Rain · New Zealand")
-        );
+        assert_eq!(item.title.as_deref(), Some("Street · Rain · New Zealand"));
         assert_eq!(item.description, None);
         assert_eq!(item.attribution, None);
         assert_eq!(
@@ -1178,5 +1185,165 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn curated_shuffle_wraps_small_window_and_stops_after_last_page() {
+        let make_body = |current_page: u32, last_page: u32| {
+            HostHttpResponse {
+                status: 200,
+                content_type: Some("application/json".into()),
+                body: serde_json::to_vec(&serde_json::json!({
+                    "data": [{
+                        "id": format!("id{current_page}"),
+                        "url": format!("https://wallhaven.cc/w/id{current_page}"),
+                        "path": format!("https://w.wallhaven.cc/full/aa/wallhaven-id{current_page}.jpg"),
+                        "dimension_x": 1920,
+                        "dimension_y": 1080,
+                        "file_size": 1000,
+                        "file_type": "image/jpeg",
+                        "purity": "sfw",
+                        "category": "general"
+                    }],
+                    "meta": { "current_page": current_page, "last_page": last_page }
+                }))
+                .unwrap(),
+            }
+        };
+        let mut req = SourceRequest {
+            context: wallpaper_plugin_sdk::SourceExecutionContext {
+                random_seed: 7,
+                ..Default::default()
+            },
+            config: BTreeMap::new(),
+            query: None,
+            cursor: None,
+            limit: 24,
+        };
+        let built1 = WallhavenPlugin.build_list_request(&req).unwrap();
+        let pairs1: BTreeMap<_, _> = built1.url.query_pairs().into_owned().collect();
+        assert_eq!(pairs1["page"], "8");
+
+        // Upstream only has 5 pages total; page 3 is returned as starting point.
+        let page1 = WallhavenPlugin
+            .parse_list_response(&req, make_body(3, 5))
+            .unwrap();
+        assert_eq!(page1.next_cursor.as_deref(), Some("s:7:3:1:5"));
+
+        let mut visited = vec![3];
+        req.cursor = page1.next_cursor;
+        for _ in 1..5 {
+            let built = WallhavenPlugin.build_list_request(&req).unwrap();
+            let page_num: u32 = built
+                .url
+                .query_pairs()
+                .find(|(k, _)| k == "page")
+                .unwrap()
+                .1
+                .parse()
+                .unwrap();
+            visited.push(page_num);
+            let page = WallhavenPlugin
+                .parse_list_response(&req, make_body(page_num, 5))
+                .unwrap();
+            req.cursor = page.next_cursor;
+        }
+        assert_eq!(visited, vec![3, 4, 5, 1, 2]);
+        assert!(req.cursor.is_none());
+    }
+
+    #[test]
+    fn non_curated_sorting_and_search_queries_keep_upstream_order_and_numeric_cursor() {
+        let body = HostHttpResponse {
+            status: 200,
+            content_type: Some("application/json".into()),
+            body: serde_json::to_vec(&serde_json::json!({
+                "data": [
+                    {
+                        "id": "first",
+                        "url": "https://wallhaven.cc/w/first",
+                        "path": "https://w.wallhaven.cc/full/aa/wallhaven-first.jpg",
+                        "dimension_x": 1920,
+                        "dimension_y": 1080,
+                        "file_size": 1000,
+                        "file_type": "image/jpeg",
+                        "purity": "sfw",
+                        "category": "general"
+                    },
+                    {
+                        "id": "second",
+                        "url": "https://wallhaven.cc/w/second",
+                        "path": "https://w.wallhaven.cc/full/aa/wallhaven-second.jpg",
+                        "dimension_x": 1920,
+                        "dimension_y": 1080,
+                        "file_size": 1000,
+                        "file_type": "image/jpeg",
+                        "purity": "sfw",
+                        "category": "general"
+                    },
+                    {
+                        "id": "third",
+                        "url": "https://wallhaven.cc/w/third",
+                        "path": "https://w.wallhaven.cc/full/aa/wallhaven-third.jpg",
+                        "dimension_x": 1920,
+                        "dimension_y": 1080,
+                        "file_size": 1000,
+                        "file_type": "image/jpeg",
+                        "purity": "sfw",
+                        "category": "general"
+                    }
+                ],
+                "meta": { "current_page": 1, "last_page": 4 }
+            }))
+            .unwrap(),
+        };
+        let req_date = SourceRequest {
+            context: wallpaper_plugin_sdk::SourceExecutionContext {
+                random_seed: 42,
+                ..Default::default()
+            },
+            config: BTreeMap::from([("sorting".into(), serde_json::json!("date_added"))]),
+            query: None,
+            cursor: None,
+            limit: 24,
+        };
+        let built = WallhavenPlugin.build_list_request(&req_date).unwrap();
+        let pairs: BTreeMap<_, _> = built.url.query_pairs().into_owned().collect();
+        assert_eq!(pairs["page"], "1");
+        let parsed = WallhavenPlugin
+            .parse_list_response(&req_date, body.clone())
+            .unwrap();
+        assert_eq!(parsed.next_cursor.as_deref(), Some("2"));
+        assert_eq!(
+            parsed
+                .items
+                .iter()
+                .map(|i| i.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["first", "second", "third"]
+        );
+
+        let req_query = SourceRequest {
+            context: wallpaper_plugin_sdk::SourceExecutionContext {
+                random_seed: 42,
+                ..Default::default()
+            },
+            config: BTreeMap::from([("preset".into(), serde_json::json!("humanistic"))]),
+            query: None,
+            cursor: None,
+            limit: 24,
+        };
+        let parsed_query = WallhavenPlugin
+            .parse_list_response(&req_query, body)
+            .unwrap();
+        assert_eq!(parsed_query.next_cursor.as_deref(), Some("2"));
+        assert_eq!(
+            parsed_query
+                .items
+                .iter()
+                .map(|i| i.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["first", "second", "third"]
+        );
     }
 }

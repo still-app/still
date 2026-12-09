@@ -264,9 +264,13 @@ class AutomationController extends ChangeNotifier {
     WallpaperExecutionKind kind,
     Future<T> Function(WallpaperExecutionLease) action, {
     bool pauseAutomation = true,
+    void Function(int intentGeneration)? onPauseIntentClaimed,
   }) {
     if (_disposed || _maintenance) return Future<T?>.value();
     final pause = pauseAutomation ? setEnabled(false) : Future.value(true);
+    if (pauseAutomation) {
+      onPauseIntentClaimed?.call(_intentGeneration);
+    }
     return execution
         .run(kind, (lease) async {
           await pause;

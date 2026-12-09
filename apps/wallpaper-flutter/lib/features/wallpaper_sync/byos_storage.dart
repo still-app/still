@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../models/sync_uri_sanitizer.dart';
 import '../../platform/portable_paths.dart';
 import '../../platform/private_storage.dart';
 import 'models.dart';
@@ -138,21 +139,21 @@ class ByosStorageStore {
       '${paths.permissions}${Platform.pathSeparator}wallpaper-sync-byos.json';
 
   Future<ByosStorageConfig> load() async {
+    await recoverAtomicFileBackup(filePath);
     final file = File(filePath);
     if (!await file.exists()) return const ByosStorageConfig();
     try {
       final decoded = jsonDecode(await file.readAsString());
       if (decoded is! Map) return const ByosStorageConfig();
       return ByosStorageConfig.fromJson(decoded.cast<String, Object?>());
-    } on Object {
+    } on FormatException {
       return const ByosStorageConfig();
     }
   }
 
   Future<void> save(ByosStorageConfig config) async {
     await ensurePrivateDirectory(paths.permissions);
-    await writePrivateText(filePath, '${jsonEncode(config.toJson())}\n');
-    await protectPrivateFile(filePath, missingOk: false);
+    await writeAtomicPrivateText(filePath, '${jsonEncode(config.toJson())}\n');
   }
 }
 
@@ -540,7 +541,7 @@ class ByosBlobStorageClient {
     final shared = _usesDefaultClient;
     final client = _acquireClient();
     HttpClientRequest? activeRequest;
-    cancelToken?.onCancel(() {
+    final removeCancelListener = cancelToken?.onCancel(() {
       activeRequest?.abort();
       if (!shared) client.close(force: true);
     });
@@ -590,6 +591,7 @@ class ByosBlobStorageClient {
       activeRequest?.abort();
       throw const ByosStorageException('byos_timeout');
     } finally {
+      removeCancelListener?.call();
       if (!shared) client.close(force: false);
     }
   }
@@ -626,18 +628,8 @@ bool _isPrivateHost(String host) {
     return true;
   }
   final ip = InternetAddress.tryParse(host);
-  if (ip == null) return false;
-  if (ip.isLoopback || ip.isLinkLocal) return true;
-  final raw = ip.rawAddress;
-  if (ip.type == InternetAddressType.IPv4 && raw.length == 4) {
-    final a = raw[0];
-    final b = raw[1];
-    return a == 10 ||
-        a == 127 ||
-        (a == 172 && b >= 16 && b <= 31) ||
-        (a == 192 && b == 168);
-  }
-  return false;
+  if (ip == null || ip.isMulticast) return false;
+  return isBlockedPrivateIpAddress(ip);
 }
 
 List<int> _hmacSha256(List<int> key, List<int> data) =>

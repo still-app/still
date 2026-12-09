@@ -404,28 +404,6 @@ inline Json restore_cosmic(const Json& state) {
   return nullptr;
 }
 
-inline Json restore_wpaperd(const Json& state) {
-  if (state.at("schemaVersion").integer() != 1 || state.at("adapter").string() != "linux-wpaperd" ||
-      state.at("restoration").string() != "exact") {
-    throw std::runtime_error("Unsupported wpaperd desktop snapshot");
-  }
-  const auto path = linux_driver::wpaperd_config_path();
-  if (path.empty()) throw std::runtime_error("wpaperd config directory unavailable");
-  const std::string& toml = state.at("sharedOptions").at("toml").string();
-  for (const auto& sec : linux_driver::parse_wpaperd_toml(toml)) {
-    const auto it = sec.second.find("path");
-    if (it != sec.second.end()) {
-      validate_local_image(linux_driver::file_path_from_uri_or_quoted(it->second), true);
-    }
-  }
-  std::string err;
-  if (!linux_driver::atomic_write_file(path, toml, &err)) throw std::runtime_error(err);
-  if (linux_driver::command_exists("wpaperctl")) {
-    linux_driver::run_command({"wpaperctl", "reload"}, nullptr);
-  }
-  return nullptr;
-}
-
 inline Json capture(const std::string& adapter) {
   if (!gsettings_schema_name(adapter).empty()) return capture_gsettings(adapter);
   if (adapter == "linux-xfce") return capture_xfce();
@@ -437,7 +415,6 @@ inline Json restore(const std::string& adapter, const Json& state) {
   if (!gsettings_schema_name(adapter).empty()) return restore_gsettings(adapter, state);
   if (adapter == "linux-xfce") return restore_xfce(state);
   if (adapter == "linux-cosmic") return restore_cosmic(state);
-  if (adapter == "linux-wpaperd") return restore_wpaperd(state);
   throw std::runtime_error("This backend cannot restore exact native appearance");
 }
 

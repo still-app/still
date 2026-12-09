@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:still_desktop/features/account_workspace/sync_domains.dart';
 import 'package:still_desktop/features/automation_workspace/controller.dart';
 import 'package:still_desktop/features/automation_workspace/editor_catalog.dart';
 import 'package:still_desktop/features/automation_workspace/views/rule_draft.dart';
@@ -525,4 +526,115 @@ void main() {
       expect(fixture.workspace.view.interval.inSeconds, 45);
     },
   );
+
+  test('rotation_rule sync strips display targets, placement, and adaptation and keeps them display-local on apply', () async {
+    final fixture = await _open();
+    final localRule = workspaceRule(id: 'policy-1').copyWith(
+      targetDisplayIds: const ['local-screen-1'],
+      placement: 'fit',
+      adaptation: const {
+        'type': 'processor',
+        'plugin_id': 'p',
+        'option_id': 'o',
+      },
+    );
+    expect(encodePortableRotationRulePayload(localRule), {
+      for (final entry in localRule.toJson().entries)
+        if (entry.key != 'target_display_ids' &&
+            entry.key != 'placement' &&
+            entry.key != 'adaptation')
+          entry.key: entry.value,
+    });
+
+    // Remote new rule cannot inject remote target_display_ids, placement, or processor adaptation.
+    await fixture.workspace.applyRemoteRule(
+      id: 'remote-new',
+      deleted: false,
+      payload: {
+        ...workspaceRule(id: 'remote-new').toJson(),
+        'target_display_ids': ['other-pc-screen'],
+        'placement': 'center',
+        'adaptation': {
+          'type': 'processor',
+          'plugin_id': 'org.other.proc',
+          'option_id': 'opt',
+        },
+      },
+    );
+    final added = fixture.runtime.config!.policies.singleWhere(
+      (p) => p.rule.id == 'remote-new',
+    );
+    expect(added.rule.targetDisplayIds, isEmpty);
+    expect(added.rule.placement, 'fill');
+    expect(added.rule.adaptation, {'type': 'display_default'});
+
+    // Existing local rule preserves its local display targets, placement, and native adaptation.
+    await fixture.workspace.saveRule(
+      fixture.workspace.view.rules
+          .singleWhere((r) => r.id == 'policy-1')
+          .copyWith(
+            targetDisplayIds: const ['local-display-a'],
+            placement: 'stretch',
+            nativePlacement: true,
+          ),
+    );
+    await fixture.workspace.applyRemoteRule(
+      id: 'policy-1',
+      deleted: false,
+      payload: {
+        ...workspaceRule(id: 'policy-1', name: 'Renamed Remote').toJson(),
+        'target_display_ids': ['other-pc-screen'],
+        'placement': 'tile',
+        'adaptation': {'type': 'display_default'},
+      },
+    );
+    final updated = fixture.runtime.config!.policies.singleWhere(
+      (p) => p.rule.id == 'policy-1',
+    );
+    expect(updated.rule.name, 'Renamed Remote');
+    expect(updated.rule.targetDisplayIds, ['local-display-a']);
+    expect(updated.rule.placement, 'stretch');
+    expect(updated.rule.adaptation, isNull);
+
+    // Per-device cloud overrides restore rule targeting/placement/adaptation
+    // regardless of whether they arrive before or after rotation_rule.
+    await fixture.workspace.applyRemoteDeviceRuleOverrides({
+      'hydrate-before': {
+        'target_display_ids': ['local-mon-2'],
+        'placement': 'fit',
+        'adaptation': {
+          'type': 'processor',
+          'plugin_id': 'img',
+          'option_id': 'cover',
+        },
+      },
+      'policy-1': {
+        'target_display_ids': ['local-mon-1'],
+        'placement': 'center',
+        'adaptation': {'type': 'display_default'},
+      },
+    });
+    final updatedAfterOverride = fixture.runtime.config!.policies.singleWhere(
+      (p) => p.rule.id == 'policy-1',
+    );
+    expect(updatedAfterOverride.rule.targetDisplayIds, ['local-mon-1']);
+    expect(updatedAfterOverride.rule.placement, 'center');
+    expect(updatedAfterOverride.rule.adaptation, {'type': 'display_default'});
+
+    await fixture.workspace.applyRemoteRule(
+      id: 'hydrate-before',
+      deleted: false,
+      payload: workspaceRule(id: 'hydrate-before').toJson(),
+    );
+    final hydratedBefore = fixture.runtime.config!.policies.singleWhere(
+      (p) => p.rule.id == 'hydrate-before',
+    );
+    expect(hydratedBefore.rule.targetDisplayIds, ['local-mon-2']);
+    expect(hydratedBefore.rule.placement, 'fit');
+    expect(hydratedBefore.rule.adaptation, {
+      'type': 'processor',
+      'plugin_id': 'img',
+      'option_id': 'cover',
+    });
+  });
 }

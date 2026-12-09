@@ -1,6 +1,8 @@
 import '../../models/app_state_models.dart';
+import '../../models/rotation_rule.dart';
 import '../../models/source_plugin.dart';
 import '../../models/story_translation.dart';
+import '../../models/sync_uri_sanitizer.dart';
 import '../../models/wallpaper_asset.dart';
 import '../../services/plugin_updates.dart';
 import '../../services/story_translation_service.dart';
@@ -17,51 +19,23 @@ import 'metadata_override_sync.dart';
 import 'sync_data.dart';
 import 'widget_sync.dart';
 
-const _sensitiveQueryKeys = <String>{
-  'api_key',
-  'apikey',
-  'token',
-  'access_token',
-  'auth',
-  'authorization',
-  'key',
-  'secret',
-  'password',
-  'pass',
-  'sig',
-  'signature',
-  'client_secret',
-};
-
 /// Sanitizes an external source URI before syncing across devices: rejects
 /// `file:` URIs, strips embedded userinfo, and removes sensitive query params.
-String? sanitizeSyncSourceUri(String? raw) {
-  if (raw == null) return null;
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) return null;
-  final uri = Uri.tryParse(trimmed);
-  if (uri == null) return null;
-  final scheme = uri.scheme.toLowerCase();
-  if (scheme != 'https' && scheme != 'http') return null;
-  if (uri.host.isEmpty) return null;
-  Map<String, List<String>>? filteredQuery;
-  if (uri.hasQuery) {
-    filteredQuery = <String, List<String>>{};
-    for (final entry in uri.queryParametersAll.entries) {
-      if (_sensitiveQueryKeys.contains(entry.key.toLowerCase())) continue;
-      filteredQuery[entry.key] = entry.value;
-    }
-  }
-  return Uri(
-    scheme: uri.scheme,
-    host: uri.host,
-    port: uri.hasPort ? uri.port : null,
-    path: uri.path,
-    queryParameters: filteredQuery != null && filteredQuery.isNotEmpty
-        ? filteredQuery
-        : null,
-  ).toString();
-}
+String? sanitizeSyncSourceUri(String? raw) => sanitizeSyncHttpUri(raw);
+
+const devicePreferenceEntityPrefix = 'device:';
+
+String devicePreferenceEntityId(String deviceId) =>
+    '$devicePreferenceEntityPrefix$deviceId';
+
+/// Encodes a portable rotation rule for account sync without machine-local
+/// display targeting, placement, or display-fit adaptation fields.
+Map<String, Object?> encodePortableRotationRulePayload(
+  RotationRuleRecord rule,
+) => Map<String, Object?>.from(rule.toJson())
+  ..remove('target_display_ids')
+  ..remove('placement')
+  ..remove('adaptation');
 
 Map<String, Object?> _sanitizePluginConfig(
   Map<String, Object?> raw,
@@ -99,6 +73,7 @@ final class WorkspaceSyncData implements AccountSyncData {
     this.widgets,
     this.plugins,
     this.storyTranslation,
+    this.localDeviceId,
     required Future<void> Function() persist,
   }) : _persist = persist;
 
@@ -110,6 +85,7 @@ final class WorkspaceSyncData implements AccountSyncData {
   final WidgetsWorkspaceController? widgets;
   final PluginsWorkspaceController? plugins;
   final StoryTranslationService? storyTranslation;
+  final String? Function()? localDeviceId;
   final Future<void> Function() _persist;
   final Set<String> _deduplicatedRemoteInstanceIds = {};
 
@@ -218,10 +194,12 @@ final class WorkspaceSyncData implements AccountSyncData {
       );
     }
     for (final rule in automation.view.rules) {
-      final portable = Map<String, Object?>.from(rule.toJson())
-        ..remove('target_display_ids');
       entities.add(
-        SyncEntity(type: 'rotation_rule', id: rule.id, payload: portable),
+        SyncEntity(
+          type: 'rotation_rule',
+          id: rule.id,
+          payload: encodePortableRotationRulePayload(rule),
+        ),
       );
     }
     for (final plugin in sources.plugins) {
@@ -332,6 +310,32 @@ final class WorkspaceSyncData implements AccountSyncData {
         },
       ),
     );
+    final deviceId = localDeviceId?.call()?.trim();
+    if (deviceId != null && deviceId.isNotEmpty) {
+      entities.add(
+        SyncEntity(
+          type: 'preference',
+          id: devicePreferenceEntityId(deviceId),
+          payload: {
+            'schemaVersion': 1,
+            'deviceId': deviceId,
+            'displayFitsByDisplay': {
+              for (final entry in wallpaper.displays.data.stableFits.entries)
+                if (entry.key.isNotEmpty) entry.key: entry.value.name,
+            },
+            'imageProcessingSelection': wallpaper.processing.selectionSnapshot,
+            'rotationRuleOverrides': {
+              for (final rule in automation.view.rules)
+                rule.id: {
+                  'target_display_ids': rule.targetDisplayIds,
+                  'placement': rule.placement,
+                  if (rule.adaptation != null) 'adaptation': rule.adaptation,
+                },
+            },
+          },
+        ),
+      );
+    }
     return entities;
   }
 
@@ -668,6 +672,11 @@ final class WorkspaceSyncData implements AccountSyncData {
   }
 
   Future<void> _applyRemotePreference(RemoteSyncChange change) async {
+    if (change.entityId.startsWith(devicePreferenceEntityPrefix)) {
+      await _applyRemoteDeviceProfile(change);
+      return;
+    }
+    if (change.entityId != 'general') return;
     if (change.operation == 'delete') return;
     final payload = change.payload;
     if (payload == null) {
@@ -709,5 +718,53 @@ final class WorkspaceSyncData implements AccountSyncData {
         _ => null,
       },
     );
+  }
+
+  Future<void> _applyRemoteDeviceProfile(RemoteSyncChange change) async {
+    final myId = localDeviceId?.call()?.trim();
+    if (myId == null ||
+        myId.isEmpty ||
+        change.entityId != devicePreferenceEntityId(myId)) {
+      return;
+    }
+    if (change.operation == 'delete' || change.payload == null) return;
+    final payload = change.payload!;
+
+    final rawFits = payload['displayFitsByDisplay'];
+    if (rawFits is Map) {
+      final fits = <String, WallpaperFit>{};
+      for (final entry in rawFits.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is! String || key.isEmpty || value is! String) continue;
+        final fit = WallpaperFit.values
+            .where((candidate) => candidate.name == value)
+            .firstOrNull;
+        if (fit != null) fits[key] = fit;
+      }
+      wallpaper.displays.applyRemoteStableFits(fits);
+    }
+
+    final rawSelection = payload['imageProcessingSelection'];
+    if (rawSelection is Map) {
+      final selection = <String, String>{
+        for (final entry in rawSelection.entries)
+          if (entry.key is String && entry.value is String)
+            entry.key as String: entry.value as String,
+      };
+      await wallpaper.processing.applyRemoteSelection(selection);
+    }
+
+    final rawOverrides = payload['rotationRuleOverrides'];
+    if (rawOverrides is Map) {
+      final overrides = <String, Map<String, Object?>>{};
+      for (final entry in rawOverrides.entries) {
+        if (entry.key is String && entry.value is Map) {
+          overrides[entry.key as String] = (entry.value as Map)
+              .cast<String, Object?>();
+        }
+      }
+      await automation.applyRemoteDeviceRuleOverrides(overrides);
+    }
   }
 }

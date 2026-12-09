@@ -300,7 +300,7 @@ final class PluginsWorkspaceController extends ChangeNotifier {
                 widgets!.plugins.isNotEmpty ||
                 widgets!.instances.isNotEmpty))
           runOptional('widgets_load_failed', widgets!.reload),
-        sources.load(),
+        runOptional('sources_load_failed', sources.load),
       ]);
       _sourceRevision = sources.configurationRevision;
       try {
@@ -335,10 +335,11 @@ final class PluginsWorkspaceController extends ChangeNotifier {
         final revision = sources.configurationRevision;
         try {
           await ui.load();
+          _loadedContextRevision = revision;
         } catch (error) {
           onError('ui_context_reload_failed', error);
+          break;
         }
-        _loadedContextRevision = revision;
       }
     }();
     _contextRefresh = operation;
@@ -406,8 +407,11 @@ final class PluginsWorkspaceController extends ChangeNotifier {
             'command': 'uninstall_plugin',
             'id': entry.id,
           });
-          await updates.onPluginUninstalled(entry.id);
-          await reloadAfterCommit();
+          try {
+            await updates.onPluginUninstalled(entry.id);
+          } finally {
+            await reloadAfterCommit();
+          }
         }, context: entry.id);
         if (_expandedId == entry.id) {
           _expandedId = null;

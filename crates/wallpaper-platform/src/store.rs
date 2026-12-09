@@ -51,7 +51,9 @@ pub(crate) fn read_json(path: &Path) -> Result<Option<Value>> {
     if bytes.len() > 1024 * 1024 {
         return Err(invalid("JSON file exceeded its size limit"));
     }
-    Ok(serde_json::from_slice(&bytes).ok())
+    let bytes_val: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| invalid(format!("Invalid JSON in {}: {error}", path.display())))?;
+    Ok(Some(bytes_val))
 }
 
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
@@ -97,24 +99,37 @@ pub(crate) fn atomic_write(path: &Path, value: &Value) -> Result<()> {
 }
 
 fn recover<T>(path: &Path, parse: impl Fn(&Value) -> Option<T>) -> Result<Option<T>> {
-    if let Some(value) = read_json(path)?.as_ref().and_then(&parse) {
-        return Ok(Some(value));
-    }
+    let primary_err = match read_json(path) {
+        Ok(Some(value)) => {
+            if let Some(parsed) = parse(&value) {
+                return Ok(Some(parsed));
+            }
+            Some(invalid(format!("Invalid schema in {}", path.display())))
+        }
+        Ok(None) => None,
+        Err(error) => Some(error),
+    };
     let backup = sibling(path, ".bak");
-    let Some(value) = read_json(&backup)? else {
-        return Ok(None);
-    };
-    let Some(parsed) = parse(&value) else {
-        return Ok(None);
-    };
-    atomic_write(path, &value)?;
-    Ok(Some(parsed))
+    match read_json(&backup) {
+        Ok(Some(value)) => {
+            if let Some(parsed) = parse(&value) {
+                atomic_write(path, &value)?;
+                return Ok(Some(parsed));
+            }
+            Err(invalid(format!("Invalid schema in {}", backup.display())))
+        }
+        Ok(None) => match primary_err {
+            Some(error) => Err(error),
+            None => Ok(None),
+        },
+        Err(backup_err) => Err(primary_err.unwrap_or(backup_err)),
+    }
 }
 
-fn permissions_config_dir(root: &Path) -> PathBuf {
+fn permissions_config_dir(root: &Path) -> Result<PathBuf> {
     wallpaper_core::storage_layout::StorageLayout::open(root)
         .map(|layout| layout.config)
-        .unwrap_or_else(|_| root.to_path_buf())
+        .map_err(|error| invalid(error.to_string()))
 }
 
 fn parse_trust_map(value: &Value) -> Option<BTreeMap<String, String>> {
@@ -151,14 +166,10 @@ fn parse_selection(value: &Value) -> Option<Selection> {
 }
 
 pub(crate) fn trust(root: &Path) -> Result<BTreeMap<String, String>> {
-    let config_dir = permissions_config_dir(root);
-    let primary = recover(
-        &config_dir.join("permissions/platform-drivers.json"),
-        parse_trust_map,
-    )?
-    .unwrap_or_default();
-    if !primary.is_empty() || config_dir == root {
-        return Ok(primary);
+    let config_dir = permissions_config_dir(root)?;
+    let primary_path = config_dir.join("permissions/platform-drivers.json");
+    if config_dir == root || primary_path.exists() || sibling(&primary_path, ".bak").exists() {
+        return Ok(recover(&primary_path, parse_trust_map)?.unwrap_or_default());
     }
     Ok(recover(
         &root.join("permissions/platform-drivers.json"),
@@ -168,7 +179,7 @@ pub(crate) fn trust(root: &Path) -> Result<BTreeMap<String, String>> {
 }
 
 pub(crate) fn write_trust(root: &Path, trust: &BTreeMap<String, String>) -> Result<()> {
-    let config_dir = permissions_config_dir(root);
+    let config_dir = permissions_config_dir(root)?;
     atomic_write(
         &config_dir.join("permissions/platform-drivers.json"),
         &serde_json::to_value(trust)?,
@@ -176,19 +187,15 @@ pub(crate) fn write_trust(root: &Path, trust: &BTreeMap<String, String>) -> Resu
 }
 
 pub fn selection(root: &Path) -> Result<Selection> {
-    let config_dir = permissions_config_dir(root);
+    let config_dir = permissions_config_dir(root)?;
+    let primary_path = config_dir.join("permissions/active-platform-driver.json");
+    if config_dir == root || primary_path.exists() || sibling(&primary_path, ".bak").exists() {
+        return Ok(recover(&primary_path, parse_selection)?.unwrap_or(Selection::Automatic));
+    }
     if let Some(selected) = recover(
-        &config_dir.join("permissions/active-platform-driver.json"),
+        &root.join("permissions/active-platform-driver.json"),
         parse_selection,
     )? {
-        return Ok(selected);
-    }
-    if config_dir != root
-        && let Some(selected) = recover(
-            &root.join("permissions/active-platform-driver.json"),
-            parse_selection,
-        )?
-    {
         return Ok(selected);
     }
     Ok(Selection::Automatic)
@@ -200,7 +207,7 @@ pub(crate) fn write_selection(root: &Path, selection: &Selection) -> Result<()> 
         Selection::Disabled => ("disabled", None),
         Selection::Manual(id) => ("manual", Some(id)),
     };
-    let config_dir = permissions_config_dir(root);
+    let config_dir = permissions_config_dir(root)?;
     atomic_write(
         &config_dir.join("permissions/active-platform-driver.json"),
         &json!({"schemaVersion":2,"mode":mode,"activeDriverId":id}),
@@ -272,5 +279,26 @@ mod tests {
             selection(portable_dir.path()).unwrap(),
             Selection::Automatic
         );
+
+        // Revoking all drivers in installed mode writes `{}` to config_dir and must NOT
+        // resurrect drivers from a legacy data_dir trust file.
+        let legacy_dir = data_dir.join("permissions");
+        fs::create_dir_all(&legacy_dir).unwrap();
+        fs::write(
+            legacy_dir.join("platform-drivers.json"),
+            r#"{"org.still.platform.legacy":"deadbeef"}"#,
+        )
+        .unwrap();
+        write_trust(&data_dir, &BTreeMap::new()).unwrap();
+        assert!(trust(&data_dir).unwrap().is_empty());
+
+        // Corrupt trust file with no backup propagates an explicit error instead of
+        // silently resetting to empty defaults.
+        fs::write(
+            config_dir.join("permissions/platform-drivers.json"),
+            "{broken",
+        )
+        .unwrap();
+        assert!(trust(&data_dir).is_err());
     }
 }

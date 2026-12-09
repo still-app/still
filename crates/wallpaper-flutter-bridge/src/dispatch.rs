@@ -277,11 +277,12 @@ fn execute_unlocked(request: BridgeRequest) -> Result<Value, String> {
             if !root.is_absolute() {
                 return Err("Portable root must be an absolute path".into());
             }
-            let paths = PortablePaths::open_root(root).map_err(|error| error.to_string())?;
+            let paths =
+                PortablePaths::open_root(root.clone()).map_err(|error| error.to_string())?;
             paths.ensure_layout().map_err(|error| error.to_string())?;
             let registry =
                 PluginRegistry::discover(&paths.plugins).map_err(|error| error.to_string())?;
-            let database = Database::open(&paths.database).map_err(|error| error.to_string())?;
+            let database = open_database(root)?;
             let mut plugins = registry
                 .descriptors()
                 .into_iter()
@@ -405,8 +406,11 @@ fn execute_unlocked(request: BridgeRequest) -> Result<Value, String> {
             favorite,
         } => {
             let database = open_database(root)?;
+            let canonical = wallpaper_core::clean_windows_path(
+                path.canonicalize().unwrap_or_else(|_| path.clone()),
+            );
             let asset = database
-                .asset_by_local_path(&path)
+                .asset_by_local_path(&canonical)
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| "Cannot favorite an unknown local asset".to_string())?;
             database
@@ -450,12 +454,9 @@ fn execute_unlocked(request: BridgeRequest) -> Result<Value, String> {
             if !root.is_absolute() {
                 return Err("Portable root must be an absolute path".into());
             }
-            let paths = PortablePaths::open_root(root).map_err(|error| error.to_string())?;
-            paths.ensure_layout().map_err(|error| error.to_string())?;
-            let database = Database::open(&paths.database).map_err(|error| error.to_string())?;
-            database
-                .bind_portable_root(&paths.root)
-                .map_err(|error| error.to_string())?;
+            let paths =
+                PortablePaths::open_root(root.clone()).map_err(|error| error.to_string())?;
+            let database = open_database(root)?;
             backfill::thumbnails(&paths, &database, limit)
         }
         BridgeRequest::UpsertRule { root, rule } => {

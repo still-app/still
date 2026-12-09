@@ -94,7 +94,10 @@ Future<void> runHumanJourneyScenarios(
       title: 'Alpine Dawn over Dolomites',
       description: 'First light breaks across the limestone spires of Seceda as alpine mist lifts.',
       author: 'Elena Rossi',
-      source: WallpaperSource.unsplash,
+      source: const WallpaperSource(
+        'org.wallpaper.source.unsplash',
+        'Unsplash',
+      ),
       sourceDetail: 'Unsplash',
       sourceUri: 'https://unsplash.com/photos/sample',
       assetPath: pngFile.absolute.path,

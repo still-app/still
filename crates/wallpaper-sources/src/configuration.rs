@@ -1,5 +1,5 @@
 use super::validation::{defaults, display_name, message, sensitive_field, validate_fields};
-use super::{Command, Config, SourceContext, utility_plugin};
+use super::{Command, Config, SourceContext};
 use chrono::Utc;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -58,20 +58,23 @@ impl SourceContext {
                 create_default_content,
             } => {
                 let plugin = self.plugin(&plugin_id)?;
-                if plugin.image_processor().is_some() {
-                    return Err("Image processors do not create wallpaper sources".into());
-                }
-                if plugin.content_policy().is_some() {
-                    return Err("Content policies do not create wallpaper sources".into());
-                }
-                if plugin.text_processor().is_some() {
-                    return Err("Text processors do not create wallpaper sources".into());
-                }
-                if plugin.widget().is_some() {
-                    return Err("Widget plugins do not create wallpaper sources".into());
-                }
-                if utility_plugin(plugin.as_ref()) {
-                    return Err("Utility plugins do not create wallpaper sources".into());
+                match plugin.kind() {
+                    wallpaper_plugin_sdk::PluginKind::ImageProcessor => {
+                        return Err("Image processors do not create wallpaper sources".into());
+                    }
+                    wallpaper_plugin_sdk::PluginKind::ContentPolicy => {
+                        return Err("Content policies do not create wallpaper sources".into());
+                    }
+                    wallpaper_plugin_sdk::PluginKind::TextProcessor => {
+                        return Err("Text processors do not create wallpaper sources".into());
+                    }
+                    wallpaper_plugin_sdk::PluginKind::Widget => {
+                        return Err("Widget plugins do not create wallpaper sources".into());
+                    }
+                    wallpaper_plugin_sdk::PluginKind::Utility => {
+                        return Err("Utility plugins do not create wallpaper sources".into());
+                    }
+                    wallpaper_plugin_sdk::PluginKind::Source => {}
                 }
                 let now = Utc::now();
                 let id = match id.map(|value| value.trim().to_owned()) {

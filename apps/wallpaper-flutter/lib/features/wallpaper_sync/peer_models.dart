@@ -16,6 +16,7 @@ class LanPeer {
     required this.online,
     required this.lastSeenUtc,
     this.hosts = const [],
+    this.rotationCapable = true,
     this.certificatePem,
     this.certificateSha256,
     this.needsRepair = false,
@@ -43,6 +44,7 @@ class LanPeer {
       lastSeenUtc: DateTime.parse(requireSyncString(json, 'lastSeenUtc'))
           .toUtc(),
       hosts: parsedHosts.isEmpty ? [primaryHost] : parsedHosts,
+      rotationCapable: json['rotationCapable'] == true,
       certificatePem: secure ? pem : null,
       certificateSha256: secure ? pin : null,
       needsRepair: !secure || json['needsRepair'] == true,
@@ -51,7 +53,7 @@ class LanPeer {
   final String deviceId, name, platform, host;
   final List<String> hosts;
   final int httpPort;
-  final bool paired, receiveEnabled, online, needsRepair;
+  final bool paired, receiveEnabled, online, rotationCapable, needsRepair;
   final DateTime lastSeenUtc;
   final String? certificatePem, certificateSha256;
 
@@ -82,6 +84,7 @@ class LanPeer {
     'paired': paired,
     'receiveEnabled': receiveEnabled,
     'online': online,
+    'rotationCapable': rotationCapable,
     'lastSeenUtc': lastSeenUtc.toUtc().toIso8601String(),
     'needsRepair': needsRepair,
   };
@@ -100,6 +103,7 @@ class LanPeer {
     bool? paired,
     bool? receiveEnabled,
     bool? online,
+    bool? rotationCapable,
     DateTime? lastSeenUtc,
     String? certificatePem,
     String? certificateSha256,
@@ -114,6 +118,7 @@ class LanPeer {
     paired: paired ?? this.paired,
     receiveEnabled: receiveEnabled ?? this.receiveEnabled,
     online: online ?? this.online,
+    rotationCapable: rotationCapable ?? this.rotationCapable,
     lastSeenUtc: lastSeenUtc ?? this.lastSeenUtc,
     certificatePem: certificatePem ?? this.certificatePem,
     certificateSha256: certificateSha256 ?? this.certificateSha256,
@@ -165,6 +170,8 @@ class SyncTransferRecord {
     required this.transferPhase,
     required this.applyPhase,
     this.reason,
+    this.httpStatus,
+    this.errorCode,
     required this.updatedAtUtc,
   });
 
@@ -181,6 +188,8 @@ class SyncTransferRecord {
   final SyncTransferPhase transferPhase;
   final SyncApplyPhase applyPhase;
   final String? reason;
+  final int? httpStatus;
+  final String? errorCode;
   final DateTime updatedAtUtc;
 
   double? get progress =>
@@ -202,6 +211,8 @@ class SyncTransferRecord {
     SyncTransferPhase? transferPhase,
     SyncApplyPhase? applyPhase,
     String? reason,
+    int? httpStatus,
+    String? errorCode,
     bool clearReason = false,
     DateTime? updatedAtUtc,
   }) => SyncTransferRecord(
@@ -218,6 +229,8 @@ class SyncTransferRecord {
     transferPhase: transferPhase ?? this.transferPhase,
     applyPhase: applyPhase ?? this.applyPhase,
     reason: clearReason ? null : reason ?? this.reason,
+    httpStatus: clearReason ? null : httpStatus ?? this.httpStatus,
+    errorCode: clearReason ? null : errorCode ?? this.errorCode,
     updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
   );
 }

@@ -263,7 +263,9 @@ class WallpaperSyncCloudTransport {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
       ..idleTimeout = const Duration(seconds: 30);
-    cancelToken?.onCancel(() => client.close(force: true));
+    final removeCancelListener = cancelToken?.onCancel(
+      () => client.close(force: true),
+    );
     try {
       final request = await client.putUrl(uri);
       request.followRedirects = false;
@@ -291,6 +293,7 @@ class WallpaperSyncCloudTransport {
         );
       }
     } finally {
+      removeCancelListener?.call();
       client.close(force: false);
     }
   }
@@ -304,7 +307,9 @@ class WallpaperSyncCloudTransport {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
       ..idleTimeout = const Duration(seconds: 30);
-    cancelToken?.onCancel(() => client.close(force: true));
+    final removeCancelListener = cancelToken?.onCancel(
+      () => client.close(force: true),
+    );
     try {
       final request = await client.getUrl(uri);
       request.followRedirects = false;
@@ -334,6 +339,7 @@ class WallpaperSyncCloudTransport {
         onProgress?.call(received, total);
       }
     } finally {
+      removeCancelListener?.call();
       client.close(force: false);
     }
   }

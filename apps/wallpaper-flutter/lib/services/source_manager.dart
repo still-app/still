@@ -82,7 +82,7 @@ class SourceManager extends ChangeNotifier {
   final Map<(String, String), Set<String>> _seenCursors = {};
   final Map<(String, String), Set<String>> _seenItems = {};
   final Map<(String, String), DateTime> _nextAttempts = {};
-  final Map<(String, String), Map> _pendingPages = {};
+  final Map<(String, String), ({Map page, int nextOffset})> _pendingPages = {};
   Set<String> _searchablePluginIds = const {};
   Timer? _sourceRetryTimer;
   bool get waitingForSources => _nextAttempts.isNotEmpty;
@@ -260,9 +260,11 @@ class SourceManager extends ChangeNotifier {
               updatingSource = label;
               _activeInstanceLabels[instance.id] = label;
               notifyListeners();
+              final pendingPage = _pendingPages.remove(key);
+              final startOffset = pendingPage?.nextOffset ?? 0;
               try {
                 final page =
-                    _pendingPages.remove(key) ??
+                    pendingPage?.page ??
                     await request('preview', {
                       'instance_id': instance.id,
                       'content_id': content.id,
@@ -270,13 +272,14 @@ class SourceManager extends ChangeNotifier {
                       'limit': 12,
                     }) as Map;
                 if (_suspended || _disposed) {
-                  _pendingPages[key] = page;
+                  _pendingPages[key] = (page: page, nextOffset: startOffset);
                   break;
                 }
                 final batch = await _importPageInBatches(
                   instanceId: instance.id,
                   contentId: content.id,
                   page: page,
+                  startOffset: startOffset,
                   shouldStop: () => _suspended || _disposed,
                   onWaveImported: () async {
                     await onLibraryChanged?.call();
@@ -285,7 +288,10 @@ class SourceManager extends ChangeNotifier {
                   },
                 );
                 if (batch.stoppedEarly) {
-                  _pendingPages[key] = page;
+                  _pendingPages[key] = (
+                    page: page,
+                    nextOffset: batch.nextOffset,
+                  );
                   break;
                 }
                 final batchImported = batch.imported;
@@ -297,7 +303,10 @@ class SourceManager extends ChangeNotifier {
                 final failed = batch.failed;
                 final retryAfterMs = batch.retryAfterMs;
                 if (retryAfterMs > 0) {
-                  _pendingPages[key] = page;
+                  _pendingPages[key] = (
+                    page: page,
+                    nextOffset: batch.nextOffset,
+                  );
                   _nextPages.putIfAbsent(key, () => cursor);
                   _defer(key, retryAfterMs);
                 }
@@ -434,6 +443,7 @@ class SourceManager extends ChangeNotifier {
       int skipped,
       int retryAfterMs,
       bool stoppedEarly,
+      int nextOffset,
       List<String> failed,
       List<String> assetIds,
     })
@@ -442,6 +452,7 @@ class SourceManager extends ChangeNotifier {
     required String instanceId,
     required String contentId,
     required Map page,
+    int startOffset = 0,
     String? query,
     bool Function()? shouldStop,
     Future<void> Function()? onWaveImported,
@@ -458,11 +469,8 @@ class SourceManager extends ChangeNotifier {
     final failed = <String>[];
     final assetIds = <String>[];
 
-    for (
-      var offset = 0;
-      offset < totalWaves;
-      offset += _feedImportBatchSize
-    ) {
+    var offset = startOffset < totalWaves ? startOffset : 0;
+    for (; offset < totalWaves; offset += _feedImportBatchSize) {
       if (shouldStop?.call() ?? false) {
         stoppedEarly = true;
         break;
@@ -484,8 +492,7 @@ class SourceManager extends ChangeNotifier {
       imported += waveImported;
       reused += waveReused;
       skipped += waveSkipped;
-      final waveIds =
-          (result['assetIds'] as List?)?.cast<String>() ?? const [];
+      final waveIds = (result['assetIds'] as List?)?.cast<String>() ?? const [];
       assetIds.addAll(waveIds);
       final waveFailed =
           (result['failed'] as List?)?.cast<String>() ?? const [];
@@ -495,6 +502,9 @@ class SourceManager extends ChangeNotifier {
         await onWaveImported?.call();
       }
       if (retryAfterMs > 0) {
+        if (waveFailed.isEmpty) {
+          offset += _feedImportBatchSize;
+        }
         break;
       }
     }
@@ -505,6 +515,7 @@ class SourceManager extends ChangeNotifier {
       skipped: skipped,
       retryAfterMs: retryAfterMs,
       stoppedEarly: stoppedEarly,
+      nextOffset: offset,
       failed: failed,
       assetIds: assetIds,
     );

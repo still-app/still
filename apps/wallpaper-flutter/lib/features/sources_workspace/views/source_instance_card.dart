@@ -32,12 +32,12 @@ class SourceInstanceCard extends StatelessWidget {
     }
   }
 
-  void _edit(
+  Future<void> _edit(
     BuildContext context, [
     SourceContent? content,
     bool editContent = false,
-  ]) {
-    showSourceSettings(
+  ]) async {
+    final saved = await showSourceSettings(
       context,
       controller: controller,
       draft: editContent
@@ -48,6 +48,9 @@ class SourceInstanceCard extends StatelessWidget {
             )
           : controller.instanceDraft(instance.id),
     );
+    if (editContent && content == null && saved != true) {
+      controller.discardNewContentDraft(instance.id);
+    }
   }
 
   @override

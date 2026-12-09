@@ -7,7 +7,7 @@
 #endif
 
 #include <algorithm>
-#include <cwctype>
+#include <cctype>
 #include <iostream>
 #include <map>
 #include <set>
@@ -41,14 +41,16 @@ std::wstring normalize_windows_path(std::wstring path) {
   if (path.rfind(L"\\\\?\\", 0) == 0) path.erase(0, 4);
   for (wchar_t& ch : path) {
     if (ch == L'/') ch = L'\\';
-    ch = static_cast<wchar_t>(std::towlower(ch));
   }
   while (path.size() > 3 && path.back() == L'\\') path.pop_back();
   return path;
 }
 
 bool same_windows_path(const std::wstring& lhs, const std::wstring& rhs) {
-  return normalize_windows_path(lhs) == normalize_windows_path(rhs);
+  const std::wstring a = normalize_windows_path(lhs);
+  const std::wstring b = normalize_windows_path(rhs);
+  return CompareStringOrdinal(a.c_str(), static_cast<int>(a.size()), b.c_str(),
+                              static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
 }
 
 std::map<std::wstring, std::string> query_friendly_monitor_names() {
@@ -127,13 +129,19 @@ DESKTOP_WALLPAPER_POSITION position(const std::wstring& name) {
 template <typename F> void for_each_display(Desktop& desktop, F&& callback) {
   UINT count = 0;
   if (FAILED(desktop.get()->GetMonitorDevicePathCount(&count))) throw std::runtime_error("Could not enumerate displays");
+  std::set<std::string> seen;
   size_t visible = 0;
   for (UINT index = 0; index < count; ++index) {
     ComString path;
     RECT rectangle{};
     if (FAILED(desktop.get()->GetMonitorDevicePathAt(index, &path.value))) continue;
+    std::string id = utf8(path.value);
+    if (id.empty()) continue;
     if (FAILED(desktop.get()->GetMonitorRECT(path.value, &rectangle)) ||
         rectangle.right <= rectangle.left || rectangle.bottom <= rectangle.top) continue;
+    std::transform(id.begin(), id.end(), id.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    if (!seen.insert(std::move(id)).second) continue;
     callback(path.value, rectangle, ++visible);
   }
 }

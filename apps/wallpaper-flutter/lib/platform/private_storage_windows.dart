@@ -193,6 +193,7 @@ final class WindowsPrivateStorage {
     try {
       _check(_openToken(_process(), 8, token), 'process token');
       _tokenInfo(token.value, 1, nullptr, 0, needed);
+      if (needed.value == 0) _fail('process token');
       buffer = calloc<Uint8>(needed.value);
       _check(
         _tokenInfo(token.value, 1, buffer.cast(), needed.value, needed),
@@ -345,7 +346,7 @@ final class WindowsPrivateStorage {
         final handle = _open(
           name,
           0x60080,
-          3,
+          7,
           attributes.cast(),
           1,
           0x02200000,

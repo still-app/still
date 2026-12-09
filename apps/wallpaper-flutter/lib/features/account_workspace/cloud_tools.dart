@@ -165,11 +165,32 @@ final class AccountCloudTools extends ChangeNotifier {
     if (service is! CloudBilling) return false;
     if (silent) {
       if (!session.accepting || session.busy || !session.signedIn) return false;
+      final expectedAccountId = session.account?.accountId;
       try {
         final provider = service as CloudBilling;
         await provider.refreshAccount();
-        session.account = await service.restoreSession();
-        billing = session.signedIn ? await provider.billingStatus() : null;
+        if (_disposed ||
+            !session.accepting ||
+            !session.signedIn ||
+            session.account?.accountId != expectedAccountId) {
+          return false;
+        }
+        final restored = await service.restoreSession();
+        if (_disposed ||
+            !session.accepting ||
+            !session.signedIn ||
+            restored?.accountId != expectedAccountId) {
+          return false;
+        }
+        final nextBilling = await provider.billingStatus();
+        if (_disposed ||
+            !session.accepting ||
+            !session.signedIn ||
+            session.account?.accountId != expectedAccountId) {
+          return false;
+        }
+        session.account = restored;
+        billing = nextBilling;
         billingError = null;
         session.changed();
         changed();

@@ -74,8 +74,13 @@ impl Database {
                         }
                     }
                 }
-                db.connection
-                    .execute("DELETE FROM settings WHERE key LIKE 'source.preview.%'", [])?;
+                db.connection.execute(
+                    "DELETE FROM settings
+                         WHERE key LIKE 'source.preview.%'
+                            OR key LIKE 'source.search.%'
+                            OR key LIKE 'source.diagnostic.%'",
+                    [],
+                )?;
             }
             db.set_setting(ROOT_KEY, &current)
         })

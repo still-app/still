@@ -24,6 +24,9 @@ class ImageProcessingService {
   Future<void>? _renders;
   int _previewGeneration = 0;
   bool _accepting = true;
+  void Function()? onPreferencesChanged;
+
+  Map<String, String> get selectionSnapshot => Map.unmodifiable(_selection);
 
   /// Invalidates queued previews; active pixel work finishes safely. Model
   /// workers are cancelled through their owning task service.
@@ -122,24 +125,48 @@ class ImageProcessingService {
     return operation;
   }
 
-  Future<void> select(ImageProcessingChoice choice, String? displayId) =>
-      _commit(() {
-        if (!options.any((option) => option.key == choice.key)) return;
-        if (displayId == null) _selection.clear();
-        _selection[displayId ?? '*'] = choice.key;
-      });
+  Future<void> select(ImageProcessingChoice choice, String? displayId) async {
+    await _commit(() {
+      if (!options.any((option) => option.key == choice.key)) return;
+      if (displayId == null) _selection.clear();
+      _selection[displayId ?? '*'] = choice.key;
+    });
+    onPreferencesChanged?.call();
+  }
 
   Future<void> selectForDisplays(
     ImageProcessingChoice choice,
     Iterable<String> displayIds, {
     bool updateGlobal = false,
-  }) => _commit(() {
-    if (!options.any((option) => option.key == choice.key)) return;
-    for (final id in displayIds) {
-      if (id.isNotEmpty) _selection[id] = choice.key;
+  }) async {
+    await _commit(() {
+      if (!options.any((option) => option.key == choice.key)) return;
+      for (final id in displayIds) {
+        if (id.isNotEmpty) _selection[id] = choice.key;
+      }
+      if (updateGlobal) _selection['*'] = choice.key;
+    });
+    onPreferencesChanged?.call();
+  }
+
+  Future<void> applyRemoteSelection(Map<String, String> selection) async {
+    final sanitized = <String, String>{
+      for (final entry in selection.entries)
+        if (entry.key.trim().isNotEmpty && entry.value.trim().isNotEmpty)
+          entry.key.trim(): entry.value.trim(),
+    };
+    if (bridge.available) {
+      await _commit(() {
+        _selection
+          ..clear()
+          ..addAll(sanitized);
+      });
+    } else {
+      _selection
+        ..clear()
+        ..addAll(sanitized);
     }
-    if (updateGlobal) _selection['*'] = choice.key;
-  });
+  }
 
   Future<void> setEnabled(String id, bool enabled) async {
     final enhanced =
@@ -167,6 +194,7 @@ class ImageProcessingService {
           _disabled.add(id);
         }
       });
+      onPreferencesChanged?.call();
     } finally {
       _stopping.remove(id);
     }

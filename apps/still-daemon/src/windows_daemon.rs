@@ -72,7 +72,6 @@ const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const CW_USEDEFAULT: i32 = 0x8000_0000u32 as i32;
 const WAIT_OBJECT_0: u32 = 0;
 const WAIT_ABANDONED: u32 = 0x0000_0080;
-const WAIT_TIMEOUT: u32 = 0x0000_0102;
 const FILE_ID_INFO_CLASS: i32 = 18;
 const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const IDI_APPLICATION: *const u16 = 32512 as *const u16;
@@ -502,7 +501,9 @@ enum DaemonCommand {
 
 struct DaemonState {
     service: Arc<DaemonService>,
-    work_tx: Sender<DaemonCommand>,
+    work_tx: Option<Sender<DaemonCommand>>,
+    worker_handle: Option<std::thread::JoinHandle<()>>,
+    outcomes: Arc<std::sync::Mutex<std::collections::VecDeque<DaemonWorkOutcome>>>,
     desktop_process: Handle,
     chinese: bool,
     hwnd: Hwnd,
@@ -515,14 +516,22 @@ struct DaemonState {
     rotation_enabled: bool,
     current_title: Option<String>,
     current_favorited: bool,
+    has_current_asset: bool,
+    last_wake_at: Option<std::time::Instant>,
     mutex: Handle,
+}
+
+#[derive(Clone)]
+struct TrayStateSnapshot {
+    enabled: bool,
+    current_title: Option<String>,
+    current_favorited: bool,
+    has_current_asset: bool,
 }
 
 struct DaemonWorkOutcome {
     next_check_seconds: Option<u64>,
-    enabled: bool,
-    current_title: Option<String>,
-    current_favorited: bool,
+    snapshot: Option<TrayStateSnapshot>,
 }
 
 impl DaemonState {
@@ -641,15 +650,34 @@ impl DaemonState {
     }
 
     fn enqueue_work(&self, command: DaemonCommand) {
-        let _ = self.work_tx.send(command);
+        if let Some(tx) = &self.work_tx {
+            let _ = tx.send(command);
+        }
+    }
+
+    fn apply_tray_snapshot(&mut self, snapshot: TrayStateSnapshot) {
+        self.rotation_enabled = snapshot.enabled;
+        self.current_title = snapshot.current_title.clone();
+        self.current_favorited = snapshot.current_favorited;
+        self.has_current_asset = snapshot.has_current_asset;
+        self.update_tooltip(snapshot.enabled, snapshot.current_title.as_deref());
+    }
+
+    fn refresh_summary_if_available(&mut self) {
+        if let Some((enabled, title, favorited, has_current_asset)) =
+            self.service.try_tray_summary_with_asset()
+        {
+            self.apply_tray_snapshot(TrayStateSnapshot {
+                enabled,
+                current_title: title,
+                current_favorited: favorited,
+                has_current_asset,
+            });
+        }
     }
 
     fn launch_desktop(&mut self) {
         if !self.desktop_process.is_null() {
-            let status = unsafe { WaitForSingleObject(self.desktop_process, 0) };
-            if status == WAIT_TIMEOUT {
-                return;
-            }
             unsafe {
                 CloseHandle(self.desktop_process);
             }
@@ -659,92 +687,104 @@ impl DaemonState {
     }
 }
 
-fn run_command(service: &DaemonService, command: DaemonCommand) -> Option<DaemonWorkOutcome> {
-    match command {
-        DaemonCommand::TimerCheck => match service.run_event(RuleEvent::Timer, false) {
-            Ok(out) => Some(DaemonWorkOutcome {
-                next_check_seconds: Some(out.next_check_seconds),
-                enabled: out.enabled,
-                current_title: out.current_title,
-                current_favorited: out.current_favorited,
-            }),
-            Err(_) => Some(DaemonWorkOutcome {
-                next_check_seconds: Some(60),
-                enabled: false,
-                current_title: None,
-                current_favorited: false,
-            }),
-        },
-        DaemonCommand::WakeCheck => match service.run_event(RuleEvent::Wake, false) {
-            Ok(out) => Some(DaemonWorkOutcome {
-                next_check_seconds: Some(out.next_check_seconds),
-                enabled: out.enabled,
-                current_title: out.current_title,
-                current_favorited: out.current_favorited,
-            }),
-            Err(_) => Some(DaemonWorkOutcome {
-                next_check_seconds: Some(60),
-                enabled: false,
-                current_title: None,
-                current_favorited: false,
-            }),
-        },
-        DaemonCommand::DisplayCheck => {
-            match service.run_event(RuleEvent::DisplayConnected, false) {
-                Ok(out) => Some(DaemonWorkOutcome {
-                    next_check_seconds: Some(out.next_check_seconds),
-                    enabled: out.enabled,
-                    current_title: out.current_title,
-                    current_favorited: out.current_favorited,
-                }),
-                Err(_) => None,
-            }
-        }
-        DaemonCommand::NextWallpaper => {
-            service
-                .run_event(RuleEvent::Manual, true)
-                .ok()
-                .map(|out| DaemonWorkOutcome {
-                    next_check_seconds: Some(out.next_check_seconds),
-                    enabled: out.enabled,
-                    current_title: out.current_title,
-                    current_favorited: out.current_favorited,
-                })
-        }
-        DaemonCommand::TogglePlayback => {
-            let (enabled, title) = service.toggle_playback().ok()?;
-            if enabled && let Ok(out) = service.run_event(RuleEvent::Timer, false) {
-                return Some(DaemonWorkOutcome {
-                    next_check_seconds: Some(out.next_check_seconds),
-                    enabled: out.enabled,
-                    current_title: out.current_title,
-                    current_favorited: out.current_favorited,
-                });
-            }
-            let (_, latest_title, favorited) = service.tray_summary();
-            Some(DaemonWorkOutcome {
-                next_check_seconds: Some(3600),
-                enabled,
-                current_title: latest_title.or(title),
-                current_favorited: favorited,
-            })
-        }
-        DaemonCommand::ToggleFavorite => {
-            let (enabled, title, favorited) = service.toggle_favorite_summary().ok()?;
-            Some(DaemonWorkOutcome {
-                next_check_seconds: None,
-                enabled,
-                current_title: title,
-                current_favorited: favorited,
-            })
-        }
+fn outcome_from_tick(out: crate::service::TickOutcome) -> DaemonWorkOutcome {
+    DaemonWorkOutcome {
+        next_check_seconds: Some(out.next_check_seconds),
+        snapshot: Some(TrayStateSnapshot {
+            enabled: out.enabled,
+            current_title: out.current_title,
+            current_favorited: out.current_favorited,
+            has_current_asset: out.has_current_asset,
+        }),
     }
 }
 
-fn spawn_daemon_worker(service: Arc<DaemonService>, hwnd: Hwnd) -> Sender<DaemonCommand> {
+fn run_command(service: &DaemonService, command: DaemonCommand) -> Option<DaemonWorkOutcome> {
+    match command {
+        DaemonCommand::TimerCheck => match service.run_event(RuleEvent::Timer, false) {
+            Ok(out) => Some(outcome_from_tick(out)),
+            Err(err) => {
+                crate::service::log_daemon_error(service.paths(), "timer_check", &err);
+                Some(DaemonWorkOutcome {
+                    next_check_seconds: Some(60),
+                    snapshot: None,
+                })
+            }
+        },
+        DaemonCommand::WakeCheck => match service.run_event(RuleEvent::Wake, false) {
+            Ok(out) => Some(outcome_from_tick(out)),
+            Err(err) => {
+                crate::service::log_daemon_error(service.paths(), "wake_check", &err);
+                Some(DaemonWorkOutcome {
+                    next_check_seconds: Some(60),
+                    snapshot: None,
+                })
+            }
+        },
+        DaemonCommand::DisplayCheck => {
+            match service.run_event(RuleEvent::DisplayConnected, false) {
+                Ok(out) => Some(outcome_from_tick(out)),
+                Err(err) => {
+                    crate::service::log_daemon_error(service.paths(), "display_check", &err);
+                    None
+                }
+            }
+        }
+        DaemonCommand::NextWallpaper => match service.run_event(RuleEvent::Manual, true) {
+            Ok(out) => Some(outcome_from_tick(out)),
+            Err(err) => {
+                crate::service::log_daemon_error(service.paths(), "next_wallpaper", &err);
+                None
+            }
+        },
+        DaemonCommand::TogglePlayback => {
+            let (enabled, title) = match service.toggle_playback() {
+                Ok(value) => value,
+                Err(err) => {
+                    crate::service::log_daemon_error(service.paths(), "toggle_playback", &err);
+                    return None;
+                }
+            };
+            if enabled && let Ok(out) = service.run_event(RuleEvent::Timer, false) {
+                return Some(outcome_from_tick(out));
+            }
+            let (_, latest_title, favorited, has_current_asset) = service.tray_summary_with_asset();
+            Some(DaemonWorkOutcome {
+                next_check_seconds: Some(3600),
+                snapshot: Some(TrayStateSnapshot {
+                    enabled,
+                    current_title: latest_title.or(title),
+                    current_favorited: favorited,
+                    has_current_asset,
+                }),
+            })
+        }
+        DaemonCommand::ToggleFavorite => match service.toggle_favorite_summary() {
+            Ok((enabled, title, favorited, has_current_asset)) => Some(DaemonWorkOutcome {
+                next_check_seconds: None,
+                snapshot: Some(TrayStateSnapshot {
+                    enabled,
+                    current_title: title,
+                    current_favorited: favorited,
+                    has_current_asset,
+                }),
+            }),
+            Err(err) => {
+                crate::service::log_daemon_error(service.paths(), "toggle_favorite", &err);
+                None
+            }
+        },
+    }
+}
+
+fn spawn_daemon_worker(
+    service: Arc<DaemonService>,
+    hwnd: Hwnd,
+    outcomes: Arc<std::sync::Mutex<std::collections::VecDeque<DaemonWorkOutcome>>>,
+) -> (Sender<DaemonCommand>, std::thread::JoinHandle<()>) {
     let (tx, rx) = mpsc::channel::<DaemonCommand>();
     let hwnd_raw = hwnd as usize;
-    std::thread::spawn(move || {
+    let handle = std::thread::spawn(move || {
         let mut pending = std::collections::VecDeque::<DaemonCommand>::new();
         loop {
             let next = if let Some(cmd) = pending.pop_front() {
@@ -763,12 +803,13 @@ fn spawn_daemon_worker(service: Arc<DaemonService>, hwnd: Hwnd) -> Sender<Daemon
                 // or newer check is already queued right behind it.
                 continue;
             }
-            let result = run_command(&service, next);
-            let boxed = result.map(Box::new);
-            let ptr_val = boxed.map(Box::into_raw).unwrap_or(ptr::null_mut()) as isize;
-            let posted = unsafe { PostMessageW(hwnd_raw as Hwnd, WM_DAEMON_WORK_DONE, 0, ptr_val) };
-            if posted == 0 && ptr_val != 0 {
-                drop(unsafe { Box::from_raw(ptr_val as *mut DaemonWorkOutcome) });
+            if let Some(outcome) = run_command(&service, next) {
+                if let Ok(mut queue) = outcomes.lock() {
+                    queue.push_back(outcome);
+                }
+                unsafe {
+                    PostMessageW(hwnd_raw as Hwnd, WM_DAEMON_WORK_DONE, 0, 0);
+                }
             }
             while let Ok(queued) = rx.try_recv() {
                 pending.push_back(queued);
@@ -778,7 +819,7 @@ fn spawn_daemon_worker(service: Arc<DaemonService>, hwnd: Hwnd) -> Sender<Daemon
             }
         }
     });
-    tx
+    (tx, handle)
 }
 
 fn handle_tray_command(state: &mut DaemonState, hwnd: Hwnd, cmd: usize) {
@@ -814,15 +855,18 @@ unsafe extern "system" fn daemon_wnd_proc(
 
     match msg {
         WM_DAEMON_WORK_DONE => {
-            if l_param != 0 {
-                let outcome = unsafe { Box::from_raw(l_param as *mut DaemonWorkOutcome) };
+            let drained: Vec<DaemonWorkOutcome> = state
+                .outcomes
+                .lock()
+                .map(|mut queue| queue.drain(..).collect())
+                .unwrap_or_default();
+            for outcome in drained {
                 if let Some(seconds) = outcome.next_check_seconds {
                     state.arm_timer(seconds);
                 }
-                state.rotation_enabled = outcome.enabled;
-                state.current_title = outcome.current_title.clone();
-                state.current_favorited = outcome.current_favorited;
-                state.update_tooltip(outcome.enabled, outcome.current_title.as_deref());
+                if let Some(snapshot) = outcome.snapshot {
+                    state.apply_tray_snapshot(snapshot);
+                }
             }
             trim_working_set();
             0
@@ -841,7 +885,14 @@ unsafe extern "system" fn daemon_wnd_proc(
         WM_POWERBROADCAST
             if w_param == PBT_APMRESUMEAUTOMATIC || w_param == PBT_APMRESUMESUSPEND =>
         {
-            state.enqueue_work(DaemonCommand::WakeCheck);
+            let now = std::time::Instant::now();
+            let debounced = state.last_wake_at.is_some_and(|prev| {
+                now.saturating_duration_since(prev) < std::time::Duration::from_secs(5)
+            });
+            if !debounced {
+                state.last_wake_at = Some(now);
+                state.enqueue_work(DaemonCommand::WakeCheck);
+            }
             1
         }
         WM_DISPLAYCHANGE => {
@@ -854,6 +905,7 @@ unsafe extern "system" fn daemon_wnd_proc(
                 NIN_SELECT | NIN_KEYSELECT => state.launch_desktop(),
                 WM_CONTEXTMENU => {
                     enable_modern_context_menu_theme();
+                    state.refresh_summary_if_available();
                     let mut x = (w_param & 0xFFFF) as u16 as i16 as i32;
                     let mut y = ((w_param >> 16) & 0xFFFF) as u16 as i16 as i32;
                     if x == 0 && y == 0 {
@@ -966,10 +1018,7 @@ unsafe extern "system" fn daemon_wnd_proc(
                                         last_was_separator = false;
                                     }
                                     "favorite" if prefs.show_favorite => {
-                                        let has_current = state
-                                            .current_title
-                                            .as_deref()
-                                            .is_some_and(|t| !t.trim().is_empty());
+                                        let has_current = state.has_current_asset;
                                         let fav_label = to_wide(if state.chinese {
                                             if state.current_favorited {
                                                 "★  取消收藏当前壁纸"
@@ -1169,12 +1218,17 @@ pub fn run(paths: PortablePaths, chinese_override: Option<bool>) -> Result<(), S
     enable_modern_context_menu_theme();
     let taskbar_msg = unsafe { RegisterWindowMessageW(to_wide("TaskbarCreated").as_ptr()) };
     let service = Arc::new(DaemonService::new(paths));
-    let (enabled, initial_title, initial_favorited) = service.tray_summary();
-    let work_tx = spawn_daemon_worker(Arc::clone(&service), hwnd);
+    let (enabled, initial_title, initial_favorited, has_current_asset) =
+        service.tray_summary_with_asset();
+    let outcomes = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::new()));
+    let (work_tx, worker_handle) =
+        spawn_daemon_worker(Arc::clone(&service), hwnd, Arc::clone(&outcomes));
 
     let mut state = Box::new(DaemonState {
         service,
-        work_tx,
+        work_tx: Some(work_tx),
+        worker_handle: Some(worker_handle),
+        outcomes,
         desktop_process: ptr::null_mut(),
         chinese: chinese_override.unwrap_or_else(system_uses_chinese),
         hwnd,
@@ -1187,6 +1241,8 @@ pub fn run(paths: PortablePaths, chinese_override: Option<bool>) -> Result<(), S
         rotation_enabled: enabled,
         current_title: initial_title.clone(),
         current_favorited: initial_favorited,
+        has_current_asset,
+        last_wake_at: None,
         mutex,
     });
     state.update_tooltip(enabled, initial_title.as_deref());
@@ -1218,6 +1274,10 @@ pub fn run(paths: PortablePaths, chinese_override: Option<bool>) -> Result<(), S
 
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+    }
+    state.work_tx.take();
+    if let Some(handle) = state.worker_handle.take() {
+        let _ = handle.join();
     }
     drop(state);
     Ok(())

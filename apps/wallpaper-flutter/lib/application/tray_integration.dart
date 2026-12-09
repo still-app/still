@@ -61,7 +61,7 @@ List<DataSessionParticipant> buildDataSessionParticipants({
   DataSessionParticipant(suspend: widgets.suspend, resume: widgets.resume),
   DataSessionParticipant(
     suspend: wallpaperSync.suspend,
-    resume: () => unawaited(wallpaperSync.resume()),
+    resume: wallpaperSync.resume,
   ),
   if (logSink is PortableLogService)
     DataSessionParticipant(suspend: logSink.suspend, resume: logSink.resume),
@@ -155,7 +155,7 @@ class StillTrayIntegration {
 
   WallpaperAsset? _currentDesktopOrSelectedAsset() {
     final bindings = wallpaperSession.displays.data.stableBindings;
-    final primaryId = wallpaperSession.displays.view.displays.firstOrNull?.id;
+    final primaryId = wallpaperSession.displays.view.primaryDisplay?.id;
     final id = primaryId != null
         ? bindings[primaryId]
         : bindings.values.firstOrNull;

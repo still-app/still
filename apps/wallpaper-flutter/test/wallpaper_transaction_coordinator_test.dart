@@ -378,4 +378,57 @@ void main() {
     expect(coordinator.hasPending, false);
     expect(bridge.commands, ['prepare']);
   });
+
+  test(
+    'unavailable observation with matching driver leaves in_doubt pending',
+    () async {
+      final bridge = _Bridge([
+        _Reply('list_pending', [_record('in_doubt')]),
+      ]);
+      final coordinator = _coordinator(bridge);
+      final settled = await coordinator.recover(
+        () async => const WallpaperRecoveryObservation(
+          driverIdentity: 'authorized-package:configuration-revision',
+          observation: {
+            'kind': 'unavailable',
+            'observed_at': '2030-01-01T00:01:00Z',
+          },
+        ),
+      );
+      expect(settled, 0);
+      expect(coordinator.hasPending, true);
+      expect(bridge.commands, ['list_pending']);
+    },
+  );
+
+  test('in_doubt lock_screen confirms applied when lock_screen_image matches target', () async {
+    final lockIntent = {
+      'operation_id': _id,
+      'kind': 'lock_screen',
+      'driver_identity': 'authorized-package:configuration-revision',
+      'targets': [
+        {'image_path': '/wallpapers/lock.jpg', 'placement': 'fill'},
+      ],
+    };
+    final lockRecord = {..._record('in_doubt'), 'intent': lockIntent};
+    final bridge = _Bridge([
+      _Reply('list_pending', [lockRecord]),
+      _Reply('resolve', {..._record('native_applied'), 'intent': lockIntent}),
+      _Reply('commit', {..._record('committed'), 'intent': lockIntent}),
+    ]);
+    final coordinator = _coordinator(bridge);
+    final settled = await coordinator.recover(
+      () async => const WallpaperRecoveryObservation(
+        driverIdentity: 'authorized-package:configuration-revision',
+        observation: {
+          'kind': 'unavailable',
+          'observed_at': '2030-01-01T00:01:00Z',
+          'lock_screen_image': '/wallpapers/lock.jpg',
+        },
+      ),
+    );
+    expect(settled, 1);
+    expect(bridge.calls[1]['resolution'], 'confirmed_applied');
+    expect(coordinator.hasPending, false);
+  });
 }

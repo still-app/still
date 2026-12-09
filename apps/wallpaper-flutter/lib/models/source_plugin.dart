@@ -167,6 +167,7 @@ class SourcePlugin {
     this.contentSettings = const [],
     this.localFolders = false,
     this.supportsSearch = false,
+    this.supportsResolve = false,
     this.setupGuide,
     this.enabled = true,
   });
@@ -240,6 +241,9 @@ class SourcePlugin {
       supportsSearch:
           descriptor['capabilities'] is Map &&
           (descriptor['capabilities'] as Map)['search'] == true,
+      supportsResolve:
+          descriptor['capabilities'] is Map &&
+          (descriptor['capabilities'] as Map)['resolve'] == true,
       setupGuide: descriptor['setup_guide'] is Map
           ? SourceSetupGuide.fromJson(_objectMap(descriptor['setup_guide']))
           : null,
@@ -286,6 +290,7 @@ class SourcePlugin {
   final List<PluginSetting> contentSettings;
   final bool localFolders;
   final bool supportsSearch;
+  final bool supportsResolve;
   final bool enabled;
   final SourceSetupGuide? setupGuide;
 

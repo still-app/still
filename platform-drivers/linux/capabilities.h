@@ -138,9 +138,25 @@ inline bool adapter_required_tools_ready(const std::string& adapter,
     return true;
   }
   if (adapter == "linux-enlightenment" || adapter == "linux-moksha") {
-    if (!command_exists("enlightenment_remote") &&
-        detect_x11_setter(desktop_tokens()).empty()) {
-      *limitation = "enlightenment_remote or a fallback wallpaper setter is required.";
+    if (command_exists("enlightenment_remote")) return true;
+    const auto tokens = desktop_tokens();
+    if (is_wayland_session()) {
+      const std::string wl = detect_wayland_setter(tokens);
+      if (wl == "linux-swaybg" || wl == "linux-awww" || wl == "linux-swww") {
+        return true;
+      }
+      *limitation = "enlightenment_remote or a supported Wayland setter (swaybg/awww/swww) is required.";
+      return false;
+    }
+    if (detect_x11_setter(tokens).empty()) {
+      *limitation = "enlightenment_remote or a fallback X11 wallpaper setter is required.";
+      return false;
+    }
+    return true;
+  }
+  if (adapter == "linux-lumina") {
+    if (xdg_config_home().empty() && (is_wayland_session() || !command_exists("feh"))) {
+      *limitation = "Lumina requires XDG_CONFIG_HOME or feh in an X11 session.";
       return false;
     }
     return true;

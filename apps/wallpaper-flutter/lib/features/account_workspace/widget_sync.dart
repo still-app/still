@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../models/source_plugin.dart';
+import '../../models/sync_uri_sanitizer.dart';
 import '../../models/widget_plugin.dart';
 import '../../services/sync_coordinator.dart';
 import '../../services/sync_service.dart';
@@ -232,25 +233,12 @@ List<Map<String, Object?>> _sourceList(Object? raw) {
 
 String _publicUrl(Object? value) {
   final uri = value is String ? Uri.tryParse(value) : null;
-  const secretKeys = {
-    'key',
-    'api_key',
-    'apikey',
-    'token',
-    'access_token',
-    'password',
-    'authorization',
-    'secret',
-    'signature',
-  };
   if (uri == null ||
       !uri.hasAuthority ||
       uri.host.isEmpty ||
       !['https', 'http'].contains(uri.scheme) ||
       uri.userInfo.isNotEmpty ||
-      uri.queryParameters.keys.any(
-        (key) => secretKeys.contains(key.toLowerCase()),
-      )) {
+      hasSensitiveUrlQueryKeys(uri)) {
     throw const FormatException(
       'Only public widget source URLs can be synchronized; keep credentials in the credential store',
     );

@@ -15,7 +15,6 @@ class PluginsWorkspaceSlots {
     this.setWidgetEnabled,
     this.onManageWidgets,
     this.widgetsChanges,
-    this.onManageAccountSync,
   });
   final Widget Function(BuildContext, SourcePlugin) sourceConfiguration;
   final Future<void> Function(String, bool) setSourceEnabled;
@@ -25,5 +24,4 @@ class PluginsWorkspaceSlots {
   final Future<void> Function(String, bool)? setWidgetEnabled;
   final VoidCallback? onManageWidgets;
   final Listenable? widgetsChanges;
-  final VoidCallback? onManageAccountSync;
 }

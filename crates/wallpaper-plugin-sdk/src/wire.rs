@@ -102,6 +102,24 @@ pub struct PluginDescription {
     pub capabilities: SourceCapabilities,
 }
 
+impl PluginDescription {
+    pub fn kind(&self) -> crate::PluginKind {
+        if self.widget.is_some() {
+            crate::PluginKind::Widget
+        } else if self.text_processor.is_some() {
+            crate::PluginKind::TextProcessor
+        } else if self.content_policy.is_some() {
+            crate::PluginKind::ContentPolicy
+        } else if self.image_processor.is_some() {
+            crate::PluginKind::ImageProcessor
+        } else if self.ui.is_some() && self.capabilities == SourceCapabilities::default() {
+            crate::PluginKind::Utility
+        } else {
+            crate::PluginKind::Source
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginWireResponse {
     pub ok: bool,

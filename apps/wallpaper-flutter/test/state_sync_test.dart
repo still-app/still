@@ -190,7 +190,10 @@ void main() {
             title: 'Remote image',
             assetPath: 'assets/remote.jpg',
             sourceUri: 'https://example.test/image',
-            source: WallpaperSource.unsplash,
+            source: WallpaperSource(
+              'org.wallpaper.source.unsplash',
+              'Unsplash',
+            ),
             sourceDetail: 'remote',
             width: 1920,
             height: 1080,

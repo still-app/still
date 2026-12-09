@@ -226,6 +226,22 @@ pub(crate) fn load_verified_logo(
     Ok(data_url)
 }
 
+pub(crate) fn validate_plugin_id(id: &str) -> Result<(), RegistryError> {
+    if id.is_empty()
+        || id.len() > 128
+        || id == "."
+        || id == ".."
+        || !id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        })
+    {
+        return Err(RegistryError::InvalidPackage(format!(
+            "invalid plugin id: {id}"
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_package_manifest(
     manifest: &PluginPackageManifest,
 ) -> Result<(), RegistryError> {
@@ -238,15 +254,7 @@ pub(crate) fn validate_package_manifest(
             "id, name, version and logo are required".into(),
         ));
     }
-    if !manifest
-        .id
-        .chars()
-        .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_'))
-    {
-        return Err(RegistryError::InvalidPackage(
-            "id may contain only ASCII letters, digits, dots, dashes and underscores".into(),
-        ));
-    }
+    validate_plugin_id(&manifest.id)?;
     if !supports_plugin_api(&manifest.api_version) {
         return Err(RegistryError::InvalidPackage(format!(
             "plugin API {} is incompatible with host API {PLUGIN_API_VERSION}",

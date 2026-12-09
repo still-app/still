@@ -330,6 +330,7 @@ final class AppUpdateService extends ChangeNotifier {
   String? _stagedUpdateId;
   Future<void>? _inflight;
   Timer? _progressTimer;
+  bool _pollingDownloadStatus = false;
   bool _cancelRequested = false;
   bool _disposed = false;
 
@@ -584,7 +585,8 @@ final class AppUpdateService extends ChangeNotifier {
   }
 
   Future<void> _pollDownloadStatus(CoreBridge bridge, String root) async {
-    if (_disposed || !downloading) return;
+    if (_disposed || !downloading || _pollingDownloadStatus) return;
+    _pollingDownloadStatus = true;
     try {
       final state = await bridge.appUpdateStatus(root);
       if (_disposed || !downloading) return;
@@ -612,6 +614,8 @@ final class AppUpdateService extends ChangeNotifier {
       if (changed) _notify();
     } on Object {
       // Transient polling errors do not fail an active download.
+    } finally {
+      _pollingDownloadStatus = false;
     }
   }
 

@@ -824,92 +824,86 @@ void main() {
     },
   );
 
-  test(
-    'cancelled automatic timer tick re-arms timer while automation remains enabled',
-    () async {
-      final harness = await _Harness.create(enabled: true);
-      final planning = Completer<void>();
-      final releasePlan = Completer<void>();
-      final applied = Completer<String>();
-      var planCount = 0;
-      harness.core.onPlan = (_) async {
-        planCount++;
-        if (planCount == 1) {
-          planning.complete();
-          await releasePlan.future;
-          return _plan([_action('stale')]);
-        }
-        return _plan([_action('recovered-after-cancel')]);
-      };
-      final controller = await harness.open(
-        apply: (action, lease) async {
-          if (!applied.isCompleted) applied.complete(action.assetId);
-          lease.commit();
-        },
-      );
+  test('cancelled automatic timer tick re-arms timer while automation remains enabled', () async {
+    final harness = await _Harness.create(enabled: true);
+    final planning = Completer<void>();
+    final releasePlan = Completer<void>();
+    final applied = Completer<String>();
+    var planCount = 0;
+    harness.core.onPlan = (_) async {
+      planCount++;
+      if (planCount == 1) {
+        planning.complete();
+        await releasePlan.future;
+        return _plan([_action('stale')]);
+      }
+      return _plan([_action('recovered-after-cancel')]);
+    };
+    final controller = await harness.open(
+      apply: (action, lease) async {
+        if (!applied.isCompleted) applied.complete(action.assetId);
+        lease.commit();
+      },
+    );
 
-      final firstTick = controller.event('timer');
-      await planning.future;
+    final firstTick = controller.event('timer');
+    await planning.future;
 
-      // Read-only displayProbe must not cancel an in-flight automatic tick,
-      // whereas a non-pausing platformChange supersedes it.
-      final probe = controller.execution.run(
-        WallpaperExecutionKind.displayProbe,
-        (lease) async => lease.checkpoint(),
-      );
-      final nonPausingPlatform = controller.manual(
-        WallpaperExecutionKind.platformChange,
-        (_) async {},
-        pauseAutomation: false,
-      );
-      releasePlan.complete();
-      await Future.wait([firstTick, probe, nonPausingPlatform]);
+    // Read-only displayProbe must not cancel an in-flight automatic tick,
+    // whereas a non-pausing platformChange supersedes it.
+    final probe = controller.execution.run(
+      WallpaperExecutionKind.displayProbe,
+      (lease) async => lease.checkpoint(),
+    );
+    final nonPausingPlatform = controller.manual(
+      WallpaperExecutionKind.platformChange,
+      (_) async {},
+      pauseAutomation: false,
+    );
+    releasePlan.complete();
+    await Future.wait([firstTick, probe, nonPausingPlatform]);
 
-      expect(controller.enabled, isTrue);
-      expect(
-        await applied.future.timeout(const Duration(seconds: 3)),
-        'recovered-after-cancel',
-      );
-      expect(planCount, greaterThanOrEqualTo(2));
-    },
-  );
+    expect(controller.enabled, isTrue);
+    expect(
+      await applied.future.timeout(const Duration(seconds: 3)),
+      'recovered-after-cancel',
+    );
+    expect(planCount, greaterThanOrEqualTo(2));
+  });
 
-  test(
-    'duplicate timer event while pending schedules follow-up after superseded tick unwinds',
-    () async {
-      final harness = await _Harness.create(enabled: true);
-      final planning = Completer<void>();
-      final releasePlan = Completer<void>();
-      final applied = Completer<String>();
-      var planCount = 0;
-      harness.core.onPlan = (_) async {
-        planCount++;
-        if (planCount == 1) {
-          planning.complete();
-          await releasePlan.future;
-          return _plan([_action('stale')]);
-        }
-        return _plan([_action('follow-up-timer')]);
-      };
-      final controller = await harness.open(
-        apply: (action, lease) async {
-          if (!applied.isCompleted) applied.complete(action.assetId);
-          lease.commit();
-        },
-      );
+  test('duplicate timer event while pending schedules follow-up after superseded tick unwinds', () async {
+    final harness = await _Harness.create(enabled: true);
+    final planning = Completer<void>();
+    final releasePlan = Completer<void>();
+    final applied = Completer<String>();
+    var planCount = 0;
+    harness.core.onPlan = (_) async {
+      planCount++;
+      if (planCount == 1) {
+        planning.complete();
+        await releasePlan.future;
+        return _plan([_action('stale')]);
+      }
+      return _plan([_action('follow-up-timer')]);
+    };
+    final controller = await harness.open(
+      apply: (action, lease) async {
+        if (!applied.isCompleted) applied.complete(action.assetId);
+        lease.commit();
+      },
+    );
 
-      final firstTick = controller.event('timer');
-      await planning.future;
-      controller.execution.invalidateAutomatic();
-      final duplicateTick = controller.event('timer');
-      releasePlan.complete();
-      await Future.wait([firstTick, duplicateTick]);
+    final firstTick = controller.event('timer');
+    await planning.future;
+    controller.execution.invalidateAutomatic();
+    final duplicateTick = controller.event('timer');
+    releasePlan.complete();
+    await Future.wait([firstTick, duplicateTick]);
 
-      expect(
-        await applied.future.timeout(const Duration(seconds: 2)),
-        'follow-up-timer',
-      );
-      expect(planCount, 2);
-    },
-  );
+    expect(
+      await applied.future.timeout(const Duration(seconds: 2)),
+      'follow-up-timer',
+    );
+    expect(planCount, 2);
+  });
 }

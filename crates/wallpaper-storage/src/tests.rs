@@ -45,7 +45,7 @@ fn concurrent_preview_connections_open_bind_and_write_without_snapshot_upgrade_f
             Some("11")
         );
     }
-    assert_eq!(schema_version(&database.connection).unwrap(), 13);
+    assert_eq!(schema_version(&database.connection).unwrap(), 14);
 }
 
 fn asset() -> Asset {
@@ -424,7 +424,7 @@ fn upgrades_a_version_four_portable_database_with_proxy_state() {
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     assert!(columns.iter().any(|column| column == "use_proxy"));
-    assert_eq!(schema_version(&database.connection).unwrap(), 13);
+    assert_eq!(schema_version(&database.connection).unwrap(), 14);
 }
 
 #[test]
@@ -685,7 +685,7 @@ fn migration_v12_repairs_dirty_and_duplicate_asset_metadata_preserving_overrides
     drop(database);
 
     let reopened = Database::open(&db_path).unwrap();
-    assert_eq!(schema_version(&reopened.connection).unwrap(), 13);
+    assert_eq!(schema_version(&reopened.connection).unwrap(), 14);
 
     let repaired_dirty = reopened.asset(dirty.id).unwrap().unwrap();
     assert_eq!(
@@ -974,7 +974,7 @@ fn migration_v13_consolidates_duplicate_sources_and_assets_preserving_distinct_c
         .unwrap();
 
     let database = Database::from_connection(connection).unwrap();
-    assert_eq!(schema_version(&database.connection).unwrap(), 13);
+    assert_eq!(schema_version(&database.connection).unwrap(), 14);
 
     // inst-a and inst-distinct remain active; inst-b + cnt-inst-b are soft-deleted.
     let active_instances = database
@@ -1043,6 +1043,7 @@ fn planner_enforces_desktop_resolution_and_orientation_filter_while_keeping_favo
     };
 
     let mut portrait = asset();
+    portrait.kind = AssetKind::Remote;
     portrait.id = Uuid::new_v4();
     portrait.local_path = Some(write_img("portrait.jpg"));
     portrait.source_plugin_id = Some("org.wallpaper.source.nasa-apod".into());
@@ -1050,6 +1051,7 @@ fn planner_enforces_desktop_resolution_and_orientation_filter_while_keeping_favo
     portrait.height = 1920;
 
     let mut small = asset();
+    small.kind = AssetKind::Remote;
     small.id = Uuid::new_v4();
     small.local_path = Some(write_img("small.jpg"));
     small.source_plugin_id = Some("org.wallpaper.source.nasa-apod".into());
@@ -1057,6 +1059,7 @@ fn planner_enforces_desktop_resolution_and_orientation_filter_while_keeping_favo
     small.height = 720;
 
     let mut fav_portrait = asset();
+    fav_portrait.kind = AssetKind::Remote;
     fav_portrait.id = Uuid::new_v4();
     fav_portrait.local_path = Some(write_img("fav-portrait.jpg"));
     fav_portrait.source_plugin_id = Some("org.wallpaper.source.nasa-apod".into());
@@ -1064,6 +1067,7 @@ fn planner_enforces_desktop_resolution_and_orientation_filter_while_keeping_favo
     fav_portrait.height = 1920;
 
     let mut desktop_ok = asset();
+    desktop_ok.kind = AssetKind::Remote;
     desktop_ok.id = Uuid::new_v4();
     desktop_ok.local_path = Some(write_img("desktop-ok.jpg"));
     desktop_ok.source_plugin_id = Some("org.wallpaper.source.unsplash".into());
@@ -1120,4 +1124,72 @@ fn planner_enforces_desktop_resolution_and_orientation_filter_while_keeping_favo
     assert_eq!(batch.decisions[0].candidate_count, 2);
     assert_ne!(batch.actions[0].asset_id, portrait.id);
     assert_ne!(batch.actions[0].asset_id, small.id);
+}
+
+#[test]
+fn desktop_filter_strictly_returns_no_candidate_when_all_non_favorites_violate() {
+    use wallpaper_core::{
+        CandidateSource, Placement, RotationRule, RuleTrigger, SelectionMode,
+        automation::{AutomationConfig, AutomationPolicy},
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = wallpaper_core::PortablePaths::open_root(dir.path().to_path_buf()).unwrap();
+    paths.ensure_layout().unwrap();
+    let db = Database::open(&paths.database).unwrap();
+
+    let p = dir.path().join("portrait.jpg");
+    std::fs::write(&p, b"img").unwrap();
+    let mut portrait = asset();
+    portrait.kind = AssetKind::Remote;
+    portrait.id = Uuid::new_v4();
+    portrait.local_path = Some(p);
+    portrait.source_plugin_id = Some("org.wallpaper.source.unsplash".into());
+    portrait.width = 1080;
+    portrait.height = 1920;
+    db.upsert_asset(&portrait).unwrap();
+    db.set_setting("desktop.filter.landscape_only", "true")
+        .unwrap();
+
+    let rule_id = Uuid::new_v4();
+    let config = AutomationConfig {
+        schema_version: 1,
+        enabled: true,
+        resume_after: None,
+        default_policy_id: Some(rule_id),
+        extensions: BTreeMap::new(),
+        rules: vec![AutomationPolicy {
+            rule: RotationRule {
+                id: rule_id,
+                name: "Default".into(),
+                enabled: true,
+                priority: 0,
+                target_display_ids: vec![],
+                triggers: vec![RuleTrigger::IntervalSeconds(30)],
+                sources: vec![CandidateSource::LocalLibrary],
+                selection_mode: SelectionMode::Sequential,
+                avoid_recent_count: 10,
+                favorite_weight: 1,
+                placement: Placement::Fill,
+                updated_at: Utc::now(),
+                deleted_at: None,
+            },
+            adaptation: None,
+            extensions: BTreeMap::new(),
+        }],
+    };
+    let doc = db.save_automation(&paths.automation, config, None).unwrap();
+
+    let batch = plan_rules_in_database(
+        &db,
+        Some(&doc.config),
+        RuleEvent::Manual,
+        &Utc::now().to_rfc3339(),
+        &["disp-1".into()],
+        Some(rule_id),
+    )
+    .unwrap();
+    assert_eq!(batch.decisions[0].candidate_count, 0);
+    assert_eq!(batch.decisions[0].reason, "no_candidate");
+    assert!(batch.actions.is_empty());
 }

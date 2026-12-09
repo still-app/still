@@ -39,14 +39,6 @@ impl Selection {
     }
 
     fn matches(&self, asset: &Asset, variant: &WallpaperVariant) -> bool {
-        if is_legacy_low_res_unsplash(asset)
-            && variant
-                .width
-                .or(variant.height)
-                .is_some_and(|edge| edge > 1080)
-        {
-            return false;
-        }
         if self.quality == DownloadQuality::Preview
             && asset
                 .metadata
@@ -98,21 +90,6 @@ fn normalize_checksum(value: &str) -> String {
         .strip_prefix("sha256:")
         .unwrap_or(value)
         .to_ascii_lowercase()
-}
-
-pub(super) fn is_legacy_low_res_unsplash(asset: &Asset) -> bool {
-    asset.source_plugin_id.as_deref() == Some("org.wallpaper.source.unsplash")
-        && asset.width.max(asset.height) <= 1080
-        && asset
-            .metadata
-            .get("download.url")
-            .and_then(|v| v.as_str())
-            .is_some_and(|u| u.starts_with("https://images.unsplash.com/photo-"))
-        && asset
-            .metadata
-            .get("download.unsplash_upgraded")
-            .and_then(|v| v.as_bool())
-            != Some(true)
 }
 
 pub(super) struct DownloadCache<'a> {
@@ -289,27 +266,6 @@ fn reconcile_refreshed_item_metadata(asset: &mut Asset, item: &WallpaperItem) ->
     {
         asset.description = candidate.description;
         changed = true;
-    }
-    if asset.source_plugin_id.as_deref() == Some("org.wallpaper.source.wallhaven") {
-        if item.description.is_none()
-            && asset
-                .description
-                .as_deref()
-                .is_some_and(|desc| matches!(desc.trim(), "general" | "anime" | "people"))
-        {
-            asset.description = None;
-            changed = true;
-        }
-        if item.attribution.is_none()
-            && asset.attribution.as_ref().is_some_and(|attr| {
-                attr.author.is_none()
-                    && attr.license.is_none()
-                    && attr.text.as_deref() == Some("Source: Wallhaven")
-            })
-        {
-            asset.attribution = None;
-            changed = true;
-        }
     }
     if !item.tags.is_empty() && asset.tags != item.tags {
         asset.tags = item.tags.clone();

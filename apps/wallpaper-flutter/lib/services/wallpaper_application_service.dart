@@ -148,6 +148,10 @@ class WallpaperApplicationService {
     final capabilities = await adapter.capabilities();
     execution?.checkpoint();
     if (displays.isEmpty) throw StateError('No screen is available');
+    if (displays.any((d) => d.id.isEmpty) ||
+        displays.map((d) => d.id).toSet().length != displays.length) {
+      throw StateError('Invalid or duplicate display identity');
+    }
     if (displayId != null &&
         !displays.any((display) => display.id == displayId)) {
       throw StateError('The target screen is no longer available');
@@ -321,10 +325,40 @@ class WallpaperApplicationService {
   }
 
   Future<void> _writeAtomically(File target, Uint8List bytes) async {
-    final temporary = File('${target.path}.tmp');
-    await temporary.writeAsBytes(bytes, flush: true);
-    if (await target.exists()) await target.delete();
-    await temporary.rename(target.path);
+    final unique = '${DateTime.now().microsecondsSinceEpoch}';
+    final temporary = File('${target.path}.tmp.$pid.$unique');
+    try {
+      await temporary.writeAsBytes(bytes, flush: true);
+      await temporary.rename(target.path);
+    } on FileSystemException {
+      if (await target.exists()) {
+        final backup = File('${target.path}.bak.$pid.$unique');
+        var movedOriginal = false;
+        try {
+          await target.rename(backup.path);
+          movedOriginal = true;
+          await temporary.rename(target.path);
+          if (await backup.exists()) await backup.delete();
+          return;
+        } catch (_) {
+          if (movedOriginal &&
+              !await target.exists() &&
+              await backup.exists()) {
+            try {
+              await backup.rename(target.path);
+            } catch (_) {}
+          }
+          rethrow;
+        }
+      }
+      rethrow;
+    } finally {
+      if (await temporary.exists()) {
+        try {
+          await temporary.delete();
+        } catch (_) {}
+      }
+    }
   }
 
   String _safeExtension(String path) {

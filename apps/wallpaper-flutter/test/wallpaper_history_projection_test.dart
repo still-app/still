@@ -228,7 +228,7 @@ void main() {
       title: 'Noctilucent Clouds over Sweden',
       assetPath: '/cache/clouds.jpg',
       sourceUri: 'https://unsplash.com/photos/clouds-123/?utm_source=Still&utm_medium=referral',
-      source: WallpaperSource.unsplash,
+      source: WallpaperSource('org.wallpaper.source.unsplash', 'Unsplash'),
       sourceDetail: 'Unsplash',
       width: 2560,
       height: 1440,

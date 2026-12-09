@@ -145,6 +145,10 @@ class LibraryWorkspaceController extends ChangeNotifier {
   void notifyBootstrapChanged() => _emit(const {});
   final Map<String, int> _favoriteVersions = {};
   final Set<Future<bool>> _favoriteWrites = {};
+  final Map<String, int> _hiddenVersions = {};
+  int _clearBannedGeneration = 0;
+  final Set<Future<void>> _hiddenWrites = {};
+  final Set<Future<void>> _settingWrites = {};
   final _tracker = LibraryMasonryTracker();
   final _slices = LibraryDockSlices();
   final Map<LibraryView, LibraryQuery> _queries = {
@@ -268,6 +272,8 @@ class LibraryWorkspaceController extends ChangeNotifier {
   Future<void> get pending async {
     await _tail;
     await Future.wait(_favoriteWrites.toList());
+    await Future.wait(_hiddenWrites.toList());
+    await Future.wait(_settingWrites.toList());
     await _coreFavorites.pending;
     await _coreHidden.pending;
     await _feed.pending;
@@ -280,13 +286,18 @@ class LibraryWorkspaceController extends ChangeNotifier {
     LibrarySavedState restored,
     Map<String, String> migrations, {
     bool restoreSelection = true,
+    bool restoreFavoritesAndBanned = true,
   }) {
-    _favorites
-      ..clear()
-      ..addAll(restored.favoriteIds.map((id) => migrations[id] ?? id));
-    _banned
-      ..clear()
-      ..addAll(restored.bannedIds.map((id) => migrations[id] ?? id));
+    if (restoreFavoritesAndBanned && !_coreFavorites.ready) {
+      _favorites
+        ..clear()
+        ..addAll(restored.favoriteIds.map((id) => migrations[id] ?? id));
+    }
+    if (restoreFavoritesAndBanned && !_coreHidden.ready) {
+      _banned
+        ..clear()
+        ..addAll(restored.bannedIds.map((id) => migrations[id] ?? id));
+    }
     if (restoreSelection) {
       _selectedId =
           migrations[restored.selectedAssetId] ?? restored.selectedAssetId;
@@ -373,7 +384,7 @@ class LibraryWorkspaceController extends ChangeNotifier {
       _project({LibraryChangeDomain.catalog});
       await _readAuxiliary(loadPolicy: true);
       _coreCatalogHydrated = true;
-      _applySavedState(restored, migrations);
+      _applySavedState(restored, migrations, restoreFavoritesAndBanned: false);
       _project({
         LibraryChangeDomain.catalog,
         LibraryChangeDomain.favorites,
@@ -631,16 +642,49 @@ class LibraryWorkspaceController extends ChangeNotifier {
     _emit({LibraryChangeDomain.catalog});
   }
 
+  Future<void> _writeHiddenAsset(
+    String id,
+    bool next,
+    bool before,
+    int version,
+    int clearGen,
+  ) {
+    late final Future<void> task;
+    task = _coreHidden
+        .set(id, next)
+        .catchError((Object error) {
+          if (!_disposed &&
+              _clearBannedGeneration == clearGen &&
+              _hiddenVersions[id] == version) {
+            final reverted = before ? _banned.add(id) : _banned.remove(id);
+            if (reverted) {
+              _reconcileHomeFeed(reset: false);
+              _emit({
+                LibraryChangeDomain.catalog,
+                LibraryChangeDomain.persistence,
+              });
+            }
+          }
+          _failed(error);
+        })
+        .whenComplete(() => _hiddenWrites.remove(task));
+    _hiddenWrites.add(task);
+    return task;
+  }
+
   /// Permanently hides a wallpaper from the gallery and Rust automation pool
   /// until explicitly restored from the filter menu.
   void banAsset(String id) {
     if (_disposed || !_banned.add(id)) return;
+    final version = (_hiddenVersions[id] ?? 0) + 1;
+    _hiddenVersions[id] = version;
+    final clearGen = _clearBannedGeneration;
     if (catalog.byId[id] case final hidden?) taste.recordHide(hidden);
     final clearSelection = _selectedId == id;
     if (clearSelection) _selectedId = null;
     _reconcileHomeFeed(reset: false);
     if (core.available && isCoreAssetId(id)) {
-      unawaited(_coreHidden.set(id, true).catchError((Object _) {}));
+      unawaited(_writeHiddenAsset(id, true, false, version, clearGen));
     }
     _emit({
       LibraryChangeDomain.catalog,
@@ -651,20 +695,45 @@ class LibraryWorkspaceController extends ChangeNotifier {
 
   void unbanAsset(String id) {
     if (_disposed || !_banned.remove(id)) return;
+    final version = (_hiddenVersions[id] ?? 0) + 1;
+    _hiddenVersions[id] = version;
+    final clearGen = _clearBannedGeneration;
     if (catalog.byId[id] case final restored?) taste.revertHide(restored);
     _reconcileHomeFeed(reset: false);
     if (core.available && isCoreAssetId(id)) {
-      unawaited(_coreHidden.set(id, false).catchError((Object _) {}));
+      unawaited(_writeHiddenAsset(id, false, true, version, clearGen));
     }
     _emit({LibraryChangeDomain.catalog, LibraryChangeDomain.persistence});
   }
 
   void clearBanned() {
     if (_disposed || _banned.isEmpty) return;
+    final previousBanned = Set<String>.of(_banned);
+    final clearGen = ++_clearBannedGeneration;
     _banned.clear();
     _reconcileHomeFeed(reset: true);
     if (core.available) {
-      unawaited(_coreHidden.clear().catchError((Object _) {}));
+      late final Future<void> task;
+      task = _coreHidden
+          .clear()
+          .catchError((Object error) {
+            if (!_disposed && _clearBannedGeneration == clearGen) {
+              var restored = false;
+              for (final id in previousBanned) {
+                if (_banned.add(id)) restored = true;
+              }
+              if (restored) {
+                _reconcileHomeFeed(reset: true);
+                _emit({
+                  LibraryChangeDomain.catalog,
+                  LibraryChangeDomain.persistence,
+                });
+              }
+            }
+            _failed(error);
+          })
+          .whenComplete(() => _hiddenWrites.remove(task));
+      _hiddenWrites.add(task);
     }
     _emit({LibraryChangeDomain.catalog, LibraryChangeDomain.persistence});
   }
@@ -733,14 +802,24 @@ class LibraryWorkspaceController extends ChangeNotifier {
     final signature = ids.join('|');
     if (signature == _lastPersistedGalleryOrderSignature) return;
     _lastPersistedGalleryOrderSignature = signature;
-    unawaited(
-      core
-          .request('set_setting', {
-            'key': galleryOrderSettingKey,
-            'value': jsonEncode(ids),
-          })
-          .catchError((Object _) => null),
-    );
+    late final Future<void> write;
+    write = core
+        .request('set_setting', {
+          'key': galleryOrderSettingKey,
+          'value': jsonEncode(ids),
+        })
+        .then<void>(
+          (_) {},
+          onError: (Object error) {
+            if (_lastPersistedGalleryOrderSignature == signature) {
+              _lastPersistedGalleryOrderSignature = null;
+            }
+            _failed(error);
+          },
+        )
+        .whenComplete(() => _settingWrites.remove(write));
+    _settingWrites.add(write);
+    unawaited(write);
   }
 
   void _persistGalleryCursorIfNeeded(int slot) {
@@ -754,14 +833,24 @@ class LibraryWorkspaceController extends ChangeNotifier {
     final value = '$slot';
     if (value == _lastPersistedGalleryCursor) return;
     _lastPersistedGalleryCursor = value;
-    unawaited(
-      core
-          .request('set_setting', {
-            'key': galleryCursorSettingKey,
-            'value': value,
-          })
-          .catchError((Object _) => null),
-    );
+    late final Future<void> write;
+    write = core
+        .request('set_setting', {
+          'key': galleryCursorSettingKey,
+          'value': value,
+        })
+        .then<void>(
+          (_) {},
+          onError: (Object error) {
+            if (_lastPersistedGalleryCursor == value) {
+              _lastPersistedGalleryCursor = null;
+            }
+            _failed(error);
+          },
+        )
+        .whenComplete(() => _settingWrites.remove(write));
+    _settingWrites.add(write);
+    unawaited(write);
   }
 
   void setScrollOffset(double value, {LibraryView? view}) {
@@ -963,17 +1052,20 @@ class LibraryWorkspaceController extends ChangeNotifier {
     }
     final changed = hidden ? _banned.add(targetId) : _banned.remove(targetId);
     if (!changed) return;
+    final version = (_hiddenVersions[targetId] ?? 0) + 1;
+    _hiddenVersions[targetId] = version;
+    final clearGen = _clearBannedGeneration;
     final clearSelection = hidden && _selectedId == targetId;
     if (clearSelection) _selectedId = null;
     _reconcileHomeFeed(reset: false);
-    if (core.available && isCoreAssetId(targetId)) {
-      await _coreHidden.set(targetId, hidden).catchError((Object _) {});
-    }
     _emit({
       LibraryChangeDomain.catalog,
       LibraryChangeDomain.persistence,
       if (clearSelection) LibraryChangeDomain.selection,
     });
+    if (core.available && isCoreAssetId(targetId)) {
+      await _writeHiddenAsset(targetId, hidden, !hidden, version, clearGen);
+    }
   }
 
   Future<bool> setFavorite(String id, bool value) {

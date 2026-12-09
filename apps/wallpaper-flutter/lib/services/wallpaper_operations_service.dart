@@ -54,6 +54,12 @@ final class WallpaperOperationsService {
         } catch (_) {
           // No query is not evidence that an interrupted setter succeeded.
         }
+        String? lockScreenImage;
+        try {
+          lockScreenImage = await application.currentLockScreenWallpaper();
+        } catch (_) {
+          // Lock-screen query failures never confirm or abandon transactions.
+        }
         return WallpaperRecoveryObservation(
           driverIdentity: identity,
           observation: {
@@ -65,6 +71,8 @@ final class WallpaperOperationsService {
             'observed_at': DateTime.now().toUtc().toIso8601String(),
             if (current?.exact == true) 'state': current!.toNativeJson(),
             if (current != null) 'images': current.images,
+            if (lockScreenImage != null && lockScreenImage.isNotEmpty)
+              'lock_screen_image': lockScreenImage,
           },
         );
       });

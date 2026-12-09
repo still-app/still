@@ -164,7 +164,16 @@ pub(crate) fn parse_json_feed(body: &[u8], feed_url: &Url) -> Result<WallpaperPa
         .next_cursor
         .or(doc.next_url)
         .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty())
+        .and_then(|raw| {
+            let resolved = base_url.join(&raw).ok()?;
+            (resolved.scheme() == "https"
+                && resolved.host_str() == feed_url.host_str()
+                && resolved.port_or_known_default() == feed_url.port_or_known_default()
+                && resolved.username().is_empty()
+                && resolved.password().is_none())
+            .then(|| resolved.to_string())
+        });
 
     let mut items = Vec::new();
     for raw_item in doc.items.into_iter().take(200) {

@@ -139,6 +139,7 @@ final class WallpaperHistory extends ChangeNotifier {
     String? title,
     String? assetPath,
     String? sourceUri,
+    bool notifyPersistence = true,
   }) {
     final asset = assets().where((item) => item.id == assetId).firstOrNull;
     final currentDisplays = displays();
@@ -176,12 +177,12 @@ final class WallpaperHistory extends ChangeNotifier {
         assetPath: entry.assetPath,
         sourceUri: entry.sourceUri,
       );
-      _changed(save: true);
+      _changed(save: notifyPersistence);
       return enriched;
     }
     _entries.insert(0, entry);
     if (_entries.length > 100) _entries.removeLast();
-    _changed(save: true);
+    _changed(save: notifyPersistence);
     return entry;
   }
 
@@ -194,9 +195,12 @@ final class WallpaperHistory extends ChangeNotifier {
     _changed(save: true);
   }
 
-  void removeLegacy(WallpaperHistoryEntry? entry) {
+  void removeLegacy(
+    WallpaperHistoryEntry? entry, {
+    bool notifyPersistence = true,
+  }) {
     if (entry == null || entry.operationId != null) return;
-    if (_entries.remove(entry)) _changed(save: true);
+    if (_entries.remove(entry)) _changed(save: notifyPersistence);
   }
 
   /// The session calls this inside its one execution queue.

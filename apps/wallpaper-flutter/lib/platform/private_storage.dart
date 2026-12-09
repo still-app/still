@@ -178,3 +178,58 @@ Future<void> writePrivateText(String path, String text) async {
   createPrivateFileSync(path);
   await File(path).writeAsString(text, flush: true);
 }
+
+int _atomicWriteSeq = 0;
+
+/// Restores `<path>.bak` if a previous atomic commit moved the target before
+/// completing the replacement rename.
+Future<void> recoverAtomicFileBackup(String path) async {
+  final target = File(path);
+  final backup = File('$path.bak');
+  if (!await target.exists() && await backup.exists()) {
+    await backup.rename(target.path);
+  }
+}
+
+/// Atomically writes [content] to [path] via a unique sibling `.tmp` file and
+/// `.bak` rollback guard, enforcing owner-only permissions when [protect] is
+/// enabled.
+Future<void> writeAtomicPrivateText(
+  String path,
+  String content, {
+  bool protect = true,
+}) async {
+  final target = File(path);
+  final suffix =
+      '$pid-${DateTime.now().microsecondsSinceEpoch}-${_atomicWriteSeq++}';
+  final temp = File('$path.$suffix.tmp');
+  final backup = File('$path.bak');
+  if (protect) {
+    await writePrivateText(temp.path, content);
+  } else {
+    await temp.writeAsString(content, flush: true);
+  }
+  var hadPrevious = false;
+  try {
+    if (await target.exists()) {
+      if (await backup.exists()) await backup.delete();
+      await target.rename(backup.path);
+      hadPrevious = true;
+    }
+    await temp.rename(target.path);
+    if (protect) {
+      await protectPrivateFile(target.path, missingOk: false);
+    }
+    if (hadPrevious && await backup.exists()) {
+      await backup.delete();
+    }
+  } on Object {
+    if (hadPrevious && await backup.exists()) {
+      if (await target.exists()) await target.delete();
+      await backup.rename(target.path);
+    }
+    rethrow;
+  } finally {
+    if (await temp.exists()) await temp.delete();
+  }
+}

@@ -8,10 +8,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:still_desktop/features/wallpaper_sync/cloud_transport.dart';
 import 'package:still_desktop/features/wallpaper_sync/controller.dart';
 import 'package:still_desktop/features/wallpaper_sync/lan_discovery.dart';
+import 'package:still_desktop/features/wallpaper_sync/lan_identity.dart';
 import 'package:still_desktop/features/wallpaper_sync/media_io.dart';
 import 'package:still_desktop/features/wallpaper_sync/mesh_coordinator.dart';
 import 'package:still_desktop/features/wallpaper_sync/models.dart';
 import 'package:still_desktop/features/wallpaper_sync/nat_traversal.dart';
+import 'package:still_desktop/features/wallpaper_sync/peer_store.dart';
 import 'package:still_desktop/features/wallpaper_sync/runtime.dart';
 import 'package:still_desktop/features/wallpaper_sync/views/sync_panel.dart';
 import 'package:still_desktop/l10n/l10n.dart';
@@ -302,6 +304,14 @@ void main() {
       electRotationLeader(
         localDeviceId: 'dev-b',
         onlinePeers: [peerA.copyWith(online: false)],
+      ),
+      'dev-b',
+    );
+    // Peers with automatic rotation disabled never block leader election.
+    expect(
+      electRotationLeader(
+        localDeviceId: 'dev-b',
+        onlinePeers: [peerA.copyWith(rotationCapable: false)],
       ),
       'dev-b',
     );
@@ -890,4 +900,109 @@ void main() {
       }
     },
   );
+
+  test('revoked cloud device is evicted from paired LAN peers, selected devices, and pending outbox', () async {
+    final dir = await Directory.systemTemp.createTemp('still-revoke-mesh-');
+    addTearDown(() async {
+      for (var attempt = 0; attempt < 10; attempt++) {
+        try {
+          if (await dir.exists()) await dir.delete(recursive: true);
+          break;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
+    });
+    final paths = PortablePaths.discover(root: dir.path);
+    await paths.ensureLayout();
+    final peerDir = Directory('${dir.path}/peer');
+    final peerPaths = PortablePaths.discover(root: peerDir.path);
+    await peerPaths.ensureLayout();
+    final id = await testLanIdentity(paths, 'a');
+    final peerId = await testLanIdentity(peerPaths, 'b');
+    final cloud = _CountingCloudAuth(deviceId: 'dev-local');
+
+    final controller = WallpaperSyncController(
+      paths: paths,
+      deviceId: 'dev-local',
+      assets: () => const [],
+      currentDesktopAsset: () => null,
+      importFile: ({
+        required filePath,
+        required sha256,
+        required metadata,
+        required favorite,
+      }) async => throw UnimplementedError(),
+      applySyncedDesktop: (
+        asset, {
+        required eventId,
+        required sentAtUtc,
+        required checkAdmission,
+      }) async {},
+      setFavorite: (_, _) async {},
+      cloudAuth: cloud,
+      identityProvider: () async => id,
+      lanBindHost: '127.0.0.1',
+      lanBindPort: 0,
+      enableLanDiscovery: false,
+    );
+    await controller.store.saveState(
+      WallpaperSyncPersistedState(
+        selectedDeviceIds: const ['dev-revoked', 'dev-keep'],
+        pendingLiveDesktop: PendingLiveDesktopOutbox(
+          assetId: 'asset-1',
+          assetPath: '/tmp/missing.jpg',
+          sha256: 'a' * 64,
+          targetMode: WallpaperSyncTargetMode.selectedDevices,
+          targetDeviceIds: const ['dev-revoked'],
+          enqueuedAtUtc: DateTime.utc(2026, 12, 9),
+          attempts: 3,
+        ),
+      ),
+    );
+    await controller.initialize();
+
+    final now = DateTime.utc(2026, 12, 9, 8);
+    await controller.ingestCloudDevices([
+      SyncDevice(
+        id: 'dev-revoked',
+        name: 'Old Windows',
+        platform: 'windows',
+        clientVersion: '0.1.4',
+        lastSeenAt: now,
+        revoked: false,
+        p2pMetadata: {
+          'protocolVersion': 2,
+          'lanPort': 54172,
+          'hosts': const ['192.168.10.105'],
+          'certificatePem': peerId.certificatePem,
+          'certificateSha256': certificateFingerprint(peerId.certificatePem),
+        },
+      ),
+    ]);
+    expect(
+      controller.lanPeers.any((p) => p.deviceId == 'dev-revoked' && p.paired),
+      isTrue,
+    );
+
+    await controller.ingestCloudDevices([
+      SyncDevice(
+        id: 'dev-revoked',
+        name: 'Old Windows',
+        platform: 'windows',
+        clientVersion: '0.1.4',
+        lastSeenAt: now,
+        revoked: true,
+      ),
+    ]);
+    expect(
+      controller.lanPeers.any((p) => p.deviceId == 'dev-revoked'),
+      isFalse,
+    );
+    expect(controller.selectedDeviceIds, const {'dev-keep'});
+    expect(controller.hasPendingOutbox, isFalse);
+
+    await controller.suspend();
+    controller.dispose();
+  });
 }

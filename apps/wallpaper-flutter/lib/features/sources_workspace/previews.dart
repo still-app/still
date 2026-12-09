@@ -6,17 +6,43 @@ import '../../services/source_manager.dart';
 
 @immutable
 class SourcePreviewPage {
-  SourcePreviewPage({
-    required this.contentId,
+  factory SourcePreviewPage({
+    required String contentId,
     required Map<String, Object?> result,
+    required bool connectionTest,
+  }) {
+    final rawToken = result['preview_token'];
+    final rawCursor = result['next_cursor'];
+    final rawItems = result['items'];
+    if (rawToken is! String || rawItems is! List) {
+      throw const FormatException('Invalid diagnostic preview payload');
+    }
+    final items = <Map<String, Object?>>[];
+    for (final item in rawItems) {
+      if (item is! Map) {
+        throw const FormatException('Invalid diagnostic preview item');
+      }
+      items.add(
+        Map<String, Object?>.unmodifiable(item.cast<String, Object?>()),
+      );
+    }
+    return SourcePreviewPage._(
+      contentId: contentId,
+      token: rawToken,
+      cursor: rawCursor is String ? rawCursor : null,
+      connectionTest: connectionTest,
+      items: List.unmodifiable(items),
+    );
+  }
+
+  const SourcePreviewPage._({
+    required this.contentId,
+    required this.token,
+    required this.cursor,
     required this.connectionTest,
-  }) : token = result['preview_token']! as String,
-       cursor = result['next_cursor'] as String?,
-       items = List.unmodifiable(
-         (result['items']! as List).map(
-           (item) => Map<String, Object?>.unmodifiable((item as Map).cast()),
-         ),
-       );
+    required this.items,
+  });
+
   final String contentId, token;
   final String? cursor;
   final bool connectionTest;
@@ -67,9 +93,12 @@ final class SourcePreviews {
         context: instanceId,
       );
       if (!_accepting || _versions[instanceId] != version) return;
+      if (raw is! Map) {
+        throw const FormatException('Invalid diagnostic preview response');
+      }
       _pages[instanceId] = SourcePreviewPage(
         contentId: contentId,
-        result: (raw as Map).cast(),
+        result: raw.cast<String, Object?>(),
         connectionTest: connectionTest,
       );
       changed();
@@ -108,7 +137,12 @@ final class SourcePreviews {
           context: instanceId,
         );
         if (!_accepting || !identical(_pages[instanceId], page)) return null;
-        return (raw as Map)['path']! as String;
+        if (raw is! Map || raw['path'] is! String) {
+          throw const FormatException(
+            'Invalid diagnostic preview image response',
+          );
+        }
+        return raw['path'] as String;
       } on SourceDeferred catch (deferred) {
         final cooldown = Completer<void>();
         _cooldowns[cooldown] = (

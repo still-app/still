@@ -1,10 +1,11 @@
 use std::fs::{self, OpenOptions};
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Cursor, Write};
 use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use image::{
-    DynamicImage, GenericImageView, ImageFormat, codecs::jpeg::JpegEncoder, imageops::FilterType,
+    DynamicImage, GenericImageView, ImageFormat, ImageReader, codecs::jpeg::JpegEncoder,
+    imageops::FilterType,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -163,7 +164,14 @@ pub(crate) fn materialize_asset(
     let format =
         image::guess_format(body).map_err(|error| HostError::InvalidImage(error.to_string()))?;
     let (extension, mime_type) = supported_format(format)?;
-    let image = image::load_from_memory_with_format(body, format)
+    let mut reader = ImageReader::with_format(Cursor::new(body), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(32_768);
+    limits.max_image_height = Some(32_768);
+    limits.max_alloc = Some(768 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader
+        .decode()
         .map_err(|error| HostError::InvalidImage(error.to_string()))?;
     let (width, height) = image.dimensions();
     if width == 0 || height == 0 {
@@ -250,7 +258,7 @@ pub(crate) fn materialize_asset(
     }
     Ok(Asset {
         id: Uuid::new_v5(&Uuid::NAMESPACE_URL, hash.as_bytes()),
-        kind: AssetKind::Local,
+        kind: AssetKind::Remote,
         content_hash: Some(hash),
         local_path: Some(destination),
         source_plugin_id: Some(manifest_id),
@@ -789,14 +797,17 @@ mod tests {
 
     #[test]
     fn sanitized_direct_url_preserves_rendition_params_and_strips_secrets() {
-        let bing = Url::parse("https://www.bing.com/th?id=OHR.Alps_EN-US_UHD.jpg&rf=LaDigue_UHD.jpg#top").unwrap();
+        let bing =
+            Url::parse("https://www.bing.com/th?id=OHR.Alps_EN-US_UHD.jpg&rf=LaDigue_UHD.jpg#top")
+                .unwrap();
         assert_eq!(
             sanitized_direct_url(&bing).as_deref(),
             Some("https://www.bing.com/th?id=OHR.Alps_EN-US_UHD.jpg&rf=LaDigue_UHD.jpg")
         );
 
         let with_secret =
-            Url::parse("https://user:pass@cdn.example.com/img?api_key=secret&id=foo.jpg&token=tok").unwrap();
+            Url::parse("https://user:pass@cdn.example.com/img?api_key=secret&id=foo.jpg&token=tok")
+                .unwrap();
         assert_eq!(
             sanitized_direct_url(&with_secret).as_deref(),
             Some("https://cdn.example.com/img?id=foo.jpg")

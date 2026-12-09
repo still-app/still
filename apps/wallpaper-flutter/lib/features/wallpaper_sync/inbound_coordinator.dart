@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../../models/sync_uri_sanitizer.dart';
 import '../../services/download_policy.dart';
 import 'byos_storage.dart';
 import 'cloud_inbox.dart';
@@ -18,16 +19,30 @@ typedef PersistCloudInbox = Future<void> Function({
   required List<CloudInboxEntry> entries,
 });
 
+enum CloudPollDisposition { completed, skipped, failed }
+
 class CloudPollOutcome {
   const CloudPollOutcome({
     required this.receivedEvents,
     required this.pausedForWifi,
     required this.elapsed,
+    this.disposition = CloudPollDisposition.completed,
   });
+
+  const CloudPollOutcome.skipped(this.elapsed)
+    : receivedEvents = false,
+      pausedForWifi = false,
+      disposition = CloudPollDisposition.skipped;
+
+  const CloudPollOutcome.failed(this.elapsed)
+    : receivedEvents = false,
+      pausedForWifi = false,
+      disposition = CloudPollDisposition.failed;
 
   final bool receivedEvents;
   final bool pausedForWifi;
   final Duration elapsed;
+  final CloudPollDisposition disposition;
 }
 
 /// One serialized owner for LAN/cloud ingress. Cloud cursor handoff and pending
@@ -49,6 +64,8 @@ class WallpaperSyncInboundCoordinator {
     this.byosConfigProvider,
     this.tryDownloadFromPeers,
     this.downloadPublicSourceUri,
+    this.resolveSourceLabel,
+    this.onError,
     this.tempDirectory,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -87,6 +104,8 @@ class WallpaperSyncInboundCoordinator {
     required SyncCancelToken cancelToken,
   })?
   downloadPublicSourceUri;
+  final String Function(String deviceId)? resolveSourceLabel;
+  final void Function(String? error)? onError;
   final String? tempDirectory;
   final DateTime Function() _clock;
   final Map<String, Set<SyncCancelToken>> _peerTokens = {};
@@ -127,13 +146,7 @@ class WallpaperSyncInboundCoordinator {
         !transport.available ||
         !canReceive() ||
         _pollingCloud) {
-      return Future.value(
-        CloudPollOutcome(
-          receivedEvents: false,
-          pausedForWifi: false,
-          elapsed: stopwatch.elapsed,
-        ),
-      );
+      return Future.value(CloudPollOutcome.skipped(stopwatch.elapsed));
     }
     _pollingCloud = true;
     final scope = transport.accountScope;
@@ -173,6 +186,7 @@ class WallpaperSyncInboundCoordinator {
               await _coalescePendingLiveDesktop(transport, scope, checkpoint);
               if (await _processPending(
                 transport,
+                scope,
                 serialToken,
                 checkpoint,
                 attempted,
@@ -287,6 +301,7 @@ class WallpaperSyncInboundCoordinator {
               await _coalescePendingLiveDesktop(transport, scope, checkpoint);
               if (await _processPending(
                 transport,
+                scope,
                 serialToken,
                 checkpoint,
                 attempted,
@@ -375,6 +390,7 @@ class WallpaperSyncInboundCoordinator {
   /// quietly paused by the Wi-Fi-only policy.
   Future<bool> _processPending(
     WallpaperSyncCloudTransport transport,
+    String scope,
     SyncCancelToken token,
     void Function() checkpoint,
     Set<String> attempted,
@@ -386,130 +402,166 @@ class WallpaperSyncInboundCoordinator {
       var entry = original;
       final id = 'in-${entry.eventId}';
       registerToken(id, token);
+      Object? downloadError;
       try {
         if (entry.receipt == null) {
+          final originId = entry.event!.originDeviceId;
           final receipt = await receiver.handleEvent(
             event: entry.event!,
             transport: SyncTransportKind.cloud,
-            sourceLabel: 'Cloud (${entry.event!.originDeviceId})',
+            sourceLabel:
+                resolveSourceLabel?.call(originId) ?? 'Cloud ($originId)',
             cancelToken: token,
             checkAdmission: checkpoint,
             downloadBlob: (item, sink, progress, ct) async {
-              // Tier 1 (Torrent-style): try online P2P peers before touching
-              // external CDNs, BYOS, or official Still Cloud relay.
-              if (tryDownloadFromPeers != null) {
-                final fetchedFromPeer = await tryDownloadFromPeers!(
-                  item,
-                  sink,
-                  progress,
-                  ct,
-                );
-                if (fetchedFromPeer) return;
-              }
-              await checkCloudDownloadPolicy?.call();
-              onWifiPaused?.call(false);
-              final fetcher =
-                  downloadPublicSourceUri ?? _downloadFromPublicSourceUri;
-              final directUri =
-                  item.metadata.effectiveDirectDownloadUri ??
-                  item.metadata.sourceUri;
-              if (!item.blobUploaded) {
-                if (directUri == null || directUri.isEmpty) {
-                  throw const CloudTransportException(
-                    'remote_source_unavailable',
-                    statusCode: 404,
-                    message:
-                        'Synced wallpaper record has no remote source URL to re-fetch locally.',
+              try {
+                // Tier 1 (Torrent-style): try online P2P peers before touching
+                // external CDNs, BYOS, or official Still Cloud relay.
+                if (tryDownloadFromPeers != null) {
+                  final fetchedFromPeer = await tryDownloadFromPeers!(
+                    item,
+                    sink,
+                    progress,
+                    ct,
                   );
+                  if (fetchedFromPeer) return;
                 }
-                await fetcher(
-                  uriRaw: directUri,
-                  sink: sink,
-                  onProgress: progress,
-                  cancelToken: ct,
-                );
-                return;
-              }
-              final byos =
-                  byosConfigProvider?.call() ?? const ByosStorageConfig();
-              if (item.blobStorage == 'byos' && item.e2ee != null) {
-                if (!byos.enabled) {
-                  throw const ByosStorageException(
-                    'byos_storage_not_configured',
-                    message: 'Sender stored this local wallpaper in custom WebDAV/S3 storage. Configure the same storage in Settings to download it.',
+                await checkCloudDownloadPolicy?.call();
+                onWifiPaused?.call(false);
+                final fetcher =
+                    downloadPublicSourceUri ?? _downloadFromPublicSourceUri;
+                final directUri =
+                    item.metadata.effectiveDirectDownloadUri ??
+                    item.metadata.sourceUri;
+                if (!item.blobUploaded) {
+                  if (directUri == null || directUri.isEmpty) {
+                    throw const CloudTransportException(
+                      'remote_source_unavailable',
+                      statusCode: 404,
+                      message: 'Synced wallpaper record has no remote source URL to re-fetch locally.',
+                    );
+                  }
+                  await fetcher(
+                    uriRaw: directUri,
+                    sink: sink,
+                    onProgress: progress,
+                    cancelToken: ct,
                   );
+                  return;
                 }
-                final byosClient = ByosBlobStorageClient(config: byos);
-                try {
+                final byos =
+                    byosConfigProvider?.call() ?? const ByosStorageConfig();
+                if (item.blobStorage == 'byos' && item.e2ee != null) {
+                  if (!byos.enabled) {
+                    throw const ByosStorageException(
+                      'byos_storage_not_configured',
+                      message: 'Sender stored this local wallpaper in custom WebDAV/S3 storage. Configure the same storage in Settings to download it.',
+                    );
+                  }
+                  final byosClient = ByosBlobStorageClient(config: byos);
+                  try {
+                    await _downloadAndDecryptBlob(
+                      item: item,
+                      sink: sink,
+                      passphrase: byos.e2eePassphrase,
+                      tempDirectory: tempDirectory,
+                      fetchCiphertext: (encSink) => byosClient.downloadBlob(
+                        sha256: item.e2ee!.cipherSha256,
+                        sink: encSink,
+                        onProgress: progress,
+                        cancelToken: ct,
+                      ),
+                    );
+                  } finally {
+                    byosClient.close(force: false);
+                  }
+                  return;
+                }
+                if (item.blobStorage == 'r2_relay' && item.e2ee != null) {
                   await _downloadAndDecryptBlob(
                     item: item,
                     sink: sink,
                     passphrase: byos.e2eePassphrase,
                     tempDirectory: tempDirectory,
-                    fetchCiphertext: (encSink) => byosClient.downloadBlob(
-                      sha256: item.e2ee!.cipherSha256,
-                      sink: encSink,
-                      onProgress: progress,
-                      cancelToken: ct,
-                    ),
+                    fetchCiphertext: (encSink) =>
+                        transport.downloadPresignedBlob(
+                          sha256: item.e2ee!.cipherSha256,
+                          sink: encSink,
+                          onProgress: progress,
+                          cancelToken: ct,
+                        ),
                   );
-                } finally {
-                  byosClient.close(force: false);
+                  return;
                 }
-                return;
-              }
-              if (item.blobStorage == 'r2_relay' && item.e2ee != null) {
-                await _downloadAndDecryptBlob(
-                  item: item,
-                  sink: sink,
-                  passphrase: byos.e2eePassphrase,
-                  tempDirectory: tempDirectory,
-                  fetchCiphertext: (encSink) => transport.downloadPresignedBlob(
-                    sha256: item.e2ee!.cipherSha256,
-                    sink: encSink,
+                if ((!item.blobUploaded || !transport.blobRelaySupported) &&
+                    directUri != null &&
+                    directUri.isNotEmpty) {
+                  await fetcher(
+                    uriRaw: directUri,
+                    sink: sink,
                     onProgress: progress,
                     cancelToken: ct,
-                  ),
-                );
-                return;
-              }
-              if ((!item.blobUploaded || !transport.blobRelaySupported) &&
-                  directUri != null &&
-                  directUri.isNotEmpty) {
-                await fetcher(
-                  uriRaw: directUri,
+                  );
+                  return;
+                }
+                await transport.downloadBlob(
+                  sha256: item.sha256,
                   sink: sink,
                   onProgress: progress,
                   cancelToken: ct,
                 );
-                return;
+              } on Object catch (error) {
+                downloadError = error;
+                rethrow;
               }
-              await transport.downloadBlob(
-                sha256: item.sha256,
-                sink: sink,
-                onProgress: progress,
-                cancelToken: ct,
-              );
             },
           );
           checkpoint();
-          if (!isTerminalSyncReceipt(receipt)) continue;
-          entry = entry.completed(receipt);
-          await _replace(entry);
+          if (!isTerminalSyncReceipt(receipt)) {
+            onError?.call(receipt.reason);
+            final failure = downloadError;
+            final isPermanent =
+                failure is FormatException ||
+                (failure is CloudTransportException &&
+                    (failure.statusCode == HttpStatus.notFound ||
+                        failure.statusCode == HttpStatus.gone)) ||
+                (failure is SyncE2eeException &&
+                    failure.code != 'e2ee_passphrase_required' &&
+                    failure.code != 'e2ee_passphrase_invalid') ||
+                entry.failureAttempts + 1 >= maxCloudInboxFailureAttempts;
+            if (!isPermanent) {
+              await _replace(scope, entry.withFailureAttempt());
+              checkpoint();
+              continue;
+            }
+            final terminal = SyncEventReceipt(
+              eventId: entry.eventId,
+              deviceId: transport.auth.deviceId,
+              transferState: SyncTransferPhase.cancelled,
+              reusedLocalAsset: false,
+              applyState: SyncApplyPhase.skippedSuperseded,
+              reason: receipt.reason ?? 'delivery_failed',
+              updatedAtUtc: _clock().toUtc(),
+            );
+            entry = entry.completed(terminal);
+          } else {
+            entry = entry.completed(receipt);
+          }
+          await _replace(scope, entry);
           checkpoint();
         }
         await transport.ackEvent(entry.receipt!, cancelToken: token);
         checkpoint();
-        await _remove(entry.eventId);
+        await _remove(scope, entry.eventId);
       } on WifiRequired {
         pausedForWifi = true;
         onWifiPaused?.call(true);
         // Leave entry durably in cloudInbox to auto-resume on Wi-Fi.
       } on SyncCancelledException {
         rethrow;
-      } on Object {
-        // Failed download/import/ACK remains durable. Other independent events
-        // can still complete, and the next scheduled poll retries this entry.
+      } on Object catch (error) {
+        onError?.call(error.toString());
+        // Failed ACK remains durable so later polls retry without re-applying.
         checkpoint();
       } finally {
         unregisterToken(id);
@@ -518,10 +570,10 @@ class WallpaperSyncInboundCoordinator {
     return pausedForWifi;
   }
 
-  Future<void> _replace(CloudInboxEntry entry) {
+  Future<void> _replace(String scope, CloudInboxEntry entry) {
     final snapshot = state();
     return persistInbox(
-      scope: snapshot.cloudInboxScope!,
+      scope: snapshot.cloudInboxScope ?? scope,
       cursor: snapshot.cloudEventCursor,
       entries: List.unmodifiable(
         snapshot.cloudInbox.map(
@@ -531,10 +583,10 @@ class WallpaperSyncInboundCoordinator {
     );
   }
 
-  Future<void> _remove(String eventId) {
+  Future<void> _remove(String scope, String eventId) {
     final snapshot = state();
     return persistInbox(
-      scope: snapshot.cloudInboxScope!,
+      scope: snapshot.cloudInboxScope ?? scope,
       cursor: snapshot.cloudEventCursor,
       entries: List.unmodifiable(
         snapshot.cloudInbox.where((entry) => entry.eventId != eventId),
@@ -567,7 +619,7 @@ Future<void> _downloadAndDecryptBlob({
     await encSink.close();
     closed = true;
     final encryptedBytes = await encFile.readAsBytes();
-    final plaintext = decryptBytesFromRelay(
+    final plaintext = await decryptBytesFromRelayAsync(
       encryptedBytes: encryptedBytes,
       plaintextSha256: item.sha256,
       envelope: envelope,
@@ -592,31 +644,8 @@ Future<void> _downloadAndDecryptBlob({
   }
 }
 
-bool _isBlockedPrivateAddress(InternetAddress address) {
-  if (address.isLoopback || address.isLinkLocal || address.isMulticast) {
-    return true;
-  }
-  final raw = address.rawAddress;
-  if (address.type == InternetAddressType.IPv4 && raw.length == 4) {
-    final a = raw[0];
-    final b = raw[1];
-    if (a == 0 ||
-        a == 10 ||
-        a == 127 ||
-        (a == 100 && b >= 64 && b <= 127) ||
-        (a == 169 && b == 254) ||
-        (a == 172 && b >= 16 && b <= 31) ||
-        (a == 192 && b == 168)) {
-      return true;
-    }
-  } else if (address.type == InternetAddressType.IPv6 && raw.length == 16) {
-    // Reject unique-local fc00::/7 and IPv4-mapped private addresses.
-    if ((raw[0] & 0xFE) == 0xFC) return true;
-    final allZero = raw.every((byte) => byte == 0);
-    if (allZero) return true;
-  }
-  return false;
-}
+bool _isBlockedPrivateAddress(InternetAddress address) =>
+    isBlockedPrivateIpAddress(address);
 
 Future<Uri> _validatePublicHttpsUri(Uri uri) async {
   if (uri.scheme.toLowerCase() != 'https' ||
@@ -654,7 +683,9 @@ Future<void> _downloadFromPublicSourceUri({
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
     ..idleTimeout = const Duration(seconds: 30);
-  cancelToken.onCancel(() => client.close(force: true));
+  final removeCancelListener = cancelToken.onCancel(
+    () => client.close(force: true),
+  );
   try {
     for (var redirects = 0; redirects < 5; redirects++) {
       cancelToken.throwIfCancelled();
@@ -700,6 +731,7 @@ Future<void> _downloadFromPublicSourceUri({
     }
     throw const FormatException('Too many redirects while fetching source URL');
   } finally {
+    removeCancelListener();
     client.close(force: false);
   }
 }

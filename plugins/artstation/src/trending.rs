@@ -140,10 +140,11 @@ pub(crate) fn parse_trending_json(
             break;
         }
     }
+    let per_page = u64::from(request.limit.saturating_mul(2).clamp(20, 50));
     let has_more = raw_count > 0
         && payload
             .total_count
-            .is_none_or(|total| u64::from(page) * (raw_count as u64) < total);
+            .is_none_or(|total| u64::from(page).saturating_mul(per_page) < total);
     Ok(WallpaperPage {
         items,
         next_cursor: has_more.then(|| (page + 1).to_string()),

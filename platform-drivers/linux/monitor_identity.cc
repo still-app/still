@@ -260,8 +260,12 @@ std::vector<ResolvedMonitor> query_kscreen_doctor_monitors() {
         m.width = json_int_or(size_it->second, "width", 0);
         m.height = json_int_or(size_it->second, "height", 0);
       }
-      m.is_primary = json_int_or(entry, "priority", 0) == 1 || out.empty();
+      m.is_primary = json_int_or(entry, "priority", 0) == 1;
       out.push_back(std::move(m));
+    }
+    if (!out.empty() &&
+        std::none_of(out.begin(), out.end(), [](const ResolvedMonitor& m) { return m.is_primary; })) {
+      out.front().is_primary = true;
     }
   } catch (...) {
     return {};
@@ -382,34 +386,54 @@ std::vector<std::string> monitor_connectors(GdkDisplay* display) {
 
 std::vector<ResolvedMonitor> query_compositor_monitors() {
   const auto tokens = linux_driver::desktop_tokens();
+  bool tried_hypr = false;
+  bool tried_sway = false;
+  bool tried_scroll = false;
+  bool tried_niri = false;
+  bool tried_kde = false;
   if (!linux_driver::env_or_empty("HYPRLAND_INSTANCE_SIGNATURE").empty() ||
       linux_driver::has_desktop_token(tokens, "hyprland")) {
+    tried_hypr = true;
     if (auto mons = query_hyprctl_monitors(); !mons.empty()) return mons;
   }
   if (!linux_driver::env_or_empty("SWAYSOCK").empty() ||
       linux_driver::has_desktop_token(tokens, "sway")) {
+    tried_sway = true;
     if (auto mons = query_sway_ipc_monitors("swaymsg"); !mons.empty()) return mons;
   }
   if (!linux_driver::env_or_empty("SCROLLSOCK").empty() ||
       linux_driver::has_desktop_token(tokens, "scroll")) {
+    tried_scroll = true;
     if (auto mons = query_sway_ipc_monitors("scrollmsg"); !mons.empty()) return mons;
   }
   if (!linux_driver::env_or_empty("NIRI_SOCKET").empty() ||
       linux_driver::has_desktop_token(tokens, "niri")) {
+    tried_niri = true;
     if (auto mons = query_niri_monitors(); !mons.empty()) return mons;
   }
   if (linux_driver::has_desktop_token(tokens, "kde") ||
       linux_driver::has_desktop_token(tokens, "plasma") ||
       !linux_driver::env_or_empty("KDE_FULL_SESSION").empty()) {
+    tried_kde = true;
     if (auto mons = query_kscreen_doctor_monitors(); !mons.empty()) return mons;
   }
   if (linux_driver::is_wayland_session()) {
     if (auto mons = query_wlr_randr_monitors(); !mons.empty()) return mons;
-    if (auto mons = query_hyprctl_monitors(); !mons.empty()) return mons;
-    if (auto mons = query_sway_ipc_monitors("swaymsg"); !mons.empty()) return mons;
-    if (auto mons = query_sway_ipc_monitors("scrollmsg"); !mons.empty()) return mons;
-    if (auto mons = query_niri_monitors(); !mons.empty()) return mons;
-    if (auto mons = query_kscreen_doctor_monitors(); !mons.empty()) return mons;
+    if (!tried_hypr) {
+      if (auto mons = query_hyprctl_monitors(); !mons.empty()) return mons;
+    }
+    if (!tried_sway) {
+      if (auto mons = query_sway_ipc_monitors("swaymsg"); !mons.empty()) return mons;
+    }
+    if (!tried_scroll) {
+      if (auto mons = query_sway_ipc_monitors("scrollmsg"); !mons.empty()) return mons;
+    }
+    if (!tried_niri) {
+      if (auto mons = query_niri_monitors(); !mons.empty()) return mons;
+    }
+    if (!tried_kde) {
+      if (auto mons = query_kscreen_doctor_monitors(); !mons.empty()) return mons;
+    }
     if (auto mons = query_gnome_randr_monitors(); !mons.empty()) return mons;
   }
   return query_xrandr_monitors();

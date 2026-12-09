@@ -225,6 +225,7 @@ class LanDiscoveryAnnouncement {
     required this.platform,
     required this.httpPort,
     required this.receiveEnabled,
+    this.rotationCapable = false,
     this.hosts = const [],
     this.protocolVersion = 2,
   });
@@ -234,6 +235,7 @@ class LanDiscoveryAnnouncement {
   final String platform;
   final int httpPort;
   final bool receiveEnabled;
+  final bool rotationCapable;
   final List<String> hosts;
   final int protocolVersion;
 
@@ -244,6 +246,7 @@ class LanDiscoveryAnnouncement {
     'platform': platform,
     'httpPort': httpPort,
     'receiveEnabled': receiveEnabled,
+    'rotationCapable': rotationCapable,
     if (hosts.isNotEmpty) 'hosts': hosts,
   };
 }
@@ -268,6 +271,7 @@ class LanDiscoveryService {
   RawDatagramSocket? _socket;
   StreamSubscription<RawSocketEvent>? _subscription;
   Timer? _timer;
+  Timer? _rebindTimer;
   LanDiscoveryAnnouncement Function()? _announcementBuilder;
   void Function(LanPeer discovered)? _onPeerSeen;
   void Function(Set<String> offlineDeviceIds)? _onPeersStale;
@@ -289,6 +293,29 @@ class LanDiscoveryService {
     _onPeersStale = onPeersStale;
     _running = true;
 
+    final bound = await _bindSocket();
+    var ticks = 0;
+    _timer = Timer.periodic(announceInterval, (_) {
+      if (_socket == null) {
+        pruneStalePeers();
+        return;
+      }
+      ticks++;
+      if (ticks % 6 == 0) {
+        unawaited(_refreshMulticastInterfaces());
+      }
+      announceNow();
+      pruneStalePeers();
+    });
+    return bound;
+  }
+
+  Future<bool> _bindSocket() async {
+    if (!_running) return false;
+    await _subscription?.cancel();
+    _subscription = null;
+    _socket?.close();
+    _socket = null;
     try {
       final socket = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
@@ -296,6 +323,10 @@ class LanDiscoveryService {
         reuseAddress: true,
         reusePort: false,
       );
+      if (!_running) {
+        socket.close();
+        return false;
+      }
       _socket = socket;
       try {
         socket.broadcastEnabled = true;
@@ -308,26 +339,32 @@ class LanDiscoveryService {
         // Multicast group join unavailable; broadcast or manual connect still works.
       }
       await _refreshMulticastInterfaces();
-      _subscription = socket.listen(_handleEvent, onError: (_) {});
+      _subscription = socket.listen(
+        _handleEvent,
+        onError: (_) => _scheduleRebind(),
+        onDone: _scheduleRebind,
+      );
       announceNow();
       solicitNow();
-      var ticks = 0;
-      _timer = Timer.periodic(announceInterval, (_) {
-        ticks++;
-        if (ticks % 6 == 0) {
-          unawaited(_refreshMulticastInterfaces());
-        }
-        announceNow();
-        pruneStalePeers();
-      });
       return true;
     } on Object {
       // Gracefully degrade when UDP sockets are unavailable/sandboxed.
       _socket?.close();
       _socket = null;
-      _timer = Timer.periodic(announceInterval, (_) => pruneStalePeers());
       return false;
     }
+  }
+
+  void _scheduleRebind() {
+    if (!_running) return;
+    _subscription = null;
+    _socket?.close();
+    _socket = null;
+    if (_rebindTimer != null) return;
+    _rebindTimer = Timer(const Duration(seconds: 3), () {
+      _rebindTimer = null;
+      if (_running) unawaited(_bindSocket());
+    });
   }
 
   Future<void> _refreshMulticastInterfaces() async {
@@ -456,6 +493,8 @@ class LanDiscoveryService {
 
   Future<void> stop() async {
     _running = false;
+    _rebindTimer?.cancel();
+    _rebindTimer = null;
     _timer?.cancel();
     _timer = null;
     await _subscription?.cancel();
@@ -546,6 +585,7 @@ class LanDiscoveryService {
           httpPort: portInt,
           paired: false,
           receiveEnabled: map['receiveEnabled'] != false,
+          rotationCapable: map['rotationCapable'] == true,
           online: true,
           lastSeenUtc: now,
         ),

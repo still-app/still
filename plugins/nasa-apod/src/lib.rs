@@ -216,8 +216,6 @@ impl ApodEntry {
             "cosmic latte",
             "average-color-of-the-universe",
             "average color of the universe",
-            "apod.nasa.gov",
-            "science.nasa.gov/apod",
             "noted in text",
             "a single color",
             "solid color",

@@ -38,6 +38,7 @@ final class AutomationWorkspaceController extends ChangeNotifier {
   late final AutomationConfigurationDraft configurationDraft;
   LegacyRotationPreferences _legacy = const LegacyRotationPreferences();
   final Set<Future<void>> _pending = {};
+  final Map<String, Map<String, Object?>> _remoteDeviceRuleOverrides = {};
   bool _editing = false, _accepting = true, _disposed = false;
   String? _error;
   DateTime? _lastWakeAt;
@@ -315,6 +316,83 @@ final class AutomationWorkspaceController extends ChangeNotifier {
     await runtime.event('timer');
   }
 
+  static const _validPlacements = <String>{
+    'fill',
+    'fit',
+    'stretch',
+    'center',
+    'tile',
+  };
+
+  Map<String, Object?> _sanitizeRuleOverride(Map<String, Object?> raw) {
+    final rawIds = raw['target_display_ids'];
+    final targetDisplayIds = rawIds is List
+        ? rawIds
+              .whereType<String>()
+              .where((id) => id.isNotEmpty)
+              .toSet()
+              .toList(growable: false)
+        : const <String>[];
+    final rawPlacement = raw['placement'];
+    final placement =
+        rawPlacement is String && _validPlacements.contains(rawPlacement)
+        ? rawPlacement
+        : 'fill';
+    final rawAdaptation = raw['adaptation'];
+    return <String, Object?>{
+      'target_display_ids': targetDisplayIds,
+      'placement': placement,
+      if (rawAdaptation is Map)
+        'adaptation': Map<String, Object?>.from(rawAdaptation),
+    };
+  }
+
+  Future<void> applyRemoteDeviceRuleOverrides(
+    Map<String, Map<String, Object?>> overrides,
+  ) async {
+    _remoteDeviceRuleOverrides
+      ..clear()
+      ..addEntries(
+        overrides.entries
+            .where((entry) => entry.key.isNotEmpty)
+            .map(
+              (entry) =>
+                  MapEntry(entry.key, _sanitizeRuleOverride(entry.value)),
+            ),
+      );
+    if (!view.accepting ||
+        !runtime.core.available ||
+        runtime.config == null ||
+        _remoteDeviceRuleOverrides.isEmpty) {
+      return;
+    }
+    final hasApplicable = runtime.config!.policies.any(
+      (policy) =>
+          policy.rule.id != runtime.config!.defaultPolicyId &&
+          _remoteDeviceRuleOverrides.containsKey(policy.rule.id),
+    );
+    if (!hasApplicable) return;
+    final saved = await runtime.update((config) {
+      var next = config;
+      for (final policy in config.policies) {
+        if (policy.rule.id == config.defaultPolicyId) continue;
+        final override = _remoteDeviceRuleOverrides[policy.rule.id];
+        if (override == null) continue;
+        final doc = policy.toJson();
+        doc['target_display_ids'] = override['target_display_ids'];
+        doc['placement'] = override['placement'];
+        if (override.containsKey('adaptation')) {
+          doc['adaptation'] = override['adaptation'];
+        } else {
+          doc.remove('adaptation');
+        }
+        next = next.upsert(AutomationPolicy.fromJson(doc));
+      }
+      return next;
+    });
+    if (!saved) throw StateError(runtime.error ?? 'automation_save_failed');
+  }
+
   /// Sync decodes its envelope outside this domain; these are canonical edits.
   Future<void> applyRemoteRule({
     required String id,
@@ -334,11 +412,31 @@ final class AutomationWorkspaceController extends ChangeNotifier {
       final existing = config.policies
           .where((policy) => policy.rule.id == id)
           .firstOrNull;
+      final override = existing == null ? _remoteDeviceRuleOverrides[id] : null;
       final normalized = <String, Object?>{
         ...payload,
         'target_display_ids':
-            existing?.rule.targetDisplayIds ?? const <String>[],
+            override?['target_display_ids'] ??
+            existing?.rule.targetDisplayIds ??
+            const <String>[],
+        'placement':
+            override?['placement'] ?? existing?.rule.placement ?? 'fill',
       };
+      if (override != null) {
+        if (override.containsKey('adaptation')) {
+          normalized['adaptation'] = override['adaptation'];
+        } else {
+          normalized.remove('adaptation');
+        }
+      } else if (existing == null) {
+        normalized['adaptation'] = const <String, Object?>{
+          'type': 'display_default',
+        };
+      } else if (existing.rule.adaptation != null) {
+        normalized['adaptation'] = existing.rule.adaptation;
+      } else {
+        normalized.remove('adaptation');
+      }
       return config.upsert(AutomationPolicy.fromJson(normalized));
     });
     if (!saved) throw StateError(runtime.error ?? 'automation_save_failed');

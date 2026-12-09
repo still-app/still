@@ -1,9 +1,11 @@
+#[cfg(not(test))]
+use std::sync::RwLock;
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
     sync::{
-        Arc, OnceLock, RwLock,
+        Arc, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -121,54 +123,105 @@ fn shared_wasm_engine() -> &'static Engine {
     })
 }
 
+#[cfg(not(test))]
 static WASM_MODULE_CACHE: OnceLock<RwLock<HashMap<[u8; 32], Arc<CachedWasmModule>>>> =
     OnceLock::new();
 
-fn wasm_module_cache() -> &'static RwLock<HashMap<[u8; 32], Arc<CachedWasmModule>>> {
-    WASM_MODULE_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
-}
-
+#[cfg(not(test))]
 static WASM_DESCRIPTION_CACHE: OnceLock<RwLock<HashMap<[u8; 32], PluginDescription>>> =
     OnceLock::new();
 
-fn wasm_description_cache() -> &'static RwLock<HashMap<[u8; 32], PluginDescription>> {
-    WASM_DESCRIPTION_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+#[cfg(test)]
+thread_local! {
+    static TEST_WASM_MODULE_CACHE: std::cell::RefCell<HashMap<[u8; 32], Arc<CachedWasmModule>>> =
+        std::cell::RefCell::new(HashMap::new());
+    static TEST_WASM_DESCRIPTION_CACHE: std::cell::RefCell<HashMap<[u8; 32], PluginDescription>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+fn with_module_cache_read<R>(f: impl FnOnce(&HashMap<[u8; 32], Arc<CachedWasmModule>>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        let cache = WASM_MODULE_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+        let guard = cache.read().unwrap_or_else(|e| e.into_inner());
+        f(&guard)
+    }
+    #[cfg(test)]
+    {
+        TEST_WASM_MODULE_CACHE.with(|cell| f(&cell.borrow()))
+    }
+}
+
+fn with_module_cache_write<R>(
+    f: impl FnOnce(&mut HashMap<[u8; 32], Arc<CachedWasmModule>>) -> R,
+) -> R {
+    #[cfg(not(test))]
+    {
+        let cache = WASM_MODULE_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+        let mut guard = cache.write().unwrap_or_else(|e| e.into_inner());
+        f(&mut guard)
+    }
+    #[cfg(test)]
+    {
+        TEST_WASM_MODULE_CACHE.with(|cell| f(&mut cell.borrow_mut()))
+    }
+}
+
+fn with_description_cache_read<R>(f: impl FnOnce(&HashMap<[u8; 32], PluginDescription>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        let cache = WASM_DESCRIPTION_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+        let guard = cache.read().unwrap_or_else(|e| e.into_inner());
+        f(&guard)
+    }
+    #[cfg(test)]
+    {
+        TEST_WASM_DESCRIPTION_CACHE.with(|cell| f(&cell.borrow()))
+    }
+}
+
+fn with_description_cache_write<R>(
+    f: impl FnOnce(&mut HashMap<[u8; 32], PluginDescription>) -> R,
+) -> R {
+    #[cfg(not(test))]
+    {
+        let cache = WASM_DESCRIPTION_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+        let mut guard = cache.write().unwrap_or_else(|e| e.into_inner());
+        f(&mut guard)
+    }
+    #[cfg(test)]
+    {
+        TEST_WASM_DESCRIPTION_CACHE.with(|cell| f(&mut cell.borrow_mut()))
+    }
 }
 
 pub(crate) fn trim_wasm_caches() {
-    if let Ok(mut guard) = wasm_module_cache().write() {
-        guard.clear();
-    }
-    if let Ok(mut guard) = wasm_description_cache().write() {
-        guard.clear();
-    }
+    with_module_cache_write(|guard| guard.clear());
+    with_description_cache_write(|guard| guard.clear());
 }
 
 #[cfg(test)]
 pub(crate) fn evict_wasm_caches_for_digest(digest: &[u8; 32]) {
-    if let Ok(mut guard) = wasm_module_cache().write() {
+    with_module_cache_write(|guard| {
         guard.remove(digest);
-    }
-    if let Ok(mut guard) = wasm_description_cache().write() {
+    });
+    with_description_cache_write(|guard| {
         guard.remove(digest);
-    }
+    });
 }
 
 #[cfg(test)]
 pub(crate) fn is_module_cached_for_digest(digest: &[u8; 32]) -> bool {
-    wasm_module_cache()
-        .read()
-        .map(|guard| guard.contains_key(digest))
-        .unwrap_or(false)
+    with_module_cache_read(|guard| guard.contains_key(digest))
 }
 
 fn store_description_cache(digest: [u8; 32], description: &PluginDescription) {
-    if let Ok(mut guard) = wasm_description_cache().write() {
+    with_description_cache_write(|guard| {
         if guard.len() >= MAX_DESCRIPTION_CACHE_ENTRIES && !guard.contains_key(&digest) {
             guard.clear();
         }
         guard.insert(digest, description.clone());
-    }
+    });
 }
 
 fn compile_checked_module(module_bytes: &[u8]) -> Result<Module, RegistryError> {
@@ -189,14 +242,12 @@ fn cached_wasm_module_with_digest(
     module_bytes: &[u8],
     digest: [u8; 32],
 ) -> Result<Arc<CachedWasmModule>, RegistryError> {
-    if let Ok(guard) = wasm_module_cache().read()
-        && let Some(entry) = guard.get(&digest)
-    {
+    if let Some(entry) = with_module_cache_read(|guard| guard.get(&digest).cloned()) {
         entry.last_used.store(
             MODULE_LRU_CLOCK.fetch_add(1, Ordering::Relaxed),
             Ordering::Relaxed,
         );
-        return Ok(Arc::clone(entry));
+        return Ok(entry);
     }
 
     let module = compile_checked_module(module_bytes)?;
@@ -207,7 +258,7 @@ fn cached_wasm_module_with_digest(
         description: description.clone(),
         last_used: AtomicU64::new(MODULE_LRU_CLOCK.fetch_add(1, Ordering::Relaxed)),
     });
-    if let Ok(mut guard) = wasm_module_cache().write() {
+    with_module_cache_write(|guard| {
         while guard.len() >= MAX_MODULE_CACHE_ENTRIES && !guard.contains_key(&digest) {
             if let Some(oldest_key) = guard
                 .iter()
@@ -220,7 +271,7 @@ fn cached_wasm_module_with_digest(
             }
         }
         guard.insert(digest, Arc::clone(&entry));
-    }
+    });
     store_description_cache(digest, &description);
     Ok(entry)
 }
@@ -258,17 +309,13 @@ impl WasmSourcePlugin {
 
         let compiled = OnceLock::new();
         let mut cache_miss = false;
-        let description = if let Some(entry) = wasm_module_cache()
-            .read()
-            .ok()
-            .and_then(|guard| guard.get(&verified_module.digest).cloned())
+        let description = if let Some(entry) =
+            with_module_cache_read(|guard| guard.get(&verified_module.digest).cloned())
         {
             let _ = compiled.set(Arc::clone(&entry));
             entry.description.clone()
-        } else if let Some(cached_description) = wasm_description_cache()
-            .read()
-            .ok()
-            .and_then(|guard| guard.get(&verified_module.digest).cloned())
+        } else if let Some(cached_description) =
+            with_description_cache_read(|guard| guard.get(&verified_module.digest).cloned())
         {
             cached_description
         } else if let Some(cached_description) =
@@ -385,10 +432,7 @@ impl WasmSourcePlugin {
         if let Some(entry) = self.compiled.get() {
             return Ok(Arc::clone(entry));
         }
-        if let Some(entry) = wasm_module_cache()
-            .read()
-            .ok()
-            .and_then(|guard| guard.get(&self.module_sha256).cloned())
+        if let Some(entry) = with_module_cache_read(|guard| guard.get(&self.module_sha256).cloned())
         {
             let _ = self.compiled.set(Arc::clone(&entry));
             return Ok(entry);
@@ -796,54 +840,54 @@ mod lru_tests {
     fn wasm_module_cache_evicts_lru_at_cap_and_trim_clears_all() {
         trim_wasm_caches();
         let minimal_wasm = wat::parse_str("(module)").unwrap();
-        let mut guard = wasm_module_cache().write().unwrap();
-        for idx in 0..=MAX_MODULE_CACHE_ENTRIES {
-            let mut key = [0u8; 32];
-            key[0] = idx as u8;
-            while guard.len() >= MAX_MODULE_CACHE_ENTRIES && !guard.contains_key(&key) {
-                let oldest = guard
-                    .iter()
-                    .min_by_key(|(_, v)| v.last_used.load(Ordering::Relaxed))
-                    .map(|(k, _)| *k)
-                    .unwrap();
-                guard.remove(&oldest);
+        with_module_cache_write(|guard| {
+            for idx in 0..=MAX_MODULE_CACHE_ENTRIES {
+                let mut key = [0u8; 32];
+                key[0] = idx as u8;
+                while guard.len() >= MAX_MODULE_CACHE_ENTRIES && !guard.contains_key(&key) {
+                    let oldest = guard
+                        .iter()
+                        .min_by_key(|(_, v)| v.last_used.load(Ordering::Relaxed))
+                        .map(|(k, _)| *k)
+                        .unwrap();
+                    guard.remove(&oldest);
+                }
+                let module = compile_checked_module(&minimal_wasm).unwrap();
+                let desc = PluginDescription {
+                    widget: None,
+                    ui: None,
+                    text_processor: None,
+                    setup_guide: None,
+                    content_policy: None,
+                    image_processor: None,
+                    manifest: wallpaper_plugin_sdk::PluginManifest::new(
+                        "org.example.source.lru",
+                        "LRU",
+                        "1.0.0",
+                        "Author",
+                        "MIT",
+                        ["example.com"],
+                    ),
+                    config_schema: ConfigSchema::default(),
+                    config_ui_schema: ConfigUiSchema::default(),
+                    content_schema: ConfigSchema::default(),
+                    content_ui_schema: ConfigUiSchema::default(),
+                    authorization: None,
+                    capabilities: SourceCapabilities::default(),
+                };
+                guard.insert(
+                    key,
+                    Arc::new(CachedWasmModule {
+                        module,
+                        description: desc,
+                        last_used: AtomicU64::new(idx as u64 + 1),
+                    }),
+                );
             }
-            let module = compile_checked_module(&minimal_wasm).unwrap();
-            let desc = PluginDescription {
-                widget: None,
-                ui: None,
-                text_processor: None,
-                setup_guide: None,
-                content_policy: None,
-                image_processor: None,
-                manifest: wallpaper_plugin_sdk::PluginManifest::new(
-                    "org.example.source.lru",
-                    "LRU",
-                    "1.0.0",
-                    "Author",
-                    "MIT",
-                    ["example.com"],
-                ),
-                config_schema: ConfigSchema::default(),
-                config_ui_schema: ConfigUiSchema::default(),
-                content_schema: ConfigSchema::default(),
-                content_ui_schema: ConfigUiSchema::default(),
-                authorization: None,
-                capabilities: SourceCapabilities::default(),
-            };
-            guard.insert(
-                key,
-                Arc::new(CachedWasmModule {
-                    module,
-                    description: desc,
-                    last_used: AtomicU64::new(idx as u64 + 1),
-                }),
-            );
-        }
-        assert_eq!(guard.len(), MAX_MODULE_CACHE_ENTRIES);
-        assert!(!guard.contains_key(&[0u8; 32]));
-        drop(guard);
+            assert_eq!(guard.len(), MAX_MODULE_CACHE_ENTRIES);
+            assert!(!guard.contains_key(&[0u8; 32]));
+        });
         trim_wasm_caches();
-        assert_eq!(wasm_module_cache().read().unwrap().len(), 0);
+        assert_eq!(with_module_cache_read(|guard| guard.len()), 0);
     }
 }

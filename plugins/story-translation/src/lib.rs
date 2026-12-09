@@ -85,12 +85,45 @@ impl Plugin for StoryTranslationPlugin {
         &self,
         config: &BTreeMap<String, serde_json::Value>,
     ) -> Result<(), PluginError> {
-        if let Some(execution) = config.get("execution").and_then(|value| value.as_str())
-            && !matches!(execution, "local_service" | "api")
-        {
-            return Err(PluginError::InvalidConfig(
-                "execution must be local_service or api".into(),
-            ));
+        let execution = match config.get("execution") {
+            Some(value) => {
+                let raw = value.as_str().ok_or_else(|| {
+                    PluginError::InvalidConfig("execution must be local_service or api".into())
+                })?;
+                if !matches!(raw, "local_service" | "api") {
+                    return Err(PluginError::InvalidConfig(
+                        "execution must be local_service or api".into(),
+                    ));
+                }
+                Some(raw)
+            }
+            None => None,
+        };
+        if let Some(endpoint_val) = config.get("endpoint") {
+            let raw = endpoint_val.as_str().map(str::trim).unwrap_or("");
+            if raw.is_empty() {
+                return Err(PluginError::InvalidConfig(
+                    "endpoint must be a non-empty http or https URL".into(),
+                ));
+            }
+            let url = url::Url::parse(raw)
+                .map_err(|e| PluginError::InvalidConfig(format!("invalid endpoint URL: {e}")))?;
+            if !matches!(url.scheme(), "http" | "https")
+                || url.host_str().is_none()
+                || !url.username().is_empty()
+                || url.password().is_some()
+            {
+                return Err(PluginError::InvalidConfig(
+                    "endpoint must be an http or https URL without credentials".into(),
+                ));
+            }
+            if execution.unwrap_or("local_service") == "local_service"
+                && !is_loopback_endpoint(&url)
+            {
+                return Err(PluginError::InvalidConfig(
+                    "local_service endpoint must target localhost or a loopback address".into(),
+                ));
+            }
         }
         if let Some(model) = config.get("model").and_then(|value| value.as_str())
             && (model.trim().is_empty() || model.len() > 200 || model.contains(['\r', '\n', '\0']))
@@ -122,6 +155,15 @@ impl Plugin for StoryTranslationPlugin {
 }
 #[cfg(target_arch = "wasm32")]
 wallpaper_plugin_sdk::export_source_plugin!(StoryTranslationPlugin);
+
+fn is_loopback_endpoint(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+        None => false,
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +205,51 @@ mod tests {
         ]);
         validate_ui_config(&ui, &plugin.config_schema(), &config, true).unwrap();
         plugin.validate_config(&config).unwrap();
+    }
+
+    #[test]
+    fn validate_config_enforces_endpoint_scheme_credentials_and_local_service_loopback() {
+        let plugin = StoryTranslationPlugin;
+        for bad_endpoint in [
+            "",
+            "   ",
+            "ftp://127.0.0.1:1234/v1",
+            "file:///tmp/model",
+            "http://user:pass@127.0.0.1:1234/v1",
+            "https://api.example.com/v1",
+        ] {
+            let config = BTreeMap::from([
+                ("execution".into(), serde_json::json!("local_service")),
+                ("endpoint".into(), serde_json::json!(bad_endpoint)),
+                ("model".into(), serde_json::json!("qwen2.5")),
+            ]);
+            assert!(
+                plugin.validate_config(&config).is_err(),
+                "expected rejection for local_service endpoint {bad_endpoint}"
+            );
+        }
+
+        for good_local in [
+            "http://localhost:1234/v1",
+            "http://127.0.0.1:1234/v1",
+            "http://[::1]:1234/v1",
+        ] {
+            let config = BTreeMap::from([
+                ("execution".into(), serde_json::json!("local_service")),
+                ("endpoint".into(), serde_json::json!(good_local)),
+                ("model".into(), serde_json::json!("qwen2.5")),
+            ]);
+            plugin.validate_config(&config).unwrap();
+        }
+
+        let remote_api = BTreeMap::from([
+            ("execution".into(), serde_json::json!("api")),
+            (
+                "endpoint".into(),
+                serde_json::json!("https://api.example.com/v1"),
+            ),
+            ("model".into(), serde_json::json!("gpt-4o-mini")),
+        ]);
+        plugin.validate_config(&remote_api).unwrap();
     }
 }

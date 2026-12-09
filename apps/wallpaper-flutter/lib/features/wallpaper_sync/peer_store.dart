@@ -302,7 +302,6 @@ class WallpaperSyncPeerStore {
   WallpaperSyncPeerStore({required this.paths});
 
   final PortablePaths paths;
-  int _writeSeq = 0;
   Future<void> _writes = Future.value();
   String? localCertificateSha256;
   Future<void> drain() => _writes;
@@ -338,7 +337,7 @@ class WallpaperSyncPeerStore {
         }
       }
       return List.unmodifiable(peers);
-    } on Object {
+    } on FormatException {
       return const [];
     }
   }
@@ -366,7 +365,7 @@ class WallpaperSyncPeerStore {
       return WallpaperSyncPersistedState.fromJson(
         decoded.cast<String, Object?>(),
       );
-    } on Object {
+    } on FormatException {
       return const WallpaperSyncPersistedState();
     }
   }
@@ -395,7 +394,7 @@ class WallpaperSyncPeerStore {
         }
       }
       return List.unmodifiable(groups);
-    } on Object {
+    } on FormatException {
       return const [];
     }
   }
@@ -439,7 +438,7 @@ class WallpaperSyncPeerStore {
   }
 
   Future<String?> readPrivateText(String path) async {
-    await _recoverInterruptedWrite(File(path));
+    await recoverAtomicFileBackup(path);
     final type = await FileSystemEntity.type(path, followLinks: false);
     if (type == FileSystemEntityType.notFound) return null;
     if (type != FileSystemEntityType.file) {
@@ -455,49 +454,11 @@ class WallpaperSyncPeerStore {
     String path,
     Map<String, Object?> payload,
   ) {
-    final write = _writes.then((_) => _writePrivateJson(path, payload));
+    final write = _writes.then(
+      (_) => writeAtomicPrivateText(path, '${jsonEncode(payload)}\n'),
+    );
     _writes = write.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return write;
-  }
-
-  Future<void> _writePrivateJson(
-    String path,
-    Map<String, Object?> payload,
-  ) async {
-    final target = File(path);
-    final suffix =
-        '$pid-${DateTime.now().microsecondsSinceEpoch}-${_writeSeq++}';
-    final temp = File('$path.$suffix.tmp');
-    final backup = File('$path.bak');
-    final content = '${jsonEncode(payload)}\n';
-    await writePrivateText(temp.path, content);
-    var hadPrevious = false;
-    try {
-      if (await target.exists()) {
-        if (await backup.exists()) await backup.delete();
-        await target.rename(backup.path);
-        hadPrevious = true;
-      }
-      await temp.rename(target.path);
-      await protectPrivateFile(target.path, missingOk: false);
-      if (hadPrevious && await backup.exists()) {
-        await backup.delete();
-      }
-    } on Object {
-      if (hadPrevious && await backup.exists() && !await target.exists()) {
-        await backup.rename(target.path);
-      }
-      rethrow;
-    } finally {
-      if (await temp.exists()) await temp.delete();
-    }
-  }
-
-  Future<void> _recoverInterruptedWrite(File target) async {
-    final backup = File('${target.path}.bak');
-    if (!await target.exists() && await backup.exists()) {
-      await backup.rename(target.path);
-    }
   }
 }
 

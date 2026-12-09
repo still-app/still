@@ -251,7 +251,7 @@ pub fn load_tray_menu_prefs(paths: &PortablePaths) -> TrayMenuPrefs {
     prefs
 }
 
-fn log_daemon_error(paths: &PortablePaths, context: &str, detail: &str) {
+pub(crate) fn log_daemon_error(paths: &PortablePaths, context: &str, detail: &str) {
     let _ = fs::create_dir_all(&paths.logs);
     let path = paths.logs.join("still-daemon.log");
     let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) else {
@@ -273,6 +273,7 @@ pub struct TickOutcome {
     pub enabled: bool,
     pub current_title: Option<String>,
     pub current_favorited: bool,
+    pub has_current_asset: bool,
 }
 
 pub struct DaemonService {
@@ -308,12 +309,24 @@ impl DaemonService {
         (enabled, title)
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(test)]
     pub fn tray_summary(&self) -> (bool, Option<String>, bool) {
+        let (enabled, title, favorited, _) = self.tray_summary_with_asset();
+        (enabled, title, favorited)
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn tray_summary_with_asset(&self) -> (bool, Option<String>, bool, bool) {
         let Ok((_lease, database)) = self.enter_database() else {
-            return (false, None, false);
+            return (false, None, false, false);
         };
         read_tray_summary(&database, &self.paths)
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn try_tray_summary_with_asset(&self) -> Option<(bool, Option<String>, bool, bool)> {
+        let (_lease, database) = self.enter_database().ok()?;
+        Some(read_tray_summary(&database, &self.paths))
     }
 
     pub fn run_event(&self, event: RuleEvent, force_default: bool) -> Result<TickOutcome, String> {
@@ -349,6 +362,18 @@ impl DaemonService {
         } else {
             None
         };
+        if should_plan && backend.is_none() {
+            let (latest_enabled, title, favorited, has_current_asset) =
+                read_tray_summary(&database, &self.paths);
+            return Ok(TickOutcome {
+                applied: 0,
+                next_check_seconds: 60,
+                enabled: latest_enabled,
+                current_title: title,
+                current_favorited: favorited,
+                has_current_asset,
+            });
+        }
         let (displays, supports_per_display) = backend
             .as_ref()
             .map(DesktopBackend::display_info)
@@ -421,7 +446,7 @@ impl DaemonService {
                         applied += 1;
                     }
                     let rule_id = (action.rule_id != Uuid::nil()).then_some(action.rule_id);
-                    let _ = database.record_history(&HistoryEvent {
+                    if let Err(err) = database.record_history(&HistoryEvent {
                         id: Uuid::new_v4(),
                         asset_id: action.asset_id,
                         display_id: target.map(str::to_owned),
@@ -429,18 +454,22 @@ impl DaemonService {
                         applied_at: Utc::now(),
                         succeeded,
                         error_code,
-                    });
+                    }) {
+                        log_daemon_error(&self.paths, "record_history", &err.to_string());
+                    }
                 }
             }
         }
 
-        let (latest_enabled, title, favorited) = read_tray_summary(&database, &self.paths);
+        let (latest_enabled, title, favorited, has_current_asset) =
+            read_tray_summary(&database, &self.paths);
         Ok(TickOutcome {
             applied,
             next_check_seconds: plan.next_check_seconds.clamp(1, 3600),
             enabled: latest_enabled,
             current_title: title,
             current_favorited: favorited,
+            has_current_asset,
         })
     }
 
@@ -460,18 +489,18 @@ impl DaemonService {
                 Some(&document.revision),
             )
             .map_err(|error| error.to_string())?;
-        let (_, title, _) = read_tray_summary(&database, &self.paths);
+        let (_, title, _, _) = read_tray_summary(&database, &self.paths);
         Ok((next_enabled, title))
     }
 
     #[cfg(test)]
     pub fn toggle_favorite_current(&self) -> Result<bool, String> {
-        let (_, _, next) = self.toggle_favorite_summary()?;
+        let (_, _, next, _) = self.toggle_favorite_summary()?;
         Ok(next)
     }
 
     #[cfg(any(windows, test))]
-    pub fn toggle_favorite_summary(&self) -> Result<(bool, Option<String>, bool), String> {
+    pub fn toggle_favorite_summary(&self) -> Result<(bool, Option<String>, bool, bool), String> {
         let (_lease, database) = self.enter_database()?;
         let asset_id = current_active_asset_id(&database, &self.paths)?
             .ok_or_else(|| "No active wallpaper is recorded yet".to_string())?;
@@ -484,12 +513,14 @@ impl DaemonService {
         database
             .set_favorite(asset_id, next)
             .map_err(|error| error.to_string())?;
-        let (enabled, title, favorited) = read_tray_summary(&database, &self.paths);
-        Ok((enabled, title, favorited))
+        Ok(read_tray_summary(&database, &self.paths))
     }
 }
 
-fn read_tray_summary(database: &Database, paths: &PortablePaths) -> (bool, Option<String>, bool) {
+fn read_tray_summary(
+    database: &Database,
+    paths: &PortablePaths,
+) -> (bool, Option<String>, bool, bool) {
     let enabled = load_existing_automation(database, paths)
         .ok()
         .flatten()
@@ -509,7 +540,7 @@ fn read_tray_summary(database: &Database, paths: &PortablePaths) -> (bool, Optio
                 .any(|fav| fav.asset_id == asset_id && fav.deleted_at.is_none())
         })
     });
-    (enabled, title, favorited)
+    (enabled, title, favorited, current.is_some())
 }
 
 #[allow(clippy::too_many_arguments)]

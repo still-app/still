@@ -229,7 +229,7 @@ fn migrate_instances(
 
 /// Removes active plugin configuration, instances and credentials across
 /// capabilities without touching downloaded local assets or favorites.
-pub(super) fn cleanup_uninstalled_plugin(database: &Database, id: &str) -> Result<(), String> {
+pub fn cleanup_uninstalled_plugin(database: &Database, id: &str) -> Result<(), String> {
     let now = Utc::now();
     database
         .with_transaction(|db| {

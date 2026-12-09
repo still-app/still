@@ -16,6 +16,14 @@ const MISSING_PALETTE_WHERE: &str = "deleted_at IS NULL \
           OR json_array_length(json, '$.metadata.palette') = 0) \
      AND COALESCE(json_extract(json, '$.metadata.palette_unavailable'), 0) != 1";
 
+const THUMBNAIL_UNAVAILABLE_METADATA_KEY: &str = "thumbnail_unavailable";
+
+const MISSING_THUMBNAIL_WHERE: &str = "deleted_at IS NULL \
+     AND local_path IS NOT NULL \
+     AND COALESCE(json_extract(json, '$.metadata.thumbnail_unavailable'), 0) != 1 \
+     AND (json_extract(json, '$.metadata.thumbnail_path') IS NULL \
+          OR TRIM(CAST(json_extract(json, '$.metadata.thumbnail_path') AS TEXT)) = '')";
+
 impl Database {
     pub fn upsert_asset(&self, asset: &Asset) -> Result<(), StorageError> {
         let mut stored_asset = asset.clone();
@@ -205,6 +213,68 @@ impl Database {
                 asset
                     .metadata
                     .insert(PALETTE_UNAVAILABLE_METADATA_KEY.into(), Value::Bool(true));
+            }
+        }
+        let json = serde_json::to_string(&asset)?;
+        let changed = self.connection.execute(
+            "UPDATE assets SET json = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+            params![json, id.to_string()],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn list_assets_missing_thumbnails(&self, limit: usize) -> Result<Vec<Asset>, StorageError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT json FROM assets WHERE {MISSING_THUMBNAIL_WHERE} ORDER BY updated_at DESC LIMIT ?1"
+        );
+        let mut statement = self.connection.prepare(&sql)?;
+        let cap = i64::try_from(limit).unwrap_or(i64::MAX);
+        let values = statement.query_map([cap], |row| row.get::<_, String>(0))?;
+        values
+            .map(|value| Ok(serde_json::from_str(&value?)?))
+            .collect()
+    }
+
+    pub fn count_assets_missing_thumbnails(&self) -> Result<usize, StorageError> {
+        let sql = format!("SELECT COUNT(*) FROM assets WHERE {MISSING_THUMBNAIL_WHERE}");
+        let count: i64 = self.connection.query_row(&sql, [], |row| row.get(0))?;
+        Ok(usize::try_from(count).unwrap_or_default())
+    }
+
+    pub fn set_asset_thumbnail_and_palette(
+        &self,
+        id: Uuid,
+        thumbnail_path: Option<&str>,
+        palette: Option<&[String]>,
+    ) -> Result<bool, StorageError> {
+        let Some(mut asset) = self.asset(id)? else {
+            return Ok(false);
+        };
+        if asset.deleted_at.is_some() {
+            return Ok(false);
+        }
+        match thumbnail_path.filter(|path| !path.trim().is_empty()) {
+            Some(path) => {
+                asset
+                    .metadata
+                    .insert("thumbnail_path".into(), Value::String(path.to_owned()));
+                asset.metadata.remove(THUMBNAIL_UNAVAILABLE_METADATA_KEY);
+                if let Some(colors) = palette.filter(|c| !c.is_empty()) {
+                    asset.metadata.insert(
+                        PALETTE_METADATA_KEY.into(),
+                        Value::Array(colors.iter().cloned().map(Value::String).collect()),
+                    );
+                    asset.metadata.remove(PALETTE_UNAVAILABLE_METADATA_KEY);
+                }
+            }
+            None => {
+                asset.metadata.remove("thumbnail_path");
+                asset
+                    .metadata
+                    .insert(THUMBNAIL_UNAVAILABLE_METADATA_KEY.into(), Value::Bool(true));
             }
         }
         let json = serde_json::to_string(&asset)?;

@@ -79,6 +79,7 @@ class LanTransport {
   bool _enabled = false;
   final SyncTaskScope _serverTasks = SyncTaskScope();
   final Map<String, String> _pushedBlobs = {};
+  int _pushBlobSeq = 0;
   bool get running => _server != null;
   int? get boundPort => _server?.port;
   String? get localCertificatePem => _identity?.certificatePem;
@@ -505,7 +506,7 @@ class LanTransport {
         final baseDir = tempDirectory ?? Directory.systemTemp.path;
         await Directory(baseDir).create(recursive: true);
         final partFile = File(
-          '$baseDir${Platform.pathSeparator}lan-push-$hash-${_clock().microsecondsSinceEpoch}.part',
+          '$baseDir${Platform.pathSeparator}lan-push-$hash-${_clock().microsecondsSinceEpoch}-${_pushBlobSeq++}.part',
         );
         final sink = partFile.openWrite();
         var closed = false;

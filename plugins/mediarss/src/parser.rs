@@ -6,6 +6,7 @@ use quick_xml::events::{BytesStart, Event};
 use url::Url;
 use wallpaper_plugin_sdk::{
     Author, ContentRating, PluginError, WallpaperItem, WallpaperPage, WallpaperVariant,
+    strip_html_to_plain_text,
 };
 
 #[derive(Debug, Default)]
@@ -254,7 +255,7 @@ fn apply_text(item: &mut PendingItem, target: Option<&[u8]>, value: String, in_a
                     });
                 }
             }
-            let plain = strip_html_tags(&value);
+            let plain = strip_html_to_plain_text(&value);
             if !plain.is_empty() {
                 item.description = Some(plain);
             }
@@ -273,42 +274,6 @@ fn apply_text(item: &mut PendingItem, target: Option<&[u8]>, value: String, in_a
         }
         _ => {}
     }
-}
-
-fn strip_html_tags(input: &str) -> String {
-    let mut output = String::with_capacity(input.len());
-    let mut in_tag = false;
-    let mut last_was_space = true;
-    for ch in input.chars() {
-        match ch {
-            '<' => {
-                in_tag = true;
-                if !last_was_space {
-                    output.push(' ');
-                    last_was_space = true;
-                }
-            }
-            '>' => {
-                in_tag = false;
-            }
-            _ if in_tag => {}
-            c if c.is_whitespace() => {
-                if !last_was_space {
-                    output.push(' ');
-                    last_was_space = true;
-                }
-            }
-            c => {
-                output.push(c);
-                last_was_space = false;
-            }
-        }
-    }
-    let decoded = quick_xml::escape::unescape(&output)
-        .map(|value| value.into_owned())
-        .unwrap_or(output)
-        .replace("&nbsp;", " ");
-    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn parse_feed_date(value: &str) -> Option<DateTime<Utc>> {

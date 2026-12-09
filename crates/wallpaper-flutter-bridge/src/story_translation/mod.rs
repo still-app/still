@@ -413,7 +413,8 @@ struct Cached {
 fn cache_directory(root: &Path) -> Result<PathBuf, String> {
     let base = PortablePaths::open_root(root)
         .map_err(|error| error.to_string())?
-        .thumbnail_cache;
+        .layout
+        .cache;
     ensure_private_directory(&base, true).map_err(|e| e.to_string())?;
     let path = base.join("story-translations");
     ensure_private_directory(&path, true).map_err(|e| e.to_string())?;

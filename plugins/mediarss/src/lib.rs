@@ -10,6 +10,7 @@ use wallpaper_plugin_sdk::{
     CardConfigItem, CardFieldWidth, ConfigField, ConfigFieldKind, ConfigSchema, ConfigUiSchema,
     HostHttpRequest, HostHttpResponse, HttpMethod, NetworkPolicy, NetworkScope, PluginError,
     PluginManifest, SelectOption, SourceCapabilities, SourcePlugin, SourceRequest, WallpaperPage,
+    ensure_success,
 };
 
 pub use parser::parse_feed;
@@ -141,7 +142,7 @@ impl SourcePlugin for MediaRssPlugin {
                     network_scope,
                 )
             }
-            FeedTarget::WikimediaCategory(category) => (
+            FeedTarget::WikimediaCategory { category, .. } => (
                 wikimedia::build_wikimedia_category_url(
                     category,
                     request.cursor.as_deref(),
@@ -176,15 +177,16 @@ impl SourcePlugin for MediaRssPlugin {
         request: &SourceRequest,
         response: HostHttpResponse,
     ) -> Result<WallpaperPage, PluginError> {
-        if !(200..300).contains(&response.status) {
-            return Err(PluginError::HttpStatus(response.status));
-        }
+        ensure_success(&response)?;
         match resolve_feed(&request.config)? {
-            FeedTarget::WikimediaCategory(_) => wikimedia::parse_wikimedia_category_json(
-                &response.body,
-                usize::from(request.limit.max(1)),
-                request.context.random_seed,
-            ),
+            FeedTarget::WikimediaCategory { preset, .. } => {
+                wikimedia::parse_wikimedia_category_json(
+                    &response.body,
+                    usize::from(request.limit.max(1)),
+                    request.context.random_seed,
+                    preset,
+                )
+            }
             FeedTarget::Rss { url: feed, .. } => {
                 let page =
                     if feed_json::looks_like_json(&response.body, response.content_type.as_deref())
@@ -199,11 +201,7 @@ impl SourcePlugin for MediaRssPlugin {
                         .as_deref()
                         .is_some_and(|c| c.starts_with("https://"))
                 {
-                    let limit = usize::from(request.limit.max(1));
-                    Ok(WallpaperPage {
-                        items: page.items.into_iter().take(limit).collect(),
-                        next_cursor: page.next_cursor,
-                    })
+                    Ok(page)
                 } else {
                     paginate_items(page.items, request)
                 }
@@ -238,7 +236,10 @@ enum FeedTarget {
         url: Url,
         network_scope: NetworkScope,
     },
-    WikimediaCategory(&'static str),
+    WikimediaCategory {
+        preset: &'static str,
+        category: &'static str,
+    },
 }
 
 fn resolve_feed(config: &BTreeMap<String, serde_json::Value>) -> Result<FeedTarget, PluginError> {
@@ -268,10 +269,14 @@ fn resolve_feed(config: &BTreeMap<String, serde_json::Value>) -> Result<FeedTarg
         .unwrap_or("wikimedia_featured");
 
     match preset {
-        "wikimedia_featured" => Ok(FeedTarget::WikimediaCategory(WIKIMEDIA_LANDSCAPES_CATEGORY)),
-        "wikimedia_architecture" => Ok(FeedTarget::WikimediaCategory(
-            WIKIMEDIA_ARCHITECTURE_CATEGORY,
-        )),
+        "wikimedia_featured" => Ok(FeedTarget::WikimediaCategory {
+            preset: "wikimedia_featured",
+            category: WIKIMEDIA_LANDSCAPES_CATEGORY,
+        }),
+        "wikimedia_architecture" => Ok(FeedTarget::WikimediaCategory {
+            preset: "wikimedia_architecture",
+            category: WIKIMEDIA_ARCHITECTURE_CATEGORY,
+        }),
         "nasa_iotd" => Ok(FeedTarget::Rss {
             url: Url::parse(PRESET_NASA_IOTD_URL).unwrap(),
             network_scope: NetworkScope::DeclaredHost,
@@ -665,6 +670,85 @@ mod tests {
         assert_eq!(
             xml_page.next_cursor.as_deref(),
             Some("https://example.com/rss?page=2")
+        );
+    }
+
+    #[test]
+    fn json_feed_discards_cross_origin_next_cursor_and_architecture_preset_sets_provider() {
+        let json = serde_json::to_vec(&serde_json::json!({
+            "version": "https://jsonfeed.org/version/1.1",
+            "title": "Curated Sky",
+            "next_url": "https://evil.example/jf?p=2",
+            "items": [{
+                "id": "jf-1",
+                "url": "https://example.com/p/jf-1",
+                "attachments": [{
+                    "url": "https://cdn.example.net/sky.jpg",
+                    "mime_type": "image/jpeg"
+                }]
+            }]
+        }))
+        .unwrap();
+        let page = MediaRssPlugin
+            .parse_list_response(
+                &request(),
+                HostHttpResponse {
+                    status: 200,
+                    content_type: Some("application/feed+json".into()),
+                    body: json,
+                },
+            )
+            .unwrap();
+        assert!(page.next_cursor.is_none());
+
+        let arch_body = serde_json::to_vec(&serde_json::json!({
+            "query": {
+                "pages": {
+                    "201": {
+                        "pageid": 201,
+                        "title": "File:Cathedral.png",
+                        "imageinfo": [{
+                            "url": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Cathedral.png",
+                            "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Cathedral.png/3840px-Cathedral.png",
+                            "thumbwidth": 3840,
+                            "thumbheight": 2160,
+                            "width": 5000,
+                            "height": 2800,
+                            "size": 5000000,
+                            "mime": "image/png"
+                        }]
+                    }
+                }
+            }
+        }))
+        .unwrap();
+        let arch_req = SourceRequest {
+            context: Default::default(),
+            config: BTreeMap::from([(
+                "preset".into(),
+                serde_json::json!("wikimedia_architecture"),
+            )]),
+            query: None,
+            cursor: None,
+            limit: 10,
+        };
+        let arch_page = MediaRssPlugin
+            .parse_list_response(
+                &arch_req,
+                HostHttpResponse {
+                    status: 200,
+                    content_type: Some("application/json".into()),
+                    body: arch_body,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            arch_page.items[0].metadata.get("mediarss.provider"),
+            Some(&serde_json::json!("wikimedia_architecture"))
+        );
+        assert_eq!(
+            arch_page.items[0].variants[0].mime_type.as_deref(),
+            Some("image/png")
         );
     }
 }

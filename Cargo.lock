@@ -2558,6 +2558,7 @@ dependencies = [
  "wallpaper-plugin-registry",
  "wallpaper-plugin-sdk",
  "wallpaper-source-host",
+ "wallpaper-sources",
  "wallpaper-storage",
 ]
 

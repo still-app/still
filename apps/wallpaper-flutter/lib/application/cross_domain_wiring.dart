@@ -69,6 +69,7 @@ final class CrossDomainWiring {
   final VoidCallback notifyHost;
 
   StillTrayIntegration? _tray;
+  bool? _lastAutomationEnabled;
 
   void Function(AppSection)? onOpenSection;
   void Function(PluginUiRoute)? onOpenPluginPage;
@@ -147,6 +148,11 @@ final class CrossDomainWiring {
     );
   }
 
+  void handleLocalDesktopRestored(WallpaperAsset asset, {String? displayId}) {
+    library.syncAmbient();
+    _tray?.syncTooltip();
+  }
+
   void _onNotifyIfActive() {
     if (!isDisposed()) notifyHost();
   }
@@ -176,6 +182,13 @@ final class CrossDomainWiring {
 
   void _onAutomationChanged() {
     if (isDisposed()) return;
+    final enabled = automationWorkspace.view.enabled;
+    if (_lastAutomationEnabled != enabled) {
+      _lastAutomationEnabled = enabled;
+      if (isInitializationComplete()) {
+        wallpaperSync.notifyRotationCapabilityChanged();
+      }
+    }
     selectionEffects.refreshDetail();
     _tray?.syncTooltip();
     _onNotifySyncIfInitialized();

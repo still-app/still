@@ -19,8 +19,18 @@ fn request() -> SourceRequest {
 #[test]
 fn direct_official_api_config_requires_access_key_and_targets_unsplash() {
     let manifest = UnsplashPlugin.manifest();
-    assert!(!manifest.allowed_hosts.iter().any(|host| host == "still.numolen.com"));
-    assert!(manifest.allowed_hosts.iter().any(|host| host == "api.unsplash.com"));
+    assert!(
+        !manifest
+            .allowed_hosts
+            .iter()
+            .any(|host| host == "still.numolen.com")
+    );
+    assert!(
+        manifest
+            .allowed_hosts
+            .iter()
+            .any(|host| host == "api.unsplash.com")
+    );
 
     let schema = UnsplashPlugin.config_schema();
     let access_key_field = schema
@@ -443,6 +453,17 @@ fn respects_explicit_order_by_and_migrates_v1_config_to_popular() {
         )
         .unwrap();
     assert_eq!(migrated["order_by"], serde_json::json!("popular"));
+
+    let latest_req = SourceRequest {
+        context: Default::default(),
+        config: BTreeMap::from([("mode".into(), serde_json::json!("latest"))]),
+        query: None,
+        cursor: None,
+        limit: 10,
+    };
+    let latest_built = UnsplashPlugin.build_list_request(&latest_req).unwrap();
+    let latest_pairs: BTreeMap<_, _> = latest_built.url.query_pairs().into_owned().collect();
+    assert_eq!(latest_pairs["order_by"], "latest");
 }
 
 #[test]

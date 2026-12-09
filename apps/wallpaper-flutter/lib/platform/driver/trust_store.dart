@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../portable_paths.dart';
+import '../private_storage.dart';
 import 'exceptions.dart';
 import 'manifest.dart';
 
@@ -40,13 +41,14 @@ class PlatformDriverTrustStore {
   }
 
   Future<Map<String, String>> _read() async {
+    await recoverAtomicFileBackup(paths.driverTrustFile);
     final file = File(paths.driverTrustFile);
-    final backup = File('${file.path}.bak');
     final primary = await _readTrustCandidate(file);
     if (primary != null) return primary;
+    final backup = File('${file.path}.bak');
     final recovered = await _readTrustCandidate(backup);
     if (recovered == null) return {};
-    await _restorePortableFile(file, backup);
+    await writeAtomicPrivateText(file.path, jsonEncode(recovered));
     return recovered;
   }
 
@@ -60,50 +62,13 @@ class PlatformDriverTrustStore {
           if (entry.value is String)
             entry.key.toString(): entry.value as String,
       };
-    } on Object {
+    } on FormatException {
       return null;
     }
   }
 
   Future<void> _write(Map<String, String> value) async {
     await paths.ensureLayout();
-    final target = File(paths.driverTrustFile);
-    final temporary = File('${target.path}.tmp');
-    final backup = File('${target.path}.bak');
-    await temporary.writeAsString(jsonEncode(value), flush: true);
-    await _commitPortableFile(target, temporary, backup);
+    await writeAtomicPrivateText(paths.driverTrustFile, jsonEncode(value));
   }
-}
-
-Future<void> _commitPortableFile(
-  File target,
-  File temporary,
-  File backup,
-) async {
-  if (await backup.exists()) await backup.delete();
-  var movedTarget = false;
-  try {
-    if (await target.exists()) {
-      await target.rename(backup.path);
-      movedTarget = true;
-    }
-    await temporary.rename(target.path);
-    if (await backup.exists()) await backup.delete();
-  } on Object {
-    if (await target.exists()) await target.delete();
-    if (movedTarget && await backup.exists()) {
-      await backup.rename(target.path);
-    }
-    rethrow;
-  } finally {
-    if (await temporary.exists()) await temporary.delete();
-  }
-}
-
-Future<void> _restorePortableFile(File target, File backup) async {
-  if (!await backup.exists()) return;
-  final temporary = File('${target.path}.recovering');
-  await backup.copy(temporary.path);
-  if (await target.exists()) await target.delete();
-  await temporary.rename(target.path);
 }

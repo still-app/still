@@ -14,6 +14,7 @@ class LanHttpClient {
   LanHttpClient({required this.identity});
   final LanTlsIdentity Function() identity;
   final Map<HttpClient, String> _active = {};
+  final Map<HttpClient, void Function()> _cancelUnsubscribers = {};
   final Map<String, String> _preferredHosts = {};
   final Map<String, Duration> _peerRtt = {};
 
@@ -25,6 +26,7 @@ class LanHttpClient {
     _peerRtt.remove(peerId);
     for (final entry in _active.entries.toList()) {
       if (entry.value == peerId) {
+        _cancelUnsubscribers.remove(entry.key)?.call();
         entry.key.close(force: true);
         _active.remove(entry.key);
       }
@@ -35,6 +37,7 @@ class LanHttpClient {
     _preferredHosts.clear();
     _peerRtt.clear();
     for (final client in _active.keys.toList()) {
+      _cancelUnsubscribers.remove(client)?.call();
       client.close(force: true);
     }
     _active.clear();
@@ -54,11 +57,16 @@ class LanHttpClient {
           DateTime.now().isAfter(cert.startValidity) &&
           DateTime.now().isBefore(cert.endValidity);
     _active[client] = peer.deviceId;
-    token?.onCancel(() => client.close(force: true));
+    if (token != null) {
+      _cancelUnsubscribers[client] = token.onCancel(
+        () => client.close(force: true),
+      );
+    }
     return client;
   }
 
   void _close(HttpClient client) {
+    _cancelUnsubscribers.remove(client)?.call();
     _active.remove(client);
     client.close(force: true);
   }
@@ -74,6 +82,7 @@ class LanHttpClient {
     int? contentLength,
     ContentType? contentType,
     Map<String, String>? headers,
+    Duration? connectTimeout,
     Duration timeout = const Duration(seconds: 15),
   }) async {
     final request = await client
@@ -81,7 +90,7 @@ class LanHttpClient {
           method,
           Uri(scheme: 'https', host: host, port: peer.httpPort, path: path),
         )
-        .timeout(timeout);
+        .timeout(connectTimeout ?? timeout);
     request.followRedirects = false;
     headers?.forEach(request.headers.set);
     if (body != null) {
@@ -125,10 +134,10 @@ class LanHttpClient {
     for (var i = 0; i < hosts.length; i++) {
       final host = hosts[i];
       final hasMore = i + 1 < hosts.length;
-      final attemptTimeout = hasMore && timeout > const Duration(seconds: 2)
+      final connectTimeout = hasMore && timeout > const Duration(seconds: 2)
           ? const Duration(seconds: 2)
           : timeout;
-      client.connectionTimeout = attemptTimeout;
+      client.connectionTimeout = connectTimeout;
       try {
         final response = await _sendToHost(
           client,
@@ -141,7 +150,8 @@ class LanHttpClient {
           contentLength: contentLength,
           contentType: contentType,
           headers: headers,
-          timeout: attemptTimeout,
+          connectTimeout: connectTimeout,
+          timeout: timeout,
         );
         _preferredHosts[peer.deviceId] = host;
         return response;

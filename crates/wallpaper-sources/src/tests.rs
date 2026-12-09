@@ -319,89 +319,6 @@ fn ensure_original_asset_upgrades_preview_in_place_and_falls_back_when_offline()
 }
 
 #[test]
-fn ensure_original_asset_upgrades_legacy_1080px_unsplash_without_download_original_metadata() {
-    let dir = tempfile::tempdir().unwrap();
-    let paths = wallpaper_core::PortablePaths::open_root(dir.path().to_path_buf()).unwrap();
-    paths.ensure_layout().unwrap();
-    let db = Database::open(&paths.database).unwrap();
-    let ctx = SourceContext {
-        paths: paths.clone(),
-        database: db,
-    };
-    let now = Utc::now();
-
-    let (legacy_bytes, legacy_sha) = encode_test_png(1080, 810, [10, 20, 30, 255]);
-    let legacy_file = dir.path().join("legacy.png");
-    std::fs::write(&legacy_file, &legacy_bytes).unwrap();
-    let (hires_bytes, hires_sha) = encode_test_png(1920, 1440, [40, 120, 200, 255]);
-
-    let asset_id = Uuid::new_v4();
-    let mut metadata = std::collections::BTreeMap::new();
-    metadata.insert("download.quality".into(), json!("original"));
-    metadata.insert("download.bytes".into(), json!(legacy_bytes.len()));
-    metadata.insert(
-        "download.url".into(),
-        json!("https://images.unsplash.com/photo-1793672888691-85eb51e58d76"),
-    );
-
-    ctx.database
-        .upsert_asset(&Asset {
-            id: asset_id,
-            kind: AssetKind::Remote,
-            local_path: Some(legacy_file),
-            source_plugin_id: Some("org.wallpaper.source.unsplash".into()),
-            source_item_id: Some("44EEpLzqd0Y".into()),
-            source_page_url: Some("https://unsplash.com/photos/44EEpLzqd0Y".into()),
-            content_hash: Some(legacy_sha),
-            width: 1080,
-            height: 810,
-            mime_type: Some("image/png".into()),
-            title: Some("Buddhist temple".into()),
-            description: None,
-            tags: Vec::new(),
-            content_rating: Default::default(),
-            attribution: None,
-            metadata,
-            created_at: now,
-            updated_at: now,
-            deleted_at: None,
-            hidden_at: None,
-        })
-        .unwrap();
-
-    let upgraded = ctx
-        .ensure_original_asset_with_transport(asset_id, StaticTransport(Ok(hires_bytes.clone())))
-        .unwrap();
-    assert_eq!(upgraded["upgraded"], true);
-    assert_eq!(upgraded["width"], 1920);
-    assert_eq!(upgraded["height"], 1440);
-
-    let refreshed = ctx.database.asset(asset_id).unwrap().unwrap();
-    assert_eq!(refreshed.width, 1920);
-    assert_eq!(refreshed.height, 1440);
-    assert_eq!(refreshed.content_hash.as_deref(), Some(hires_sha.as_str()));
-    assert_eq!(
-        refreshed
-            .metadata
-            .get("download.bytes")
-            .and_then(|v| v.as_u64()),
-        Some(hires_bytes.len() as u64)
-    );
-    assert_eq!(
-        refreshed.metadata.get("download.unsplash_upgraded"),
-        Some(&json!(true))
-    );
-
-    let noop = ctx
-        .ensure_original_asset_with_transport(
-            asset_id,
-            StaticTransport(Err("should not dial".into())),
-        )
-        .unwrap();
-    assert_eq!(noop["upgraded"], false);
-}
-
-#[test]
 fn import_peer_source_assets_verifies_sha256_deduplicates_and_rejects_tampered_blobs() {
     let dir = tempfile::tempdir().unwrap();
     let paths = wallpaper_core::PortablePaths::open_root(dir.path().to_path_buf()).unwrap();
@@ -546,14 +463,9 @@ fn upgrade_low_res_assets_preserves_transient_failures_and_favorites() {
         p
     };
 
-    // Ephemeral closed port simulates a transient network failure.
-    let closed_port = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
-
     let transient_id = Uuid::new_v4();
-    let permanent_id = Uuid::new_v4();
+    let permanent_missing_id = Uuid::new_v4();
+    let permanent_404_id = Uuid::new_v4();
     let favorite_id = Uuid::new_v4();
 
     let make_asset =
@@ -587,18 +499,27 @@ fn upgrade_low_res_assets_preserves_transient_failures_and_favorites() {
             hidden_at: None,
         };
 
+    // URL deliberately contains 404/410 digits to verify transient transport errors are
+    // classified by typed HostError variant, never string substring matching.
     db.upsert_asset(&make_asset(
         transient_id,
         "transient.png",
         "hash-transient",
-        Some(json!({ "url": format!("http://127.0.0.1:{closed_port}/orig.png") })),
+        Some(json!({ "url": "https://cdn.example.com/photo-40410-orig.png" })),
     ))
     .unwrap();
     db.upsert_asset(&make_asset(
-        permanent_id,
+        permanent_missing_id,
         "permanent.png",
         "hash-permanent",
         None,
+    ))
+    .unwrap();
+    db.upsert_asset(&make_asset(
+        permanent_404_id,
+        "permanent-404.png",
+        "hash-permanent-404",
+        Some(json!({ "url": "https://cdn.example.com/missing-item.png" })),
     ))
     .unwrap();
     db.upsert_asset(&make_asset(
@@ -610,19 +531,42 @@ fn upgrade_low_res_assets_preserves_transient_failures_and_favorites() {
     .unwrap();
     db.set_favorite(favorite_id, true).unwrap();
 
+    struct UpgradeMockTransport;
+    impl wallpaper_source_host::HttpTransport for UpgradeMockTransport {
+        fn execute(
+            &self,
+            request: &wallpaper_plugin_sdk::HostHttpRequest,
+            _timeout: std::time::Duration,
+            _proxy: Option<&url::Url>,
+        ) -> Result<wallpaper_source_host::TransportResponse, wallpaper_source_host::HostError>
+        {
+            if request.url.path().contains("missing-item") {
+                Ok(wallpaper_source_host::TransportResponse {
+                    status: 404,
+                    content_type: Some("text/plain".into()),
+                    body: b"not found".to_vec(),
+                    retry_after: None,
+                    location: None,
+                })
+            } else {
+                Err(wallpaper_source_host::HostError::Transport(
+                    "transient connection refused on photo-40410".into(),
+                ))
+            }
+        }
+    }
+
     let ctx = SourceContext {
         paths,
         database: db,
     };
     let outcome = ctx
-        .execute_source(Command::UpgradeLowResAssets {
-            retire_unupgradable: true,
-        })
+        .upgrade_low_res_assets_with_transport(true, || UpgradeMockTransport)
         .unwrap();
 
     assert_eq!(outcome["upgraded"], 0);
     assert_eq!(outcome["failed"], 1);
-    assert_eq!(outcome["retired"], 1);
+    assert_eq!(outcome["retired"], 2);
 
     assert!(
         ctx.database
@@ -634,7 +578,15 @@ fn upgrade_low_res_assets_preserves_transient_failures_and_favorites() {
     );
     assert!(
         ctx.database
-            .asset(permanent_id)
+            .asset(permanent_missing_id)
+            .unwrap()
+            .unwrap()
+            .deleted_at
+            .is_some()
+    );
+    assert!(
+        ctx.database
+            .asset(permanent_404_id)
             .unwrap()
             .unwrap()
             .deleted_at
@@ -950,7 +902,11 @@ fn preview_import_filter_evaluates_original_resolution_instead_of_downscaled_pre
         "bing-uhd",
         vec![
             mk_variant("https://www.bing.com/th?id=uhd.jpg", None, None),
-            mk_variant("https://www.bing.com/th?id=1920.jpg", Some(1920), Some(1080)),
+            mk_variant(
+                "https://www.bing.com/th?id=1920.jpg",
+                Some(1920),
+                Some(1080),
+            ),
         ],
     );
     assert!(super::execution::item_matches_import_filter(
@@ -970,8 +926,16 @@ fn preview_import_filter_evaluates_original_resolution_instead_of_downscaled_pre
     let unsplash_item = mk_item(
         "unsplash-4k",
         vec![
-            mk_variant("https://images.unsplash.com/photo?w=4000", Some(4000), Some(3000)),
-            mk_variant("https://images.unsplash.com/photo?w=1920", Some(1920), Some(1280)),
+            mk_variant(
+                "https://images.unsplash.com/photo?w=4000",
+                Some(4000),
+                Some(3000),
+            ),
+            mk_variant(
+                "https://images.unsplash.com/photo?w=1920",
+                Some(1920),
+                Some(1280),
+            ),
         ],
     );
     assert!(super::execution::item_matches_import_filter(
@@ -991,8 +955,16 @@ fn preview_import_filter_evaluates_original_resolution_instead_of_downscaled_pre
     let portrait_item = mk_item(
         "portrait",
         vec![
-            mk_variant("https://images.unsplash.com/portrait?w=3000", Some(3000), Some(4000)),
-            mk_variant("https://images.unsplash.com/portrait?w=1280", Some(1280), Some(1920)),
+            mk_variant(
+                "https://images.unsplash.com/portrait?w=3000",
+                Some(3000),
+                Some(4000),
+            ),
+            mk_variant(
+                "https://images.unsplash.com/portrait?w=1280",
+                Some(1280),
+                Some(1920),
+            ),
         ],
     );
     assert!(!super::execution::item_matches_import_filter(
@@ -1010,7 +982,11 @@ fn preview_import_filter_evaluates_original_resolution_instead_of_downscaled_pre
 
     let low_res_item = mk_item(
         "low-res",
-        vec![mk_variant("https://photos.example/small.jpg", Some(1200), Some(800))],
+        vec![mk_variant(
+            "https://photos.example/small.jpg",
+            Some(1200),
+            Some(800),
+        )],
     );
     assert!(!super::execution::item_matches_import_filter(
         &low_res_item,
@@ -1024,4 +1000,60 @@ fn preview_import_filter_evaluates_original_resolution_instead_of_downscaled_pre
         DownloadQuality::Preview,
         filter,
     ));
+}
+
+#[test]
+fn widget_only_plugin_without_ui_is_not_classified_as_source_plugin() {
+    use wallpaper_plugin_sdk::{
+        ConfigSchema, PluginManifest, SourceCapabilities, SourcePlugin, WidgetBindingKind,
+        WidgetDescription, WidgetSize, WidgetSurface, WidgetUpdatePolicy,
+    };
+
+    struct WidgetOnlyPlugin;
+    impl SourcePlugin for WidgetOnlyPlugin {
+        fn manifest(&self) -> PluginManifest {
+            PluginManifest::new(
+                "org.example.widget",
+                "Widget",
+                "1.0.0",
+                "Author",
+                "",
+                ["example.com"],
+            )
+        }
+        fn config_schema(&self) -> ConfigSchema {
+            ConfigSchema {
+                version: 1,
+                fields: vec![],
+            }
+        }
+        fn capabilities(&self) -> SourceCapabilities {
+            SourceCapabilities::default()
+        }
+        fn validate_config(
+            &self,
+            _config: &std::collections::BTreeMap<String, Value>,
+        ) -> Result<(), wallpaper_plugin_sdk::PluginError> {
+            Ok(())
+        }
+        fn widget(&self) -> Option<WidgetDescription> {
+            Some(WidgetDescription {
+                default_title: std::collections::BTreeMap::from([("en".into(), "Widget".into())]),
+                supported_surfaces: vec![WidgetSurface::InApp],
+                supported_bindings: vec![WidgetBindingKind::None],
+                update_policy: WidgetUpdatePolicy::Static,
+                default_size: WidgetSize {
+                    width: 320,
+                    height: 180,
+                },
+                supports_manual_refresh: false,
+                max_blocks: 4,
+                text_inputs: vec![],
+            })
+        }
+    }
+
+    let plugin = WidgetOnlyPlugin;
+    assert!(!super::is_source_plugin(&plugin));
+    assert!(!super::utility_plugin(&plugin));
 }

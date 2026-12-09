@@ -427,32 +427,29 @@ void main() {
     expect(bridge.calls.first['limit'], 12);
   });
 
-  test(
-    'feed browse uses preview quality while direct import keeps downloadPolicy original',
-    () async {
-      final bridge = _SourceBridge();
-      final manager = SourceManager(
-        bridge,
-        downloadPolicy: DownloadPolicy(quality: () => 'original'),
-      )..instances = [_instance('good')];
-      addTearDown(manager.dispose);
+  test('feed browse uses preview quality while direct import keeps downloadPolicy original', () async {
+    final bridge = _SourceBridge();
+    final manager = SourceManager(
+      bridge,
+      downloadPolicy: DownloadPolicy(quality: () => 'original'),
+    )..instances = [_instance('good')];
+    addTearDown(manager.dispose);
 
-      await manager.updateLibrary({'plugin-good'});
-      final feedImport = bridge.calls.firstWhere(
-        (call) => call['command'] == 'import',
-      );
-      expect(feedImport['quality'], 'preview');
+    await manager.updateLibrary({'plugin-good'});
+    final feedImport = bridge.calls.firstWhere(
+      (call) => call['command'] == 'import',
+    );
+    expect(feedImport['quality'], 'preview');
 
-      bridge.calls.clear();
-      await manager.request('import', {
-        'instance_id': 'good',
-        'content_id': 'c1',
-        'preview_token': 'tok',
-      });
-      final directImport = bridge.calls.single;
-      expect(directImport['quality'], 'original');
-    },
-  );
+    bridge.calls.clear();
+    await manager.request('import', {
+      'instance_id': 'good',
+      'content_id': 'c1',
+      'preview_token': 'tok',
+    });
+    final directImport = bridge.calls.single;
+    expect(directImport['quality'], 'original');
+  });
 
   test(
     'updateLibrary and searchOnline stream large pages in 4-item micro-batches',
@@ -478,13 +475,12 @@ void main() {
           .toList();
       expect(importCalls.length, 3);
       expect(
-        importCalls.map((call) => (call['offset'], call['batch_size'])).toList(),
+        importCalls
+            .map((call) => (call['offset'], call['batch_size']))
+            .toList(),
         [(0, 4), (4, 4), (8, 4)],
       );
-      expect(
-        importCalls.every((call) => call['quality'] == 'preview'),
-        isTrue,
-      );
+      expect(importCalls.every((call) => call['quality'] == 'preview'), isTrue);
 
       bridge.calls.clear();
       libraryChanges = 0;
@@ -495,7 +491,9 @@ void main() {
           .where((call) => call['command'] == 'import')
           .toList();
       expect(
-        searchImports.map((call) => (call['offset'], call['batch_size'])).toList(),
+        searchImports
+            .map((call) => (call['offset'], call['batch_size']))
+            .toList(),
         [(0, 4), (4, 4), (8, 4)],
       );
       expect(
@@ -505,34 +503,31 @@ void main() {
     },
   );
 
-  test(
-    'updatingSource switches to still-running slower source when fast source finishes concurrently',
-    () async {
-      final bridge = _SlowSourceBridge();
-      final fastDone = Completer<void>();
-      final manager = SourceManager(
-        bridge,
-        maxConcurrentSources: 2,
-        onLibraryChanged: () async {
-          if (!fastDone.isCompleted) fastDone.complete();
-        },
-      )..instances = [_instance('other'), _instance('good')];
-      addTearDown(manager.dispose);
+  test('updatingSource switches to still-running slower source when fast source finishes concurrently', () async {
+    final bridge = _SlowSourceBridge();
+    final fastDone = Completer<void>();
+    final manager = SourceManager(
+      bridge,
+      maxConcurrentSources: 2,
+      onLibraryChanged: () async {
+        if (!fastDone.isCompleted) fastDone.complete();
+      },
+    )..instances = [_instance('other'), _instance('good')];
+    addTearDown(manager.dispose);
 
-      final update = manager.updateLibrary({'plugin-other', 'plugin-good'});
-      await Future.wait([bridge.started.future, fastDone.future]);
-      await Future<void>.delayed(Duration.zero);
+    final update = manager.updateLibrary({'plugin-other', 'plugin-good'});
+    await Future.wait([bridge.started.future, fastDone.future]);
+    await Future<void>.delayed(Duration.zero);
 
-      expect(manager.busy, isTrue);
-      expect(manager.isInstanceBusy('good'), isFalse);
-      expect(manager.isInstanceBusy('other'), isTrue);
-      expect(manager.updatingSource, 'other · Collection');
+    expect(manager.busy, isTrue);
+    expect(manager.isInstanceBusy('good'), isFalse);
+    expect(manager.isInstanceBusy('other'), isTrue);
+    expect(manager.updatingSource, 'other · Collection');
 
-      bridge.resume.complete();
-      await update;
-      expect(manager.updatingSource, isNull);
-    },
-  );
+    bridge.resume.complete();
+    await update;
+    expect(manager.updatingSource, isNull);
+  });
 }
 
 class _StreamingBatchBridge implements CoreBridge {

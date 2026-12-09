@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:still_desktop/platform/portable_paths.dart';
+import 'package:still_desktop/services/sync/machine_identity.dart';
 import 'package:still_desktop/services/sync/oidc_client.dart';
 import 'package:still_desktop/services/sync/portable_store.dart';
 import 'package:still_desktop/services/sync_service.dart';
@@ -22,7 +23,7 @@ void main() {
     if (await directory.exists()) await directory.delete(recursive: true);
   });
 
-  test('stays unavailable without portable service configuration', () {
+  test('deterministic device identity survives data clear and version changes', () async {
     final first = PortableOidcSyncService(paths: paths);
     final second = PortableOidcSyncService(paths: paths);
 
@@ -30,11 +31,64 @@ void main() {
     expect(first.deviceId, second.deviceId);
     expect(File(paths.syncDeviceFile).parent.path, paths.permissions);
 
+    // Real OS machine ID is readable and matches RFC 4122 v5 formatting.
+    final rawMachineId = readHardwareMachineIdSync();
+    expect(rawMachineId, isNotNull);
+    expect(rawMachineId!.trim(), isNotEmpty);
+    expect(
+      first.deviceId,
+      matches(
+        RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        ),
+      ),
+    );
+
+    // Simulating clearing app data or switching to another install/version root
+    // produces the exact same deviceId on this physical machine.
+    final alternateDir = await Directory.systemTemp.createTemp('still-alt-');
+    addTearDown(() async {
+      if (await alternateDir.exists())
+        await alternateDir.delete(recursive: true);
+    });
+    final alternatePaths = PortablePaths.discover(root: alternateDir.path);
+    await alternatePaths.ensureLayout();
+    final afterClear = PortableOidcSyncService(paths: alternatePaths);
+    expect(afterClear.deviceId, first.deviceId);
+
+    // Legacy random UUID on disk is healed back to the canonical ID.
+    await File(paths.syncDeviceFile).writeAsString(
+      '{"schemaVersion":1,"deviceId":"00000000-0000-4000-8000-000000000000"}\n',
+    );
+    final healed = PortableOidcSyncService(paths: paths);
+    expect(healed.deviceId, first.deviceId);
+
     final rememberedId = first.deviceId;
     File(paths.syncDeviceFile).renameSync('${paths.syncDeviceFile}.bak');
     final recovered = PortableOidcSyncService(paths: paths);
     expect(recovered.deviceId, rememberedId);
   });
+
+  test(
+    'deriveDeterministicDeviceId is platform-scoped and privacy-preserving',
+    () {
+      final winA = deriveDeterministicDeviceId(
+        platform: 'windows',
+        machineId: 'AAA-BBB-111',
+      );
+      final winB = deriveDeterministicDeviceId(
+        platform: 'WINDOWS',
+        machineId: ' aaa-bbb-111 ',
+      );
+      final macA = deriveDeterministicDeviceId(
+        platform: 'macos',
+        machineId: 'AAA-BBB-111',
+      );
+      expect(winA, winB);
+      expect(macA, isNot(winA));
+      expect(winA.toLowerCase(), isNot(contains('aaa-bbb-111')));
+    },
+  );
 
   for (final fixture in [
     (status: 400, code: 'invalid_grant', cleared: true),
@@ -163,8 +217,8 @@ void main() {
       final base = 'http://${server.address.address}:${server.port}';
       var tokenRequests = 0;
       var registeredDevice = '';
-      var rejectedDevice = '';
       var registrationAttempts = 0;
+      var registeredReactivate = false;
       var exportRequests = 0;
       var accountDeleted = false;
       String? pushedAuthorization;
@@ -292,22 +346,10 @@ void main() {
               response.statusCode = HttpStatus.noContent;
             } else {
               registrationAttempts++;
-              if (registrationAttempts == 1) {
-                rejectedDevice = registeredDevice;
-                response.statusCode = HttpStatus.forbidden;
-                response.write(
-                  jsonEncode({
-                    'error': {
-                      'code': 'forbidden',
-                      'message': 'device was revoked',
-                    },
-                  }),
-                );
-                break;
-              }
               final payload = jsonDecode(
                 await utf8.decoder.bind(request).join(),
               );
+              registeredReactivate = payload['reactivate'] == true;
               response.write(
                 jsonEncode({
                   'deviceId': registeredDevice,
@@ -411,9 +453,8 @@ void main() {
       expect(authorizationUri.queryParameters['code_challenge_method'], 'S256');
       expect(authorizationUri.queryParameters['code_challenge'], isNotEmpty);
       expect(authorizationUri.queryParameters['prompt'], isNull);
-      expect(registrationAttempts, 2);
-      expect(rejectedDevice, isNotEmpty);
-      expect(registeredDevice, isNot(rejectedDevice));
+      expect(registrationAttempts, 1);
+      expect(registeredReactivate, isTrue);
       expect(registeredDevice, service.deviceId);
       expect(await File(paths.syncSessionFile).exists(), isTrue);
       if (Platform.isLinux || Platform.isMacOS) {

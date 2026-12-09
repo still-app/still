@@ -85,6 +85,7 @@ final class AppLifecycleCoordinator {
   Timer? _deferredBackgroundTimer;
   Timer? _postBootstrapTrimTimer;
   bool _initializationComplete = false;
+  bool _quitting = false;
   String? _commandError;
 
   bool get initializationComplete => _initializationComplete;
@@ -106,12 +107,15 @@ final class AppLifecycleCoordinator {
   }
 
   Future<void> prepareToQuit() async {
+    _quitting = true;
     cancelDeferredBackground();
     accountWorkspace.abortNetworkForQuit();
     wallpaperSync.abortNetworkForQuit();
     pluginsWorkspace.abortNetworkForQuit();
     sources.abortForQuit();
-    await initialize();
+    if (_initializationFuture case final pending?) {
+      await pending;
+    }
     await dataSession.shutdown();
   }
 
@@ -124,9 +128,10 @@ final class AppLifecycleCoordinator {
 
   void _scheduleDeferredBackground() {
     cancelDeferredBackground();
+    if (isDisposed() || _quitting || dataSession.paused) return;
     _deferredBackgroundTimer = Timer(const Duration(milliseconds: 1500), () {
       _deferredBackgroundTimer = null;
-      if (isDisposed() || dataSession.paused) return;
+      if (isDisposed() || _quitting || dataSession.paused) return;
       library.startBackgroundLoading();
       if (coreBridge is NativeCoreBridge) {
         unawaited(_runOneTimeHdUpgrade());
@@ -139,7 +144,7 @@ final class AppLifecycleCoordinator {
       if (coreBridge is NativeCoreBridge) {
         _postBootstrapTrimTimer = Timer(const Duration(seconds: 3), () {
           _postBootstrapTrimTimer = null;
-          if (isDisposed() || dataSession.paused) return;
+          if (isDisposed() || _quitting || dataSession.paused) return;
           unawaited(trimMemory());
           unawaited(WindowControl.trimWorkingSet());
         });
@@ -148,17 +153,26 @@ final class AppLifecycleCoordinator {
   }
 
   Future<void> _runOneTimeHdUpgrade() async {
-    if (isDisposed() || dataSession.paused || !coreBridge.available) return;
+    if (isDisposed() ||
+        _quitting ||
+        dataSession.paused ||
+        !coreBridge.available) {
+      return;
+    }
     try {
       final done = await coreBridge.request('get_setting', const {
         'key': 'sources.hd_upgrade_v1',
       });
-      if (done == 'done' || isDisposed() || dataSession.paused) return;
+      if (done == 'done' || isDisposed() || _quitting || dataSession.paused) {
+        return;
+      }
       final outcome = await coreBridge.request('sources', const {
         'command': 'upgrade_low_res_assets',
         'retire_unupgradable': true,
       });
-      if (isDisposed() || dataSession.paused || outcome is! Map) return;
+      if (isDisposed() || _quitting || dataSession.paused || outcome is! Map) {
+        return;
+      }
       final upgraded = (outcome['upgraded'] as num?)?.toInt() ?? 0;
       final deduplicated = (outcome['deduplicated'] as num?)?.toInt() ?? 0;
       final retired = (outcome['retired'] as num?)?.toInt() ?? 0;
@@ -170,6 +184,7 @@ final class AppLifecycleCoordinator {
         });
       }
       if (!isDisposed() &&
+          !_quitting &&
           !dataSession.paused &&
           upgraded + deduplicated + retired > 0) {
         await library.refreshSources();
@@ -181,11 +196,11 @@ final class AppLifecycleCoordinator {
 
   Future<void> _initialize() async {
     await _restorePortableData();
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     await pluginsWorkspace.initialize(
       installBundled: coreBridge is NativeCoreBridge,
     );
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     var defaultSourcesBootstrapped = false;
     if (coreBridge is NativeCoreBridge) {
       try {
@@ -195,21 +210,21 @@ final class AppLifecycleCoordinator {
           sources: sources,
           localeTag: settingsWorkspace.locale.value?.toLanguageTag(),
         );
-        if (defaultSourcesBootstrapped && !isDisposed()) {
+        if (defaultSourcesBootstrapped && !isDisposed() && !_quitting) {
           refreshLibrarySourceCatalog();
         }
       } catch (error) {
         recordError('sources', 'default_bootstrap_failed', error);
       }
     }
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     if (defaultSourcesBootstrapped ||
         pluginsWorkspace.lastBootstrapUpdated ||
         library.assets.isEmpty ||
         coreBridge is! NativeCoreBridge) {
       await library.refreshSources();
     }
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     final native = coreBridge is NativeCoreBridge;
     if (!native) {
       library.startBackgroundLoading();
@@ -218,13 +233,13 @@ final class AppLifecycleCoordinator {
       wallpaperSession.initialize(),
       settingsWorkspace.initialize(),
     ]);
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     if (coreBridge.available) await automationWorkspace.initialize();
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     await accountWorkspace.initialize();
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     await wallpaperSyncBridge.initializeAndSyncAccount();
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     _initializationComplete = true;
     library.notifyBootstrapChanged();
     sourcesWorkspace.notifyBootstrapChanged();
@@ -235,7 +250,7 @@ final class AppLifecycleCoordinator {
       accountWorkspace.startBackground();
       if (accountWorkspace.syncEnabled) await accountWorkspace.synchronizeNow();
     }
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     try {
       await automationWorkspace.runtime.manual(
         WallpaperExecutionKind.displayProbe,
@@ -247,10 +262,11 @@ final class AppLifecycleCoordinator {
     } catch (error) {
       wallpaperSession.history.recordError(error);
     }
+    if (isDisposed() || _quitting) return;
     _reconcileDaemonDesktopPosition();
     onDesktopFilterChanged?.call();
     await automationWorkspace.runtime.start();
-    if (isDisposed()) return;
+    if (isDisposed() || _quitting) return;
     if (native) {
       if (!dataSession.paused) _scheduleDeferredBackground();
     } else {

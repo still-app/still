@@ -162,7 +162,10 @@ fn filters_nsfw_and_non_image_posts_and_keeps_cursor() {
     let body = include_bytes!("../tests/fixtures/list.json");
     let request = SourceRequest {
         context: Default::default(),
-        config: BTreeMap::from([("allow_nsfw".into(), serde_json::json!(false))]),
+        config: BTreeMap::from([
+            ("allow_nsfw".into(), serde_json::json!(false)),
+            ("oauth_token".into(), serde_json::json!("secret:reddit")),
+        ]),
         query: None,
         cursor: None,
         limit: 20,
@@ -185,7 +188,7 @@ fn filters_nsfw_and_non_image_posts_and_keeps_cursor() {
 fn handles_empty_listing_and_http_error() {
     let request = SourceRequest {
         context: Default::default(),
-        config: BTreeMap::new(),
+        config: BTreeMap::from([("oauth_token".into(), serde_json::json!("secret:reddit"))]),
         query: None,
         cursor: None,
         limit: 20,
@@ -384,7 +387,10 @@ fn filters_out_promoted_stickied_and_video_posts() {
         .parse_list_response(
             &SourceRequest {
                 context: Default::default(),
-                config: BTreeMap::new(),
+                config: BTreeMap::from([(
+                    "oauth_token".into(),
+                    serde_json::json!("secret:reddit"),
+                )]),
                 query: None,
                 cursor: None,
                 limit: 10,

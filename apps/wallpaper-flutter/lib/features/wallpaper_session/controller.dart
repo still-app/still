@@ -47,6 +47,7 @@ final class WallpaperSession extends ChangeNotifier
     required void Function(String, {int? sequenceSlot}) onAutomaticApplied,
     required Duration Function() rotationInterval,
     void Function(WallpaperAsset asset, {String? displayId})? onDesktopApplied,
+    void Function(WallpaperAsset asset, {String? displayId})? onDesktopRestored,
   }) {
     displays = WallpaperDisplays(
       platform: application.platform,
@@ -93,6 +94,7 @@ final class WallpaperSession extends ChangeNotifier
       onAutomaticApplied: onAutomaticApplied,
       rotationInterval: rotationInterval,
       onDesktopApplied: onDesktopApplied,
+      onDesktopRestored: onDesktopRestored,
     );
     lockScreen = WallpaperLockScreen(
       application: application,

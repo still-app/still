@@ -117,12 +117,13 @@ struct MediaVariant {
 pub(crate) fn parse_listing_body(
     body: &[u8],
     allow_nsfw: bool,
+    is_oauth: bool,
     request: &SourceRequest,
 ) -> Result<WallpaperPage, PluginError> {
     let raw: serde_json::Value = serde_json::from_slice(body)
         .map_err(|error| PluginError::InvalidResponse(error.to_string()))?;
 
-    if raw.get("data").is_some_and(serde_json::Value::is_array) {
+    if !is_oauth {
         return crate::archive::parse(request, raw, allow_nsfw);
     }
 

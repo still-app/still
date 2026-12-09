@@ -391,4 +391,30 @@ void main() {
       controller.dispose();
     },
   );
+
+  test(
+    'incoming cloud transfer resolves human-readable peer device name',
+    () async {
+      final cloud = _Cloud()
+        ..devices = [
+          SyncDevice(
+            id: 'remote',
+            name: 'MacBook Pro',
+            platform: 'macos',
+            clientVersion: '0.1.5',
+            lastSeenAt: _sent,
+            revoked: false,
+          ),
+        ];
+      final f = _Fixture(root, cloud: cloud);
+      final controller = f.controller();
+      await controller.initialize();
+      await controller.setCloudEnabled(true);
+      await controller.pollCloudNow();
+      expect(controller.transfers, hasLength(1));
+      expect(controller.transfers.single.targetLabel, 'MacBook Pro');
+      await controller.suspend();
+      controller.dispose();
+    },
+  );
 }

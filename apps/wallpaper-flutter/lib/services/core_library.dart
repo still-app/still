@@ -4,16 +4,29 @@ import 'dart:ui' show Color;
 import '../models/wallpaper_asset.dart';
 import '../models/wallpaper_metadata_sanitizer.dart';
 
-String localPathKey(String value) {
-  if (!Platform.isWindows) return value;
-  var path = value.replaceAll('/', r'\');
+String canonicalLocalPath(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return '';
+  if (!Platform.isWindows) {
+    var path = trimmed;
+    while (path.length > 1 && path.endsWith('/')) {
+      path = path.substring(0, path.length - 1);
+    }
+    return path;
+  }
+  var path = trimmed.replaceAll('/', r'\');
   if (path.startsWith(r'\\?\UNC\')) {
     path = r'\\' + path.substring(8);
   } else if (path.startsWith(r'\\?\')) {
     path = path.substring(4);
   }
+  while (path.length > 3 && path.endsWith(r'\')) {
+    path = path.substring(0, path.length - 1);
+  }
   return path.toLowerCase();
 }
+
+String localPathKey(String value) => canonicalLocalPath(value);
 
 /// Stable connected groups, including identities linked through another copy.
 /// Local/core projection uses ID and path; the feed additionally folds hashes.
@@ -100,20 +113,8 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
           : null) ??
       _nonEmptyString(metadata?['download.url']);
   final rawDescription = json['description'] as String?;
-  final isLegacyWallhavenCategory =
-      pluginId == 'org.wallpaper.source.wallhaven' &&
-      rawDescription != null &&
-      const {
-        'general',
-        'anime',
-        'people',
-      }.contains(rawDescription.trim().toLowerCase());
   final rawAttributionText = attribution?['text'] as String?;
-  final cleanAttributionText =
-      pluginId == 'org.wallpaper.source.wallhaven' &&
-          rawAttributionText?.trim() == 'Source: Wallhaven'
-      ? null
-      : rawAttributionText;
+  final sourceItemId = _nonEmptyString(json['source_item_id']);
   return WallpaperAsset(
     id: json['id']! as String,
     title: rawTitle,
@@ -124,6 +125,7 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
         ? WallpaperSource.local
         : WallpaperSource(pluginId, pluginName ?? pluginId),
     sourcePluginId: pluginId,
+    sourceItemId: sourceItemId,
     sourceInstanceId: sourceInstanceId,
     sourceInstanceIds: [
       if (sourceInstanceId != null && sourceInstanceId.isNotEmpty)
@@ -136,10 +138,8 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
     fileSize: bytes == null ? '' : WallpaperAsset.formatFileSize(bytes),
     author: attribution?['author'] as String? ?? '',
     license: attribution?['license'] as String? ?? '',
-    description: isLegacyWallhavenCategory
-        ? null
-        : sanitizeWallpaperDescription(rawDescription, title: rawTitle),
-    attributionText: cleanAttributionText,
+    description: sanitizeWallpaperDescription(rawDescription, title: rawTitle),
+    attributionText: rawAttributionText,
     tags: tags,
     location: location,
     createdAt: createdAt,
@@ -149,6 +149,7 @@ WallpaperAsset coreAsset(Map<String, Object?> json, String? pluginName) {
         ? 1.4
         : (width / height).clamp(.72, 1.9).toDouble(),
     isPreview: metadata?['download.is_preview'] == true,
+    detailResolved: metadata?['detail.resolved'] == true,
   );
 }
 

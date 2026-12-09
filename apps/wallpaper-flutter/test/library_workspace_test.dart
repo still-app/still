@@ -591,7 +591,7 @@ void main() {
       title: 'Mountain Dawn',
       assetPath: '/tmp/a.jpg',
       sourceUri: 'https://example.com/a',
-      source: WallpaperSource.unsplash,
+      source: WallpaperSource('org.wallpaper.source.unsplash', 'Unsplash'),
       sourceDetail: 'Unsplash',
       width: 3840,
       height: 2160,

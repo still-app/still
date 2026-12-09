@@ -56,9 +56,14 @@ final class PortableOidcSyncService
     ExternalUriLauncher? openExternal,
     HttpClient Function()? httpClientFactory,
     DateTime Function()? clock,
+    String Function()? hardwareDeviceIdProvider,
   }) : _openExternal = openExternal ?? ExternalLink.open {
     final resolvedClock = clock ?? DateTime.now;
-    _store = SyncPortableStore(paths: paths, clock: resolvedClock);
+    _store = SyncPortableStore(
+      paths: paths,
+      clock: resolvedClock,
+      hardwareDeviceIdProvider: hardwareDeviceIdProvider,
+    );
     _transport = SyncHttpTransport(
       httpClientFactory: httpClientFactory ?? HttpClient.new,
       clock: resolvedClock,
@@ -267,26 +272,13 @@ final class PortableOidcSyncService
     );
     final hydrated = token.copyWith(account: account);
     _storedSession = hydrated;
-    try {
-      await _transport.registerDevice(
-        configuration,
-        bearerToken: hydrated.accessToken,
-        deviceId: _deviceId,
-        clientVersion: _clientVersion,
-      );
-    } on SyncServiceException catch (error) {
-      if (error.statusCode != HttpStatus.forbidden ||
-          error.code == 'device_limit_reached') {
-        rethrow;
-      }
-      _deviceId = _store.replaceDeviceIdSync();
-      await _transport.registerDevice(
-        configuration,
-        bearerToken: hydrated.accessToken,
-        deviceId: _deviceId,
-        clientVersion: _clientVersion,
-      );
-    }
+    await _transport.registerDevice(
+      configuration,
+      bearerToken: hydrated.accessToken,
+      deviceId: _deviceId,
+      clientVersion: _clientVersion,
+      reactivate: true,
+    );
     await _store.writeSession(hydrated);
     return hydrated.account;
   }

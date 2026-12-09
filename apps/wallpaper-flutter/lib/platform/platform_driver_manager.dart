@@ -94,11 +94,29 @@ class PlatformDriverManager
     return null;
   }
 
-  Future<void> initialize() => _initialization ??= _refresh();
+  Future<void> initialize() {
+    final existing = _initialization;
+    if (existing != null) return existing;
+    final future = _refresh();
+    _initialization = future;
+    future.then<void>(
+      (_) {},
+      onError: (Object _) {
+        if (identical(_initialization, future)) _initialization = null;
+      },
+    );
+    return future;
+  }
 
   Future<void> refresh() async {
-    _initialization = _refresh();
-    await _initialization;
+    final future = _refresh();
+    _initialization = future;
+    try {
+      await future;
+    } catch (_) {
+      if (identical(_initialization, future)) _initialization = null;
+      rethrow;
+    }
   }
 
   Future<String> installFromDirectory(String sourcePath) async {
@@ -197,11 +215,19 @@ class PlatformDriverManager
   Future<void> _refresh() async {
     await paths.ensureLayout();
     if (_bundled != null) {
-      await (_bundleInstallation ??= _bundled.install(
+      final installFuture = _bundleInstallation ??= _bundled.install(
         installDirectory: (path) =>
             _installFromDirectory(path, refreshAfter: false),
         trust: _trustStore,
-      ));
+      );
+      try {
+        await installFuture;
+      } catch (_) {
+        if (identical(_bundleInstallation, installFuture)) {
+          _bundleInstallation = null;
+        }
+        rethrow;
+      }
     }
     final selection = await _readSelection();
     _selectionMode = selection.$1;
@@ -652,13 +678,14 @@ class PlatformDriverManager
   }
 
   Future<(String, String?)> _readSelection() async {
+    await recoverAtomicFileBackup(paths.platformDriverSelectionFile);
     final file = File(paths.platformDriverSelectionFile);
-    final backup = File('${file.path}.bak');
     final primary = await _readSelectionCandidate(file);
     if (primary != null) return primary;
+    final backup = File('${file.path}.bak');
     final recovered = await _readSelectionCandidate(backup);
     if (recovered == null) return ('automatic', null);
-    await _restoreSelectionFile(file, backup);
+    await _writeSelection(recovered.$2, mode: recovered.$1);
     return recovered;
   }
 
@@ -678,59 +705,22 @@ class PlatformDriverManager
           (mode == 'manual' && id == null))
         return null;
       return (mode as String, id as String?);
-    } on Object {
+    } on FormatException {
       return null;
     }
   }
 
   Future<void> _writeSelection(String? id, {String? mode}) async {
     await paths.ensureLayout();
-    final file = File(paths.platformDriverSelectionFile);
-    final temporary = File('${file.path}.tmp');
-    final backup = File('${file.path}.bak');
-    await temporary.writeAsString(
+    await writeAtomicPrivateText(
+      paths.platformDriverSelectionFile,
       jsonEncode({
         'schemaVersion': 2,
         'mode': mode ?? (id == null ? 'automatic' : 'manual'),
         'activeDriverId': id,
       }),
-      flush: true,
     );
-    await _commitSelectionFile(file, temporary, backup);
   }
-}
-
-Future<void> _commitSelectionFile(
-  File target,
-  File temporary,
-  File backup,
-) async {
-  if (await backup.exists()) await backup.delete();
-  var movedTarget = false;
-  try {
-    if (await target.exists()) {
-      await target.rename(backup.path);
-      movedTarget = true;
-    }
-    await temporary.rename(target.path);
-    if (await backup.exists()) await backup.delete();
-  } on Object {
-    if (await target.exists()) await target.delete();
-    if (movedTarget && await backup.exists()) {
-      await backup.rename(target.path);
-    }
-    rethrow;
-  } finally {
-    if (await temporary.exists()) await temporary.delete();
-  }
-}
-
-Future<void> _restoreSelectionFile(File target, File backup) async {
-  if (!await backup.exists()) return;
-  final temporary = File('${target.path}.recovering');
-  await backup.copy(temporary.path);
-  if (await target.exists()) await target.delete();
-  await temporary.rename(target.path);
 }
 
 Future<void> _copyDriverPackage(Directory source, Directory target) async {

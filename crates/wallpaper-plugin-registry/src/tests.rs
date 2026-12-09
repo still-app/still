@@ -737,3 +737,29 @@ fn disk_descriptor_cache_skips_cold_compilation_until_invoked_and_preserves_veri
     fs::write(installed_dir.join("plugin.toml"), tampered_toml).unwrap();
     assert!(WasmSourcePlugin::load(&installed_dir).is_err());
 }
+
+#[test]
+fn updating_plugin_installed_in_non_matching_directory_replaces_without_duplicate_ids() {
+    let root = tempfile::tempdir().unwrap();
+    let plugins_dir = root.path().join("plugins");
+    let temp_dir = root.path().join("tmp");
+    let v1_pkg = test_package(root.path(), "legacy-src", "org.example.source.renamed");
+    fs::create_dir_all(&plugins_dir).unwrap();
+    // Simulate a legacy installation placed under a non-ID folder name.
+    let legacy_dir = plugins_dir.join("legacy-custom-folder");
+    fs::create_dir_all(&legacy_dir).unwrap();
+    for entry in fs::read_dir(&v1_pkg).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), legacy_dir.join(entry.file_name())).unwrap();
+    }
+
+    let v2_pkg = test_package(root.path(), "v2-src", "org.example.source.renamed");
+    let result = install_package(&v2_pkg, &plugins_dir, &temp_dir).unwrap();
+    assert!(result.updated);
+    assert!(!legacy_dir.exists());
+    assert!(plugins_dir.join("org.example.source.renamed").is_dir());
+
+    let registry = PluginRegistry::discover(&plugins_dir).unwrap();
+    assert!(registry.issues().is_empty());
+    assert!(registry.find("org.example.source.renamed").is_some());
+}

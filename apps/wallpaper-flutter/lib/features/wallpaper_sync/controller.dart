@@ -38,6 +38,7 @@ class WallpaperSyncController extends ChangeNotifier {
     DownloadPolicy? downloadPolicy,
     Future<LanTlsIdentity> Function()? identityProvider,
     DateTime? Function()? lastManualApplyUtc,
+    bool Function()? isAutoRotationEnabled,
     bool pluginEnabled = true,
     String? deviceName,
     String lanBindHost = '0.0.0.0',
@@ -62,6 +63,7 @@ class WallpaperSyncController extends ChangeNotifier {
        _cloudAuth = cloudAuth,
        _downloadPolicy = downloadPolicy,
        _externalLastManualApplyUtc = lastManualApplyUtc,
+       _isAutoRotationEnabled = isAutoRotationEnabled,
        _pluginEnabled = pluginEnabled,
        _fallbackDeviceName =
            deviceName ?? WallpaperSyncRuntime.defaultDeviceName(),
@@ -84,7 +86,7 @@ class WallpaperSyncController extends ChangeNotifier {
           (_state.cloudEnabled && _runtime.cloudTransport?.available == true),
       listAssets: _assets,
       state: () => _state,
-      updateState: _updateState,
+      mutateState: _mutateState,
       sendLiveAsset:
           ({
             required asset,
@@ -125,6 +127,7 @@ class WallpaperSyncController extends ChangeNotifier {
       localName: () => _state.localDeviceAlias ?? _fallbackDeviceName,
       isPluginActive: () => _pluginEnabled && !_suspended,
       isReceiveEnabled: () => _state.receiveEnabled,
+      isRotationCapable: () => isRotationCapable,
       isAutoApplyLiveEnabled: () => _state.autoApplyLive,
       isRespectManualOverrideEnabled: () => _state.respectManualOverride,
       lastManualApplyUtc: () => effectiveLastManualApplyUtc,
@@ -147,6 +150,7 @@ class WallpaperSyncController extends ChangeNotifier {
       onDesktopAppliedSha256: _outbox.noteSyncedSha256,
       isLanMeshCoveringCloud: () => _mesh.isLanMeshCoveringCloud(),
       byosConfigProvider: () => _byosConfig,
+      resolveSourceLabel: _resolveInboundSourceLabel,
       onChanged: _safeNotify,
       clock: _clock,
     );
@@ -154,6 +158,7 @@ class WallpaperSyncController extends ChangeNotifier {
       deviceId: () => this.deviceId,
       isActive: () => _pluginEnabled && !_suspended,
       isDisposed: () => _disposed,
+      isRotationCapable: () => isRotationCapable,
       state: () => _state,
       runtime: _runtime,
       directory: _directory,
@@ -176,6 +181,7 @@ class WallpaperSyncController extends ChangeNotifier {
   final WallpaperSyncCloudAuth? _cloudAuth;
   final DownloadPolicy? _downloadPolicy;
   final DateTime? Function()? _externalLastManualApplyUtc;
+  final bool Function()? _isAutoRotationEnabled;
   final String _fallbackDeviceName;
   final int _defaultLanBindPort;
   final DateTime Function() _clock;
@@ -189,6 +195,7 @@ class WallpaperSyncController extends ChangeNotifier {
   WallpaperSyncPersistedState _state = const WallpaperSyncPersistedState();
   ByosStorageConfig _byosConfig = const ByosStorageConfig();
   Future<void>? _initFuture;
+  Future<void> _stateWrites = Future.value();
   bool _pluginEnabled;
   bool _initialized = false;
   bool _suspended = false;
@@ -217,6 +224,12 @@ class WallpaperSyncController extends ChangeNotifier {
   bool get autoApplyLive => _state.autoApplyLive;
   bool get autoSendDesktop => _state.autoSendDesktop;
   bool get syncAutomaticRotation => _state.syncAutomaticRotation;
+  bool get isRotationCapable =>
+      _pluginEnabled &&
+      !_suspended &&
+      _state.autoSendDesktop &&
+      _state.syncAutomaticRotation &&
+      (_isAutoRotationEnabled?.call() ?? true);
   bool get respectManualOverride => _state.respectManualOverride;
   bool get pausedForWifi => _pausedForWifi;
   bool get hasPendingOutbox => _state.pendingLiveDesktop != null;
@@ -297,6 +310,17 @@ class WallpaperSyncController extends ChangeNotifier {
       return;
     }
     await _reconcile();
+    if (enabled) {
+      notifyRotationCapabilityChanged();
+    } else {
+      _safeNotify();
+    }
+  }
+
+  void notifyRotationCapabilityChanged() {
+    if (_disposed || !_pluginEnabled || _suspended) return;
+    if (_state.lanEnabled) _runtime.discovery.announceNow();
+    onP2pMetadataChanged?.call();
     _safeNotify();
   }
 
@@ -333,8 +357,8 @@ class WallpaperSyncController extends ChangeNotifier {
 
     if (signedIn && accountSyncEnabled) {
       if (!_state.cloudEnabled && !_state.cloudEnabledExplicitlyDisabled) {
-        await _updateState(
-          _state.copyWith(cloudEnabled: true),
+        await _mutateState(
+          (s) => s.copyWith(cloudEnabled: true),
           reconcile: true,
         );
       } else {
@@ -363,22 +387,31 @@ class WallpaperSyncController extends ChangeNotifier {
     if (await File(store.stateFilePath).exists()) return;
     await initialize();
     if (_disposed) return;
-    final merged = mergePluginConfigIntoSyncState(_state, config);
-    if (merged.cancelInbound) _runtime.inboundTasks.cancelCurrent();
-    await _updateState(merged.state, reconcile: merged.shouldReconcile);
+    var shouldReconcile = false;
+    var cancelInbound = false;
+    await _mutateState((s) {
+      final merged = mergePluginConfigIntoSyncState(s, config);
+      shouldReconcile = merged.shouldReconcile;
+      cancelInbound = merged.cancelInbound;
+      return merged.state;
+    });
+    if (cancelInbound) _runtime.inboundTasks.cancelCurrent();
+    if (shouldReconcile) await _reconcile();
     if (_state.lanEnabled) _runtime.discovery.announceNow();
   }
 
   Future<void> recordManualDesktopApply(DateTime localAppliedAtUtc) async {
-    if (_disposed) return;
+    if (_disposed || !_pluginEnabled || _suspended) return;
     final adjusted = localAppliedAtUtc.toUtc().add(_runtime.serverClockOffset);
     _runtime.noteLiveDesktopEffectiveAt(adjusted);
-    final current = _state.lastManualApplyAtUtc;
-    if (current != null && !adjusted.isAfter(current)) return;
-    _state = _state.copyWith(lastManualApplyAtUtc: adjusted);
-    if (!_pluginEnabled || _suspended) return;
-    await store.saveState(_state);
-    _safeNotify();
+    var changed = false;
+    await _mutateState((s) {
+      final current = s.lastManualApplyAtUtc;
+      if (current != null && !adjusted.isAfter(current)) return s;
+      changed = true;
+      return s.copyWith(lastManualApplyAtUtc: adjusted);
+    });
+    if (!changed) return;
   }
 
   Future<void> handleSystemResume() async {
@@ -405,8 +438,57 @@ class WallpaperSyncController extends ChangeNotifier {
   Future<bool> catchUpFromOnlinePeers() => _mesh.catchUpFromOnlinePeers();
   Map<String, Object?>? buildLocalP2pMetadata() =>
       _mesh.buildLocalP2pMetadata();
-  Future<void> ingestCloudDevices(List<SyncDevice> devices) =>
-      _mesh.ingestCloudDevices(devices);
+  Future<void> ingestCloudDevices(List<SyncDevice> devices) async {
+    await _mesh.ingestCloudDevices(devices);
+    if (_disposed || devices.isEmpty) return;
+    final revokedIds = {
+      for (final d in devices)
+        if (d.revoked) d.id,
+    };
+    if (revokedIds.isEmpty) return;
+    final hasSelected = _state.selectedDeviceIds.any(revokedIds.contains);
+    final pending = _state.pendingLiveDesktop;
+    final hasPendingTargets =
+        pending != null && pending.targetDeviceIds.any(revokedIds.contains);
+    if (!hasSelected && !hasPendingTargets) return;
+    await _mutateState((s) {
+      var next = s;
+      if (s.selectedDeviceIds.any(revokedIds.contains)) {
+        next = next.copyWith(
+          selectedDeviceIds: List.unmodifiable(
+            s.selectedDeviceIds.where((id) => !revokedIds.contains(id)),
+          ),
+        );
+      }
+      final currentPending = next.pendingLiveDesktop;
+      if (currentPending != null &&
+          currentPending.targetDeviceIds.any(revokedIds.contains)) {
+        final remaining = currentPending.targetDeviceIds
+            .where((id) => !revokedIds.contains(id))
+            .toList(growable: false);
+        if (currentPending.targetMode ==
+                WallpaperSyncTargetMode.selectedDevices &&
+            remaining.isEmpty) {
+          next = next.copyWith(clearPendingLiveDesktop: true);
+        } else {
+          next = next.copyWith(
+            pendingLiveDesktop: PendingLiveDesktopOutbox(
+              assetId: currentPending.assetId,
+              assetPath: currentPending.assetPath,
+              sha256: currentPending.sha256,
+              targetMode: currentPending.targetMode,
+              targetDeviceIds: List.unmodifiable(remaining),
+              targetGroupIds: currentPending.targetGroupIds,
+              enqueuedAtUtc: currentPending.enqueuedAtUtc,
+              attempts: currentPending.attempts,
+            ),
+          );
+        }
+      }
+      return next;
+    });
+  }
+
   List<LanPeer> get onlinePairedLanPeers => _mesh.onlinePairedLanPeers;
 
   Future<List<Map<String, Object?>>> requestPeerFeedManifest({
@@ -451,7 +533,7 @@ class WallpaperSyncController extends ChangeNotifier {
   }
 
   Future<void> setLanEnabled(bool enabled) async {
-    await _updateState(_state.copyWith(lanEnabled: enabled), reconcile: true);
+    await _mutateState((s) => s.copyWith(lanEnabled: enabled), reconcile: true);
     if (enabled &&
         _pluginEnabled &&
         !_suspended &&
@@ -464,8 +546,8 @@ class WallpaperSyncController extends ChangeNotifier {
 
   Future<void> setCloudEnabled(bool enabled) async {
     if (!enabled) _runtime.inboundTasks.cancelCurrent();
-    await _updateState(
-      _state.copyWith(
+    await _mutateState(
+      (s) => s.copyWith(
         cloudEnabled: enabled,
         cloudEnabledExplicitlyDisabled: !enabled,
       ),
@@ -483,8 +565,8 @@ class WallpaperSyncController extends ChangeNotifier {
 
   Future<void> setReceiveEnabled(bool enabled) async {
     if (!enabled) _runtime.inboundTasks.cancelCurrent();
-    await _updateState(_state.copyWith(receiveEnabled: enabled));
-    _runtime.discovery.announceNow();
+    await _mutateState((s) => s.copyWith(receiveEnabled: enabled));
+    notifyRotationCapabilityChanged();
   }
 
   String? get localDeviceAlias => _state.localDeviceAlias;
@@ -493,34 +575,39 @@ class WallpaperSyncController extends ChangeNotifier {
     final trimmed = alias?.trim();
     final next = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
     if (next == _state.localDeviceAlias) return;
-    await _updateState(
-      next == null
-          ? _state.copyWith(clearLocalDeviceAlias: true)
-          : _state.copyWith(localDeviceAlias: next),
+    await _mutateState(
+      (s) => next == null
+          ? s.copyWith(clearLocalDeviceAlias: true)
+          : s.copyWith(localDeviceAlias: next),
     );
     _runtime.discovery.announceNow();
   }
 
-  Future<void> setAutoSendDesktop(bool enabled) =>
-      _updateState(_state.copyWith(autoSendDesktop: enabled));
+  Future<void> setAutoSendDesktop(bool enabled) async {
+    await _mutateState((s) => s.copyWith(autoSendDesktop: enabled));
+    notifyRotationCapabilityChanged();
+  }
 
   Future<void> setRespectManualOverride(bool enabled) =>
-      _updateState(_state.copyWith(respectManualOverride: enabled));
+      _mutateState((s) => s.copyWith(respectManualOverride: enabled));
 
   Future<void> setAutoApplyLive(bool enabled) =>
-      _updateState(_state.copyWith(autoApplyLive: enabled));
+      _mutateState((s) => s.copyWith(autoApplyLive: enabled));
 
-  Future<void> setSyncAutomaticRotation(bool enabled) =>
-      _updateState(_state.copyWith(syncAutomaticRotation: enabled));
+  Future<void> setSyncAutomaticRotation(bool enabled) async {
+    await _mutateState((s) => s.copyWith(syncAutomaticRotation: enabled));
+    notifyRotationCapabilityChanged();
+  }
 
   Future<void> setTargetMode(WallpaperSyncTargetMode mode) =>
-      _updateState(_state.copyWith(targetMode: mode));
+      _mutateState((s) => s.copyWith(targetMode: mode));
 
-  Future<void> setSelectedDeviceIds(Set<String> ids) =>
-      _updateState(_state.copyWith(selectedDeviceIds: List.unmodifiable(ids)));
+  Future<void> setSelectedDeviceIds(Set<String> ids) => _mutateState(
+    (s) => s.copyWith(selectedDeviceIds: List.unmodifiable(ids)),
+  );
 
   Future<void> setSelectedGroupIds(Set<String> ids) =>
-      _updateState(_state.copyWith(selectedGroupIds: List.unmodifiable(ids)));
+      _mutateState((s) => s.copyWith(selectedGroupIds: List.unmodifiable(ids)));
 
   Future<void> saveGroup(DeviceGroup group) => _directory.saveGroup(
     group,
@@ -582,13 +669,23 @@ class WallpaperSyncController extends ChangeNotifier {
     List<String>? targetGroupIds,
   }) async {
     if (assets.isEmpty) return const [];
-    return _sendAssets(
-      assets: assets,
-      intent: WallpaperSyncIntent.collectionCopy,
-      targetMode: targetMode ?? _state.targetMode,
-      targetDeviceIds: targetDeviceIds ?? _state.selectedDeviceIds,
-      targetGroupIds: targetGroupIds ?? _state.selectedGroupIds,
-    );
+    final mode = targetMode ?? _state.targetMode;
+    final deviceIds = targetDeviceIds ?? _state.selectedDeviceIds;
+    final groupIds = targetGroupIds ?? _state.selectedGroupIds;
+    final results = <SyncTransferRecord>[];
+    for (var start = 0; start < assets.length; start += maxSyncEventItems) {
+      final end = (start + maxSyncEventItems).clamp(0, assets.length);
+      results.addAll(
+        await _sendAssets(
+          assets: assets.sublist(start, end),
+          intent: WallpaperSyncIntent.collectionCopy,
+          targetMode: mode,
+          targetDeviceIds: deviceIds,
+          targetGroupIds: groupIds,
+        ),
+      );
+    }
+    return results;
   }
 
   Future<void> flushPendingOutbox() => _outbox.flush();
@@ -616,15 +713,16 @@ class WallpaperSyncController extends ChangeNotifier {
     }
   }
 
-  Future<CloudPollOutcome?> _pollCloudInternal({int waitSeconds = 0}) async {
+  Future<CloudPollOutcome> _pollCloudInternal({int waitSeconds = 0}) async {
     if (!_pluginEnabled ||
         _suspended ||
         !_state.cloudEnabled ||
         !_state.receiveEnabled ||
         _pollingCloud) {
-      return null;
+      return const CloudPollOutcome.skipped(Duration.zero);
     }
     _pollingCloud = true;
+    final stopwatch = Stopwatch()..start();
     final previousError = _lastError;
     try {
       final outcome = await _runtime.inbound.pollCloud(
@@ -633,10 +731,10 @@ class WallpaperSyncController extends ChangeNotifier {
       _lastError = null;
       return outcome;
     } on SyncCancelledException {
-      return null;
+      return CloudPollOutcome.skipped(stopwatch.elapsed);
     } on Object catch (error) {
       _lastError = error.toString();
-      return null;
+      return CloudPollOutcome.failed(stopwatch.elapsed);
     } finally {
       _pollingCloud = false;
       if (_lastError != previousError) {
@@ -705,12 +803,21 @@ class WallpaperSyncController extends ChangeNotifier {
     _safeNotify();
   }
 
-  Future<void> _updateState(
-    WallpaperSyncPersistedState next, {
+  Future<void> _mutateState(
+    WallpaperSyncPersistedState Function(WallpaperSyncPersistedState current)
+    transform, {
     bool reconcile = false,
   }) async {
-    _state = next;
-    await store.saveState(_state);
+    final write = _stateWrites.then((_) async {
+      final next = transform(_state);
+      _state = next;
+      await store.saveState(next);
+    });
+    _stateWrites = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    await write;
     if (reconcile) await _reconcile();
     _safeNotify();
   }
@@ -730,16 +837,17 @@ class WallpaperSyncController extends ChangeNotifier {
             _defaultLanBindPort == 0 &&
             _runtime.enableLanDiscovery &&
             (_state.lanPort == null || _state.lanPort == 0)) {
-          _state = _state.copyWith(lanPort: bound);
+          await _mutateState((s) {
+            if (s.lanPort != null && s.lanPort != 0) return s;
+            return s.copyWith(lanPort: bound);
+          });
           _runtime.syncConfiguredLanPort(bound);
-          await store.saveState(_state);
         }
       }
     } catch (_) {
-      _state = _state.copyWith(lanEnabled: false);
-      await store.saveState(_state);
       _lastError = 'lan_connection_setup_failed';
-      // Keep Cloud sync running even when LAN socket/TLS setup fails.
+      // Keep user's persisted lanEnabled preference intact while allowing Cloud
+      // sync to run when LAN socket/TLS setup fails transiently.
       try {
         await _runtime.reconcile(
           active: active,
@@ -759,8 +867,9 @@ class WallpaperSyncController extends ChangeNotifier {
     if (appliedSyncAtUtc != null) {
       _runtime.noteLiveDesktopEffectiveAt(appliedSyncAtUtc);
     }
-    return _updateState(
-      _state.recordProcessedEvent(eventId, appliedSyncAtUtc: appliedSyncAtUtc),
+    return _mutateState(
+      (s) =>
+          s.recordProcessedEvent(eventId, appliedSyncAtUtc: appliedSyncAtUtc),
     );
   }
 
@@ -768,8 +877,8 @@ class WallpaperSyncController extends ChangeNotifier {
     required String scope,
     required int cursor,
     required List<CloudInboxEntry> entries,
-  }) => _updateState(
-    _state.copyWith(
+  }) => _mutateState(
+    (s) => s.copyWith(
       cloudInboxScope: scope,
       cloudEventCursor: cursor,
       cloudInbox: entries,
@@ -790,6 +899,21 @@ class WallpaperSyncController extends ChangeNotifier {
     } finally {
       client.close(force: false);
     }
+  }
+
+  String _resolveInboundSourceLabel(String deviceId) {
+    for (final device in _cloudAuth?.devices ?? const <SyncDevice>[]) {
+      if (device.id == deviceId) {
+        final name = device.name.trim();
+        if (name.isNotEmpty) return name;
+      }
+    }
+    final peer = _directory.lookupPeer(deviceId);
+    if (peer != null) {
+      final name = peer.name.trim();
+      if (name.isNotEmpty) return name;
+    }
+    return 'Cloud ($deviceId)';
   }
 
   void _safeNotify() {

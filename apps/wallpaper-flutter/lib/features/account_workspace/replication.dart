@@ -21,7 +21,6 @@ final class AccountReplication extends ChangeNotifier {
   Timer? _timer;
   int _watchEpoch = 0;
   int _consecutiveFailures = 0;
-  DateTime? _suppressLocalUntil;
   Completer<void>? _syncCompleter;
   void Function()? _abortWatch;
   bool _started = false, _disposed = false, applyingRemote = false;
@@ -49,10 +48,6 @@ final class AccountReplication extends ChangeNotifier {
         session.coordinator == null) {
       return;
     }
-    if (_suppressLocalUntil case final until?
-        when DateTime.now().isBefore(until)) {
-      return;
-    }
     _timer?.cancel();
     _timer = Timer(delay, () => unawaited(synchronize()));
   }
@@ -67,10 +62,6 @@ final class AccountReplication extends ChangeNotifier {
         !preferences().enabled ||
         applyingRemote ||
         session.coordinator == null) {
-      return;
-    }
-    if (_suppressLocalUntil case final until?
-        when DateTime.now().isBefore(until)) {
       return;
     }
     if (_timer?.isActive ?? false) return;
@@ -213,9 +204,6 @@ final class AccountReplication extends ChangeNotifier {
       );
       lastSyncAt = result.completedAt;
       _consecutiveFailures = 0;
-      if (result.pulled > 0) {
-        _suppressLocalUntil = DateTime.now().add(const Duration(seconds: 2));
-      }
     } catch (failure) {
       _consecutiveFailures++;
       error = switch (failure) {
@@ -247,7 +235,6 @@ final class AccountReplication extends ChangeNotifier {
   void reset() {
     cancel();
     _consecutiveFailures = 0;
-    _suppressLocalUntil = null;
     lastSyncAt = null;
     error = null;
   }

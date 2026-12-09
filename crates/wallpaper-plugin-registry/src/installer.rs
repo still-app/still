@@ -10,7 +10,7 @@ use wallpaper_plugin_sdk::SourcePlugin;
 
 use crate::package::{
     MAX_I18N_BYTES, MAX_I18N_FILES, RegistryError, SourceDescriptor, parse_package_manifest,
-    safe_module_path, safe_package_path, valid_i18n_filename,
+    safe_module_path, safe_package_path, valid_i18n_filename, validate_plugin_id,
 };
 use crate::wasm::WasmSourcePlugin;
 
@@ -124,23 +124,24 @@ pub fn install_package_with_config(
         }
     };
 
+    let existing_dir = find_optional_installed_package_dir(plugins_root, &id)?;
     let destination = plugins_root.join(&id);
-    let updated = destination.exists();
+    let updated = existing_dir.is_some();
     let backup = temporary_root.join(format!("plugin-backup-{}-{nonce}", std::process::id()));
-    if updated {
-        fs::rename(&destination, &backup)?;
+    if let Some(prev_dir) = &existing_dir {
+        fs::rename(prev_dir, &backup)?;
     }
     if let Err(source) = fs::rename(&staging, &destination) {
-        if updated {
-            let _ = fs::rename(&backup, &destination);
+        if let Some(prev_dir) = &existing_dir {
+            let _ = fs::rename(&backup, prev_dir);
         }
         let _ = fs::remove_dir_all(&staging);
         return Err(RegistryError::Io(source));
     }
     if let Err(reason) = migrate(&staged_plugin) {
         let rollback = fs::rename(&destination, &staging).and_then(|_| {
-            if updated {
-                fs::rename(&backup, &destination)
+            if let Some(prev_dir) = &existing_dir {
+                fs::rename(&backup, prev_dir)
             } else {
                 Ok(())
             }
@@ -154,7 +155,7 @@ pub fn install_package_with_config(
         return Err(RegistryError::Configuration(reason));
     }
     if updated {
-        let _ = fs::remove_dir_all(&backup);
+        remove_dir_with_windows_retry(&backup);
     }
 
     Ok(PluginInstallResult {
@@ -181,18 +182,7 @@ pub fn uninstall_package_with_cleanup(
     temporary_root: &Path,
     cleanup: impl FnOnce(&SourceDescriptor) -> Result<(), String>,
 ) -> Result<PluginUninstallResult, RegistryError> {
-    if plugin_id.is_empty()
-        || plugin_id.len() > 128
-        || plugin_id == "."
-        || plugin_id == ".."
-        || !plugin_id.chars().all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
-        })
-    {
-        return Err(RegistryError::InvalidPackage(format!(
-            "invalid plugin id: {plugin_id}"
-        )));
-    }
+    validate_plugin_id(plugin_id)?;
     fs::create_dir_all(plugins_root)?;
     fs::create_dir_all(temporary_root)?;
 
@@ -238,10 +228,10 @@ pub fn uninstall_package_with_cleanup(
     })
 }
 
-fn find_installed_package_dir(
+fn find_optional_installed_package_dir(
     plugins_root: &Path,
     plugin_id: &str,
-) -> Result<PathBuf, RegistryError> {
+) -> Result<Option<PathBuf>, RegistryError> {
     let mut matches = Vec::new();
     let mut packages = fs::read_dir(plugins_root)?.collect::<Result<Vec<_>, _>>()?;
     packages.sort_by_key(|entry| entry.file_name());
@@ -261,14 +251,21 @@ fn find_installed_package_dir(
         }
     }
     match matches.len() {
-        0 => Err(RegistryError::InvalidPackage(format!(
-            "plugin is not installed: {plugin_id}"
-        ))),
-        1 => Ok(matches.pop().unwrap()),
+        0 => Ok(None),
+        1 => Ok(matches.pop()),
         _ => Err(RegistryError::InvalidPackage(format!(
             "duplicate plugin id {plugin_id}"
         ))),
     }
+}
+
+fn find_installed_package_dir(
+    plugins_root: &Path,
+    plugin_id: &str,
+) -> Result<PathBuf, RegistryError> {
+    find_optional_installed_package_dir(plugins_root, plugin_id)?.ok_or_else(|| {
+        RegistryError::InvalidPackage(format!("plugin is not installed: {plugin_id}"))
+    })
 }
 
 fn remove_dir_with_windows_retry(path: &Path) {

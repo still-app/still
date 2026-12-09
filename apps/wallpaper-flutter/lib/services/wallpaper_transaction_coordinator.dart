@@ -1,5 +1,6 @@
 import '../capabilities/wallpaper_actions.dart'
     show UnresolvedWallpaperTransactions;
+import 'core_library.dart';
 import 'wallpaper_transaction_store.dart';
 
 export '../capabilities/wallpaper_actions.dart'
@@ -170,8 +171,31 @@ final class WallpaperTransactionCoordinator {
     _remember(await store.commit(id));
   }
 
-  static String _normalizePath(String path) =>
-      path.trim().replaceAll('/', '\\').toLowerCase();
+  static String _normalizePath(String path) => canonicalLocalPath(path);
+
+  static bool _matchesObservedLockScreen(
+    WallpaperTransactionRecord record,
+    WallpaperRecoveryObservation observation,
+  ) {
+    final kind = record.intent['kind']?.toString() ?? '';
+    if (!kind.contains('lock_screen')) return false;
+    if (observation.driverIdentity != record.intent['driver_identity']) {
+      return false;
+    }
+    final observedRaw = observation.observation['lock_screen_image']
+        ?.toString();
+    if (observedRaw == null || observedRaw.isEmpty) return false;
+    final observed = _normalizePath(observedRaw);
+    final rawTargets = record.intent['targets'];
+    if (rawTargets is! List || rawTargets.isEmpty) return false;
+    for (final rawTarget in rawTargets) {
+      if (rawTarget is! Map) return false;
+      final expectedRaw = rawTarget['image_path']?.toString();
+      if (expectedRaw == null || expectedRaw.isEmpty) return false;
+      if (observed != _normalizePath(expectedRaw)) return false;
+    }
+    return true;
+  }
 
   static bool _matchesObservedDesktop(
     WallpaperTransactionRecord record,
@@ -273,7 +297,8 @@ final class WallpaperTransactionCoordinator {
         }
         if (record.state == WallpaperTransactionState.inDoubt) {
           observation ??= await observe();
-          if (_matchesObservedDesktop(record, observation)) {
+          if (_matchesObservedDesktop(record, observation) ||
+              _matchesObservedLockScreen(record, observation)) {
             record = await store.resolve(
               record.operationId,
               resolution: WallpaperTransactionResolution.confirmedApplied,
@@ -281,11 +306,24 @@ final class WallpaperTransactionCoordinator {
             );
             _remember(record);
           } else {
-            record = await store.resolve(
-              record.operationId,
-              resolution: WallpaperTransactionResolution.abandoned,
-            );
-            _remember(record);
+            final kind = record.intent['kind']?.toString() ?? '';
+            final driverChanged =
+                observation.driverIdentity != record.intent['driver_identity'];
+            final isLock = kind.contains('lock_screen');
+            final hasDesktopEvidence =
+                !isLock && observation.observation['kind'] != 'unavailable';
+            final hasLockEvidence =
+                isLock &&
+                observation.observation['lock_screen_image'] is String &&
+                (observation.observation['lock_screen_image'] as String)
+                    .isNotEmpty;
+            if (driverChanged || hasDesktopEvidence || hasLockEvidence) {
+              record = await store.resolve(
+                record.operationId,
+                resolution: WallpaperTransactionResolution.abandoned,
+              );
+              _remember(record);
+            }
           }
         }
         if (record.state == WallpaperTransactionState.nativeApplied) {

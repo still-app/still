@@ -7,6 +7,16 @@ use wallpaper_plugin_sdk::{
 
 use crate::package::{PluginPackageManifest, RegistryError};
 
+fn api_at_least(actual: &str, required: &str) -> bool {
+    matches!(
+        (
+            wallpaper_plugin_sdk::parse_semver(actual),
+            wallpaper_plugin_sdk::parse_semver(required),
+        ),
+        (Some(a), Some(r)) if a.0 == r.0 && a >= r
+    )
+}
+
 pub(crate) fn validate_description(
     package: &PluginPackageManifest,
     description: &PluginDescription,
@@ -68,20 +78,7 @@ pub(crate) fn validate_description(
             "a package must expose one plugin kind".into(),
         ));
     }
-    let kind = if description.widget.is_some() {
-        "widget"
-    } else if description.text_processor.is_some() {
-        "text_processor"
-    } else if description.content_policy.is_some() {
-        "content_policy"
-    } else if description.image_processor.is_some() {
-        "image_processor"
-    } else if description.ui.is_some() && description.capabilities == SourceCapabilities::default()
-    {
-        "utility"
-    } else {
-        "source"
-    };
+    let kind = description.kind().as_str();
     if description.config_schema.fields.iter().any(|field| {
         matches!(
             field.kind,
@@ -96,22 +93,7 @@ pub(crate) fn validate_description(
     if let Some(ui) = &description.ui {
         let required = ui.minimum_api_version(&description.config_schema);
         if !wallpaper_plugin_sdk::supports_native_ui_api(&package.api_version)
-            || (required == wallpaper_plugin_sdk::PLUGIN_UI_REGIONS_API_VERSION
-                && package.api_version == wallpaper_plugin_sdk::PLUGIN_UI_API_VERSION)
-            || (required == wallpaper_plugin_sdk::PLUGIN_UI_COLLECTIONS_API_VERSION
-                && !matches!(
-                    package.api_version.as_str(),
-                    wallpaper_plugin_sdk::PLUGIN_UI_COLLECTIONS_API_VERSION
-                        | wallpaper_plugin_sdk::CONTENT_MEMBERSHIP_API_VERSION
-                        | wallpaper_plugin_sdk::WIDGET_API_VERSION
-                        | wallpaper_plugin_sdk::WIDGET_TEXT_INPUT_API_VERSION
-                ))
-            || (required == wallpaper_plugin_sdk::WIDGET_API_VERSION
-                && !matches!(
-                    package.api_version.as_str(),
-                    wallpaper_plugin_sdk::WIDGET_API_VERSION
-                        | wallpaper_plugin_sdk::WIDGET_TEXT_INPUT_API_VERSION
-                ))
+            || !api_at_least(&package.api_version, required)
         {
             return Err(RegistryError::InvalidPackage(format!(
                 "This native UI requires plugin API {required} or a compatible later version"
@@ -132,16 +114,18 @@ pub(crate) fn validate_description(
     }
     if let Some(widget) = &description.widget {
         if !widget.text_inputs.is_empty()
-            && package.api_version != wallpaper_plugin_sdk::WIDGET_TEXT_INPUT_API_VERSION
+            && !api_at_least(
+                &package.api_version,
+                wallpaper_plugin_sdk::WIDGET_TEXT_INPUT_API_VERSION,
+            )
         {
             return Err(RegistryError::InvalidPackage(
                 "Widget text inputs require API 1.13.0".into(),
             ));
         }
-        if !matches!(
-            package.api_version.as_str(),
-            wallpaper_plugin_sdk::WIDGET_API_VERSION
-                | wallpaper_plugin_sdk::WIDGET_TEXT_INPUT_API_VERSION
+        if !api_at_least(
+            &package.api_version,
+            wallpaper_plugin_sdk::WIDGET_API_VERSION,
         ) || description.capabilities != SourceCapabilities::default()
             || !description.manifest.allowed_hosts.is_empty()
         {
@@ -154,15 +138,9 @@ pub(crate) fn validate_description(
             .map_err(|error| RegistryError::InvalidPackage(error.to_string()))?;
     }
     if let Some(processor) = &description.text_processor
-        && (!matches!(
-            package.api_version.as_str(),
-            wallpaper_plugin_sdk::TEXT_PROCESSING_API_VERSION
-                | wallpaper_plugin_sdk::PLUGIN_UI_API_VERSION
-                | wallpaper_plugin_sdk::PLUGIN_UI_REGIONS_API_VERSION
-                | wallpaper_plugin_sdk::PLUGIN_UI_COLLECTIONS_API_VERSION
-                | wallpaper_plugin_sdk::CONTENT_MEMBERSHIP_API_VERSION
-                | wallpaper_plugin_sdk::WIDGET_API_VERSION
-                | wallpaper_plugin_sdk::WIDGET_TEXT_INPUT_API_VERSION
+        && (!api_at_least(
+            &package.api_version,
+            wallpaper_plugin_sdk::TEXT_PROCESSING_API_VERSION,
         ) || processor.operations != [TextOperation::Translate]
             || processor.transports != [TextTransport::OpenaiChat]
             || description.capabilities != SourceCapabilities::default()
@@ -173,15 +151,9 @@ pub(crate) fn validate_description(
         ));
     }
     if let Some(policy) = &description.content_policy {
-        if !matches!(
-            package.api_version.as_str(),
-            wallpaper_plugin_sdk::CONTENT_POLICY_API_VERSION
-                | wallpaper_plugin_sdk::PLUGIN_UI_API_VERSION
-                | wallpaper_plugin_sdk::PLUGIN_UI_REGIONS_API_VERSION
-                | wallpaper_plugin_sdk::PLUGIN_UI_COLLECTIONS_API_VERSION
-                | wallpaper_plugin_sdk::CONTENT_MEMBERSHIP_API_VERSION
-                | wallpaper_plugin_sdk::WIDGET_API_VERSION
-                | wallpaper_plugin_sdk::WIDGET_TEXT_INPUT_API_VERSION
+        if !api_at_least(
+            &package.api_version,
+            wallpaper_plugin_sdk::CONTENT_POLICY_API_VERSION,
         ) || policy.scopes.is_empty()
             || policy.controls.is_empty()
             || policy.controls.len() > 16
@@ -217,15 +189,9 @@ pub(crate) fn validate_description(
     }
     if let Some(processor) = &description.image_processor {
         if let Some(enhancement) = &processor.enhancement {
-            if !matches!(
-                package.api_version.as_str(),
-                wallpaper_plugin_sdk::IMAGE_ENHANCEMENT_API_VERSION
-                    | wallpaper_plugin_sdk::PLUGIN_UI_API_VERSION
-                    | wallpaper_plugin_sdk::PLUGIN_UI_REGIONS_API_VERSION
-                    | wallpaper_plugin_sdk::PLUGIN_UI_COLLECTIONS_API_VERSION
-                    | wallpaper_plugin_sdk::CONTENT_MEMBERSHIP_API_VERSION
-                    | wallpaper_plugin_sdk::WIDGET_API_VERSION
-                    | wallpaper_plugin_sdk::WIDGET_TEXT_INPUT_API_VERSION
+            if !api_at_least(
+                &package.api_version,
+                wallpaper_plugin_sdk::IMAGE_ENHANCEMENT_API_VERSION,
             ) || enhancement.resources.len() > 8
                 || enhancement.models.len() > 16
                 || enhancement.modes.is_empty()

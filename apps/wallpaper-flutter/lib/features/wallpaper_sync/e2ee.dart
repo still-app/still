@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -95,6 +96,8 @@ class SyncE2eeException implements Exception {
 
 /// Encrypts [source] into [target] using RFC 8439 ChaCha20-Poly1305 AEAD.
 /// When [passphrase] is non-empty, wraps the random per-blob key with PBKDF2.
+/// Offloads CPU-intensive AEAD + 100k PBKDF2 derivation onto a background isolate
+/// when [random] is omitted.
 Future<SyncBlobE2eeEnvelope> encryptFileForRelay({
   required File source,
   required File target,
@@ -102,11 +105,35 @@ Future<SyncBlobE2eeEnvelope> encryptFileForRelay({
   String? passphrase,
   Random? random,
 }) async {
-  final rng = random ?? Random.secure();
   final plaintext = await source.readAsBytes();
   if (plaintext.isEmpty || plaintext.length > maxSyncedWallpaperBytes) {
     throw const SyncE2eeException('invalid_plaintext_size');
   }
+  final encrypted = random != null
+      ? _encryptPlaintextBytes(
+          plaintext: plaintext,
+          plaintextSha256: plaintextSha256,
+          passphrase: passphrase,
+          random: random,
+        )
+      : await Isolate.run(
+          () => _encryptPlaintextBytes(
+            plaintext: plaintext,
+            plaintextSha256: plaintextSha256,
+            passphrase: passphrase,
+          ),
+        );
+  await target.writeAsBytes(encrypted.sealed, flush: true);
+  return encrypted.envelope;
+}
+
+({Uint8List sealed, SyncBlobE2eeEnvelope envelope}) _encryptPlaintextBytes({
+  required Uint8List plaintext,
+  required String plaintextSha256,
+  String? passphrase,
+  Random? random,
+}) {
+  final rng = random ?? Random.secure();
   final blobKey = _randomBytes(32, rng);
   final nonce = _randomBytes(12, rng);
   final aad = utf8.encode(
@@ -118,7 +145,6 @@ Future<SyncBlobE2eeEnvelope> encryptFileForRelay({
     plaintext: plaintext,
     aad: aad,
   );
-  await target.writeAsBytes(sealed, flush: true);
   final cipherSha = sha256.convert(sealed).toString().toLowerCase();
 
   final trimmedPass = passphrase?.trim();
@@ -137,25 +163,46 @@ Future<SyncBlobE2eeEnvelope> encryptFileForRelay({
       plaintext: blobKey,
       aad: utf8.encode('still-e2ee-keywrap-v1'),
     );
-    return SyncBlobE2eeEnvelope(
-      alg: e2eeAlgPassphraseWrapped,
-      nonceB64: _b64Encode(nonce),
-      cipherSha256: cipherSha,
-      cipherBytes: sealed.length,
-      wrappedKeyB64: _b64Encode(wrapped),
-      wrapSaltB64: _b64Encode(salt),
-      wrapNonceB64: _b64Encode(wrapNonce),
+    return (
+      sealed: sealed,
+      envelope: SyncBlobE2eeEnvelope(
+        alg: e2eeAlgPassphraseWrapped,
+        nonceB64: _b64Encode(nonce),
+        cipherSha256: cipherSha,
+        cipherBytes: sealed.length,
+        wrappedKeyB64: _b64Encode(wrapped),
+        wrapSaltB64: _b64Encode(salt),
+        wrapNonceB64: _b64Encode(wrapNonce),
+      ),
     );
   }
 
-  return SyncBlobE2eeEnvelope(
-    alg: e2eeAlgDirect,
-    nonceB64: _b64Encode(nonce),
-    cipherSha256: cipherSha,
-    cipherBytes: sealed.length,
-    keyB64: _b64Encode(blobKey),
+  return (
+    sealed: sealed,
+    envelope: SyncBlobE2eeEnvelope(
+      alg: e2eeAlgDirect,
+      nonceB64: _b64Encode(nonce),
+      cipherSha256: cipherSha,
+      cipherBytes: sealed.length,
+      keyB64: _b64Encode(blobKey),
+    ),
   );
 }
+
+/// Isolate-offloaded counterpart to [decryptBytesFromRelay].
+Future<Uint8List> decryptBytesFromRelayAsync({
+  required Uint8List encryptedBytes,
+  required String plaintextSha256,
+  required SyncBlobE2eeEnvelope envelope,
+  String? passphrase,
+}) => Isolate.run(
+  () => decryptBytesFromRelay(
+    encryptedBytes: encryptedBytes,
+    plaintextSha256: plaintextSha256,
+    envelope: envelope,
+    passphrase: passphrase,
+  ),
+);
 
 /// Verifies [envelope.cipherSha256], decrypts [encryptedBytes], and returns the
 /// authenticated plaintext bytes.

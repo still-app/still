@@ -124,6 +124,26 @@ void main() {
   });
 
   test(
+    'propagates FileSystemException without quarantining valid path',
+    () async {
+      await paths.ensureLayout();
+      final blockedDir = Directory(paths.stateFile)
+        ..createSync(recursive: true);
+      expect(blockedDir.existsSync(), isTrue);
+
+      await expectLater(
+        repository.loadState(),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(blockedDir.existsSync(), isTrue);
+      expect(
+        root.listSync().where((e) => e.path.contains('state.json.corrupt-')),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'moving portable state updates owned history paths and file URIs',
     () async {
       final original = root.path;

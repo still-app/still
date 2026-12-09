@@ -106,7 +106,7 @@ class WallpaperSyncOutboundOutbox {
     required this.hasAvailableTransport,
     required this.listAssets,
     required this.state,
-    required this.updateState,
+    required this.mutateState,
     required this.sendLiveAsset,
     required this.onChanged,
     required DateTime Function() clock,
@@ -118,7 +118,10 @@ class WallpaperSyncOutboundOutbox {
   final bool Function() hasAvailableTransport;
   final List<WallpaperAsset> Function() listAssets;
   final WallpaperSyncPersistedState Function() state;
-  final Future<void> Function(WallpaperSyncPersistedState next) updateState;
+  final Future<void> Function(
+    WallpaperSyncPersistedState Function(WallpaperSyncPersistedState current),
+  )
+  mutateState;
   final OutboundLiveSendCallback sendLiveAsset;
   final void Function() onChanged;
   final DateTime Function() _clock;
@@ -218,21 +221,20 @@ class WallpaperSyncOutboundOutbox {
           record.transferPhase != SyncTransferPhase.failed) {
         return false;
       }
-      final reason = (record.reason ?? '').toLowerCase();
-      return reason.contains('local_file_requires_lan_or_byos') ||
-          reason.contains('local_file_requires_lan_or_self_hosted') ||
-          reason.contains('blob_quota_exceeded') ||
-          reason.contains('blob quota') ||
-          reason.contains('quota exceeded') ||
-          reason.contains('quota_exceeded') ||
-          reason.contains('payload_too_large') ||
-          reason.contains('http 413') ||
-          reason.contains('sync_entitlement_required') ||
-          reason.contains('device_limit_reached') ||
-          reason.contains('bad_request') ||
-          reason.contains('402') ||
-          reason.contains('403') ||
-          reason.contains('413');
+      if (const {400, 402, 403, 413, 422}.contains(record.httpStatus)) {
+        return true;
+      }
+      final code = record.errorCode?.toLowerCase();
+      return const {
+        'local_file_requires_lan_or_byos',
+        'local_file_requires_lan_or_self_hosted',
+        'blob_quota_exceeded',
+        'quota_exceeded',
+        'payload_too_large',
+        'sync_entitlement_required',
+        'device_limit_reached',
+        'bad_request',
+      }.contains(code);
     }
 
     final anyFailedOrPaused = results.any(
@@ -272,7 +274,7 @@ class WallpaperSyncOutboundOutbox {
       if (currentPending != null && matchesCurrentPending) {
         _retryTimer?.cancel();
         _retryTimer = null;
-        await updateState(state().copyWith(clearPendingLiveDesktop: true));
+        await mutateState((s) => s.copyWith(clearPendingLiveDesktop: true));
       }
       return;
     }
@@ -293,7 +295,7 @@ class WallpaperSyncOutboundOutbox {
       enqueuedAtUtc: _clock().toUtc(),
       attempts: nextAttempts,
     );
-    await updateState(state().copyWith(pendingLiveDesktop: outbox));
+    await mutateState((s) => s.copyWith(pendingLiveDesktop: outbox));
     scheduleFlush(_backoffForAttempt(nextAttempts));
   }
 
@@ -315,7 +317,7 @@ class WallpaperSyncOutboundOutbox {
 
     final asset = _resolveAsset(pending);
     if (asset == null || !await File(asset.assetPath).exists()) {
-      await updateState(state().copyWith(clearPendingLiveDesktop: true));
+      await mutateState((s) => s.copyWith(clearPendingLiveDesktop: true));
       return;
     }
     if (!hasAvailableTransport()) {
@@ -342,8 +344,8 @@ class WallpaperSyncOutboundOutbox {
           latestPending.enqueuedAtUtc == pending.enqueuedAtUtc;
       if (!_disposed && stillSameEntry) {
         final nextAttempts = pending.attempts + 1;
-        await updateState(
-          state().copyWith(
+        await mutateState(
+          (s) => s.copyWith(
             pendingLiveDesktop: pending.withAttempts(nextAttempts),
           ),
         );

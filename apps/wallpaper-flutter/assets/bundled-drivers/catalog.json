@@ -4,12 +4,12 @@
     {
       "id": "org.still.platform.windows",
       "version": "0.2.0",
-      "fingerprint": "d432bf3bb5ecc1beabf7511c6c88d2ce6150b8be117dd11678705f5fc02e0adb",
+      "fingerprint": "9f44da14a29925cdb55567fe41fb96c69a91e7899090113d719a41ac47dacda8",
       "executable": "driver.exe",
       "assetPrefix": "packages/org.still.platform.windows__",
       "files": {
         "LICENSE": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172",
-        "driver.exe": "594503d814a20fcf34f806b8af2c33d5ec33c15688b60e76ebdd8655991c0ab7",
+        "driver.exe": "eec26399cc1d9710d3a95b1cba2837a7b7d988bc022d71598b9e257a5a9f913d",
         "driver.json": "78643fd0ff72362843969f98f6d6f6c96d57348abf10ff85504525ad0620f9cb"
       }
     }
