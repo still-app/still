@@ -571,6 +571,284 @@ void main() {
     });
     expect(info.socialProviders, ['google', 'apple']);
   });
+
+  group('PortableOidcSyncService.reconcileDevices', () {
+    Future<HttpServer> startMockCloud({
+      required Map<String, Map<String, Object?>> devicesById,
+      required List<({String method, String deviceId, bool? reactivate})> ops,
+    }) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      unawaited(
+        server.forEach((request) async {
+          final path = request.uri.path;
+          final raw = await utf8.decoder.bind(request).join();
+          request.response.headers.contentType = ContentType.json;
+          if (request.method == 'GET' && path == '/v1/devices') {
+            request.response.statusCode = 200;
+            request.response.write(jsonEncode(devicesById.values.toList()));
+          } else if (request.method == 'PUT' &&
+              path.startsWith('/v1/devices/')) {
+            final id = Uri.decodeComponent(path.substring('/v1/devices/'.length));
+            final body = jsonDecode(raw) as Map<String, Object?>;
+            final reactivate = body['reactivate'] == true;
+            ops.add((method: 'PUT', deviceId: id, reactivate: reactivate));
+            final existing = devicesById[id];
+            if (existing != null &&
+                existing['revokedAt'] != null &&
+                !reactivate) {
+              request.response.statusCode = HttpStatus.forbidden;
+              request.response.write(
+                jsonEncode({
+                  'error': {'code': 'forbidden', 'message': 'revoked'},
+                }),
+              );
+            } else {
+              final next = {
+                'deviceId': id,
+                'name': body['name'],
+                'platform': body['platform'],
+                'clientVersion': body['clientVersion'],
+                'createdAt': '2026-12-09T00:00:00Z',
+                'lastSeenAt': '2026-12-09T10:00:00Z',
+                'revokedAt': null,
+                if (body['p2pMetadata'] != null)
+                  'p2pMetadata': body['p2pMetadata'],
+              };
+              devicesById[id] = next;
+              request.response.statusCode = 200;
+              request.response.write(jsonEncode(next));
+            }
+          } else if (request.method == 'DELETE' &&
+              path.startsWith('/v1/devices/')) {
+            final id = Uri.decodeComponent(path.substring('/v1/devices/'.length));
+            ops.add((method: 'DELETE', deviceId: id, reactivate: null));
+            final existing = devicesById[id];
+            if (existing == null) {
+              request.response.statusCode = HttpStatus.notFound;
+            } else {
+              devicesById[id] = {
+                ...existing,
+                'revokedAt': '2026-12-09T10:05:00Z',
+              };
+              request.response.statusCode = HttpStatus.noContent;
+            }
+          } else {
+            request.response.statusCode = HttpStatus.notFound;
+          }
+          await request.response.close();
+        }),
+      );
+      return server;
+    }
+
+    Future<void> seedConfigAndSession(int port) async {
+      final base = 'http://127.0.0.1:$port';
+      await File(paths.syncConfigurationFile).writeAsString(
+        jsonEncode({
+          'schemaVersion': 1,
+          'authMode': 'password',
+          'cloudBaseUrl': base,
+          'allowInsecurePrivateNetwork': true,
+        }),
+      );
+      await File(paths.syncSessionFile).writeAsString(
+        jsonEncode({
+          'schemaVersion': 1,
+          'data': {
+            'accessToken': 'access-1',
+            'refreshToken': 'refresh-1',
+            'expiresAt': '2099-01-01T00:00:00Z',
+            'account': {'accountId': 'acct-1', 'displayName': 'owner@test'},
+          },
+        }),
+      );
+    }
+
+    test(
+      'in-place upgrade from legacy UUIDv4 registers canonical UUIDv5 without reactivate, revokes superseded UUIDv4, and preserves peer devices',
+      () async {
+        const legacyId = '15ad3e80-e017-4b91-aa7b-237d612b8b8d';
+        const canonicalId = 'd9d30b77-ea76-5c4b-adf5-8b6d5378ce27';
+        const peerMacId = '941d8c9d-5314-5cf2-986e-2d64f175545f';
+
+        await File(paths.syncDeviceFile).writeAsString(
+          jsonEncode({'schemaVersion': 1, 'deviceId': legacyId}),
+        );
+        final devicesById = <String, Map<String, Object?>>{
+          legacyId: {
+            'deviceId': legacyId,
+            'name': 'OTHER-NAME',
+            'platform': Platform.operatingSystem,
+            'clientVersion': '0.1.4',
+            'lastSeenAt': '2026-12-08T10:00:00Z',
+            'revokedAt': null,
+          },
+          peerMacId: {
+            'deviceId': peerMacId,
+            'name': 'MacBook',
+            'platform': 'macos',
+            'clientVersion': '0.1.5',
+            'lastSeenAt': '2026-12-09T09:00:00Z',
+            'revokedAt': null,
+          },
+        };
+        final ops = <({String method, String deviceId, bool? reactivate})>[];
+        final server = await startMockCloud(devicesById: devicesById, ops: ops);
+        await seedConfigAndSession(server.port);
+
+        final service = PortableOidcSyncService(
+          paths: paths,
+          hardwareDeviceIdProvider: () => canonicalId,
+        );
+        expect(service.deviceId, canonicalId);
+        final storedBefore =
+            jsonDecode(await File(paths.syncDeviceFile).readAsString())
+                as Map<String, Object?>;
+        expect(storedBefore['supersededDeviceId'], legacyId);
+
+        final reconciled = await service.reconcileDevices();
+        expect(
+          ops.where((o) => o.method == 'PUT').single,
+          (method: 'PUT', deviceId: canonicalId, reactivate: false),
+        );
+        expect(
+          ops.where((o) => o.method == 'DELETE').map((o) => o.deviceId),
+          [legacyId],
+        );
+        expect(devicesById[canonicalId]?['revokedAt'], isNull);
+        expect(devicesById[legacyId]?['revokedAt'], isNotNull);
+        expect(devicesById[peerMacId]?['revokedAt'], isNull);
+        expect(reconciled.where((d) => !d.revoked).map((d) => d.id).toSet(), {
+          canonicalId,
+          peerMacId,
+        });
+
+        final storedAfter =
+            jsonDecode(await File(paths.syncDeviceFile).readAsString())
+                as Map<String, Object?>;
+        expect(storedAfter.containsKey('supersededDeviceId'), isFalse);
+      },
+    );
+
+    test(
+      'already-overwritten UUIDv5 reconciles missing registration and revokes legacy UUIDv4 duplicates matching local cert or hostname while keeping other hosts',
+      () async {
+        const canonicalId = 'd9d30b77-ea76-5c4b-adf5-8b6d5378ce27';
+        const hostDupId = '763673fb-bc30-4196-97b7-ae7c0a289b12';
+        const certDupId = 'aaaa1111-2222-4333-8444-555566667777';
+        const otherV4Id = 'bbbb1111-2222-4333-8444-555566667777';
+        const peerV5Id = '941d8c9d-5314-5cf2-986e-2d64f175545f';
+        final localCert = '0' * 64;
+
+        await File(paths.syncDeviceFile).writeAsString(
+          jsonEncode({'schemaVersion': 1, 'deviceId': canonicalId}),
+        );
+        await File(
+          '${paths.permissions}${Platform.pathSeparator}wallpaper-sync-peers.json',
+        ).writeAsString(
+          jsonEncode({'schemaVersion': 1, 'localCertificateSha256': localCert}),
+        );
+
+        final devicesById = <String, Map<String, Object?>>{
+          hostDupId: {
+            'deviceId': hostDupId,
+            'name': Platform.localHostname,
+            'platform': Platform.operatingSystem,
+            'clientVersion': '0.1.5',
+            'lastSeenAt': '2026-12-09T09:00:00Z',
+            'revokedAt': null,
+          },
+          certDupId: {
+            'deviceId': certDupId,
+            'name': 'Renamed Old Entry',
+            'platform': Platform.operatingSystem,
+            'clientVersion': '0.1.5',
+            'lastSeenAt': '2026-12-08T09:00:00Z',
+            'revokedAt': null,
+            'p2pMetadata': {'certificateSha256': localCert},
+          },
+          otherV4Id: {
+            'deviceId': otherV4Id,
+            'name': 'TOTALLY-DIFFERENT-HOST',
+            'platform': Platform.operatingSystem,
+            'clientVersion': '0.1.4',
+            'lastSeenAt': '2026-12-07T09:00:00Z',
+            'revokedAt': null,
+            'p2pMetadata': {'certificateSha256': 'f' * 64},
+          },
+          peerV5Id: {
+            'deviceId': peerV5Id,
+            'name': Platform.localHostname,
+            'platform': Platform.operatingSystem,
+            'clientVersion': '0.1.5',
+            'lastSeenAt': '2026-12-09T09:00:00Z',
+            'revokedAt': null,
+          },
+        };
+        final ops = <({String method, String deviceId, bool? reactivate})>[];
+        final server = await startMockCloud(devicesById: devicesById, ops: ops);
+        await seedConfigAndSession(server.port);
+
+        final service = PortableOidcSyncService(
+          paths: paths,
+          hardwareDeviceIdProvider: () => canonicalId,
+        );
+        final reconciled = await service.reconcileDevices();
+        expect(devicesById[canonicalId]?['revokedAt'], isNull);
+        expect(devicesById[hostDupId]?['revokedAt'], isNotNull);
+        expect(devicesById[certDupId]?['revokedAt'], isNotNull);
+        expect(devicesById[otherV4Id]?['revokedAt'], isNull);
+        expect(devicesById[peerV5Id]?['revokedAt'], isNull);
+        expect(reconciled.where((d) => !d.revoked).map((d) => d.id).toSet(), {
+          canonicalId,
+          otherV4Id,
+          peerV5Id,
+        });
+      },
+    );
+
+    test(
+      'explicitly revoked canonical UUIDv5 throws forbidden reauthorizationRequired without silent reactivation',
+      () async {
+        const canonicalId = 'd9d30b77-ea76-5c4b-adf5-8b6d5378ce27';
+        await File(paths.syncDeviceFile).writeAsString(
+          jsonEncode({'schemaVersion': 1, 'deviceId': canonicalId}),
+        );
+        final devicesById = <String, Map<String, Object?>>{
+          canonicalId: {
+            'deviceId': canonicalId,
+            'name': Platform.localHostname,
+            'platform': Platform.operatingSystem,
+            'clientVersion': '0.1.5',
+            'lastSeenAt': '2026-12-09T09:00:00Z',
+            'revokedAt': '2026-12-09T10:00:00Z',
+          },
+        };
+        final ops = <({String method, String deviceId, bool? reactivate})>[];
+        final server = await startMockCloud(devicesById: devicesById, ops: ops);
+        await seedConfigAndSession(server.port);
+
+        final service = PortableOidcSyncService(
+          paths: paths,
+          hardwareDeviceIdProvider: () => canonicalId,
+        );
+        await expectLater(
+          service.reconcileDevices(),
+          throwsA(
+            isA<SyncServiceException>()
+                .having((e) => e.statusCode, 'statusCode', HttpStatus.forbidden)
+                .having(
+                  (e) => e.reauthorizationRequired,
+                  'reauthorizationRequired',
+                  isTrue,
+                ),
+          ),
+        );
+        expect(ops, isEmpty);
+      },
+    );
+  });
 }
 
 Future<void> _completeLoopbackAuthorization(Uri authorizationUri) async {

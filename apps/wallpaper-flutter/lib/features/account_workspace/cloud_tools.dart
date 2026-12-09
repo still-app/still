@@ -9,6 +9,7 @@ final class AccountCloudTools extends ChangeNotifier {
   AccountCloudTools({required this.session, this.onNotice});
   final AccountSession session;
   final void Function(String, Map<String, Object?>)? onNotice;
+  List<SyncDevice> allDevices = const [];
   List<SyncDevice> devices = const [];
   String? devicesError, accountError, accountNotice, billingError;
   CloudBillingStatus? billing;
@@ -23,6 +24,7 @@ final class AccountCloudTools extends ChangeNotifier {
   };
 
   void _setDevices(List<SyncDevice> value) {
+    allDevices = List.unmodifiable(value);
     devices = List.unmodifiable(
       value.where((device) => !device.revoked).toList()
         ..sort((a, b) => b.lastSeenAt.compareTo(a.lastSeenAt)),
@@ -79,7 +81,11 @@ final class AccountCloudTools extends ChangeNotifier {
       final service = session.service;
       if (service is SyncDataService) {
         try {
-          _setDevices(await service.listDevices());
+          _setDevices(
+            service is PortableOidcSyncService
+                ? await service.reconcileDevices()
+                : await service.listDevices(),
+          );
           devicesError = null;
         } catch (failure) {
           devicesError = failure is SyncServiceException
@@ -104,7 +110,11 @@ final class AccountCloudTools extends ChangeNotifier {
     final service = session.service;
     if (service is! SyncDataService) return;
     await _run('devices', 'device_list_failed', () async {
-      _setDevices(await service.listDevices());
+      _setDevices(
+        service is PortableOidcSyncService
+            ? await service.reconcileDevices()
+            : await service.listDevices(),
+      );
     });
   }
 
@@ -119,7 +129,22 @@ final class AccountCloudTools extends ChangeNotifier {
     try {
       return await _run('devices', 'device_revoke_failed', () async {
         await service.revokeDevice(id);
-        _setDevices(devices.where((device) => device.id != id).toList());
+        final updated = [
+          for (final d in allDevices)
+            if (d.id == id)
+              SyncDevice(
+                id: d.id,
+                name: d.name,
+                platform: d.platform,
+                clientVersion: d.clientVersion,
+                lastSeenAt: d.lastSeenAt,
+                revoked: true,
+                p2pMetadata: d.p2pMetadata,
+              )
+            else
+              d,
+        ];
+        _setDevices(updated);
       });
     } finally {
       _revoking = null;
@@ -214,6 +239,7 @@ final class AccountCloudTools extends ChangeNotifier {
   }
 
   void clear() {
+    allDevices = const [];
     devices = const [];
     devicesError = null;
     _revoking = null;

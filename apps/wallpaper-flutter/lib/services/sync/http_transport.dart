@@ -121,6 +121,8 @@ class SyncHttpTransport {
     );
   }
 
+  String deviceName() => _deviceName();
+
   String _deviceName() {
     try {
       final value = Platform.localHostname.trim();

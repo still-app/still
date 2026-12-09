@@ -118,6 +118,7 @@ final class AccountWorkspaceController extends ChangeNotifier {
   String? get syncPlanName => _session.account?.planName;
   DateTime? get lastSyncAt => _replication.lastSyncAt;
   int get syncDeviceCount => syncDevices.length;
+  List<SyncDevice> get allSyncDevices => signedIn ? _tools.allDevices : const [];
   List<SyncDevice> get syncDevices => signedIn ? _tools.devices : const [];
   bool get syncDevicesBusy => _tools.devicesBusy;
   String? get syncDevicesError => _tools.devicesError;

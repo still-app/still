@@ -80,6 +80,17 @@ final class PortableOidcSyncService
     _deviceId = _store.loadOrCreateDeviceIdSync();
   }
 
+  static final _legacyUuidV4Pattern = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+
+  static bool _isGenericDeviceName(String name) =>
+      name.isEmpty ||
+      name == 'localhost' ||
+      name == 'localhost.localdomain' ||
+      name.startsWith('still ');
+
   static const configurationSchemaVersion =
       SyncPortableStore.configurationSchemaVersion;
   static const sessionSchemaVersion = SyncPortableStore.sessionSchemaVersion;
@@ -280,6 +291,7 @@ final class PortableOidcSyncService
       reactivate: true,
     );
     await _store.writeSession(hydrated);
+    await reconcileDevices().catchError((Object _) => const <SyncDevice>[]);
     return hydrated.account;
   }
 
@@ -406,8 +418,63 @@ final class PortableOidcSyncService
     );
   }
 
-  Future<void> publishDeviceP2pMetadata(Map<String, Object?> metadata) async {
-    if (!available) return;
+  /// Reconciles cloud registration for the current deterministic device ID:
+  /// refuses to silently revive a revoked device, ensures the canonical ID is
+  /// registered when missing, and revokes legacy UUIDv4 self-duplicates left
+  /// behind by older versions on this machine.
+  Future<List<SyncDevice>> reconcileDevices() async {
+    var devices = await listDevices();
+    final current = devices.where((d) => d.id == _deviceId).firstOrNull;
+    if (current != null && current.revoked) {
+      throw const SyncServiceException(
+        'device_revoked',
+        statusCode: HttpStatus.forbidden,
+        reauthorizationRequired: true,
+      );
+    }
+    var mutated = false;
+    if (current == null) {
+      await _registerCurrentDevice(reactivate: false);
+      mutated = true;
+    }
+
+    final superseded = _store.supersededDeviceId;
+    final localCert = _store.readLocalLanCertificateSha256Sync();
+    final localHost = _transport.deviceName().trim().toLowerCase();
+    final localPlatform = Platform.operatingSystem.toLowerCase();
+
+    for (final d in devices) {
+      if (d.revoked || d.id == _deviceId) continue;
+      final rawCertPin = d.p2pMetadata?['certificateSha256'];
+      final certPin =
+          rawCertPin is String && rawCertPin.trim().isNotEmpty
+          ? rawCertPin.trim().toLowerCase()
+          : null;
+      final isLegacySelfDuplicate =
+          (superseded != null && d.id == superseded) ||
+          (_legacyUuidV4Pattern.hasMatch(d.id) &&
+              d.platform.trim().toLowerCase() == localPlatform &&
+              ((localCert != null && certPin == localCert) ||
+                  (!_isGenericDeviceName(localHost) &&
+                      d.name.trim().toLowerCase() == localHost)));
+      if (!isLegacySelfDuplicate) continue;
+      try {
+        await revokeDevice(d.id);
+        mutated = true;
+      } on SyncServiceException catch (error) {
+        if (error.statusCode != HttpStatus.notFound) rethrow;
+      }
+    }
+    if (superseded != null) {
+      await _store.clearSupersededDeviceId();
+    }
+    return mutated ? await listDevices() : devices;
+  }
+
+  Future<void> _registerCurrentDevice({
+    Map<String, Object?>? p2pMetadata,
+    bool reactivate = false,
+  }) async {
     final configuration = await _store.loadConfiguration();
     _cachedCloudBaseUrl = configuration.cloudBaseUrl;
     final session = await _ensureActiveSession();
@@ -417,7 +484,8 @@ final class PortableOidcSyncService
         bearerToken: session.accessToken,
         deviceId: _deviceId,
         clientVersion: _clientVersion,
-        p2pMetadata: metadata,
+        p2pMetadata: p2pMetadata,
+        reactivate: reactivate,
       );
     } on SyncServiceException catch (error) {
       if (error.statusCode != HttpStatus.unauthorized) rethrow;
@@ -427,9 +495,15 @@ final class PortableOidcSyncService
         bearerToken: refreshed.accessToken,
         deviceId: _deviceId,
         clientVersion: _clientVersion,
-        p2pMetadata: metadata,
+        p2pMetadata: p2pMetadata,
+        reactivate: reactivate,
       );
     }
+  }
+
+  Future<void> publishDeviceP2pMetadata(Map<String, Object?> metadata) async {
+    if (!available) return;
+    await _registerCurrentDevice(p2pMetadata: metadata, reactivate: false);
   }
 
   @override

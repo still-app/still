@@ -40,11 +40,39 @@ class WallpaperSyncPeerDirectory {
     if (local == null || local != store.localCertificateSha256) {
       _invalidatePairings();
     }
-    // Persist v2 migration once loaded: retain user labels/groups, remove v1
-    // weak secrets and require explicit re-pairing before any LAN operation.
-    if (_peersById.values.any((peer) => peer.needsRepair)) {
+    final purged = _purgeSelfPeers(
+      localCertificateSha256: local ?? store.localCertificateSha256,
+    );
+    // Persist v2 migration or self-peer purge once loaded: retain user labels/groups,
+    // remove v1 weak secrets and require explicit re-pairing before any LAN operation.
+    if (purged.peersChanged || _peersById.values.any((peer) => peer.needsRepair)) {
       await store.savePeers(_peersById.values.toList());
     }
+  }
+
+  ({bool peersChanged, bool trustChanged}) _purgeSelfPeers({
+    String? localDeviceId,
+    String? localCertificateSha256,
+  }) {
+    final normalizedPin = localCertificateSha256?.trim().toLowerCase();
+    var peersChanged = false;
+    var trustChanged = false;
+    for (final entry in _peersById.entries.toList()) {
+      final matchesDeviceId =
+          localDeviceId != null && entry.key == localDeviceId;
+      final peerPin = entry.value.certificateSha256?.trim().toLowerCase();
+      final matchesSelfPin =
+          normalizedPin != null &&
+          normalizedPin.isNotEmpty &&
+          peerPin == normalizedPin;
+      if (!matchesDeviceId && !matchesSelfPin) continue;
+      final removed = _peersById.remove(entry.key);
+      if (removed != null) {
+        peersChanged = true;
+        if (removed.paired) trustChanged = true;
+      }
+    }
+    return (peersChanged: peersChanged, trustChanged: trustChanged);
   }
 
   void _invalidatePairings() {
@@ -61,6 +89,7 @@ class WallpaperSyncPeerDirectory {
   Future<void> bindLocalIdentity(String fingerprint) async {
     if (store.localCertificateSha256 != fingerprint) _invalidatePairings();
     store.localCertificateSha256 = fingerprint;
+    _purgeSelfPeers(localCertificateSha256: fingerprint);
     await store.savePeers(_peersById.values.toList());
     onChanged();
   }
@@ -144,8 +173,13 @@ class WallpaperSyncPeerDirectory {
     required Iterable<SyncDevice> devices,
     required DateTime nowUtc,
   }) async {
-    var peersChanged = false;
-    var trustChanged = false;
+    final localPin = store.localCertificateSha256?.trim().toLowerCase();
+    final selfPurged = _purgeSelfPeers(
+      localDeviceId: localDeviceId,
+      localCertificateSha256: localPin,
+    );
+    var peersChanged = selfPurged.peersChanged;
+    var trustChanged = selfPurged.trustChanged;
     for (final device in devices) {
       if (device.id == localDeviceId) continue;
       if (device.revoked) {
@@ -165,6 +199,14 @@ class WallpaperSyncPeerDirectory {
       final pem = optionalSyncString(meta['certificatePem']);
       final pin = optionalSyncString(meta['certificateSha256'])?.toLowerCase();
       if (pem == null || pin == null) continue;
+      if (localPin != null && localPin.isNotEmpty && pin == localPin) {
+        final removed = _peersById.remove(device.id);
+        if (removed != null) {
+          peersChanged = true;
+          if (removed.paired) trustChanged = true;
+        }
+        continue;
+      }
       try {
         if (certificateFingerprint(pem) != pin) continue;
       } on FormatException {
@@ -187,6 +229,16 @@ class WallpaperSyncPeerDirectory {
         }
       }
       if (hosts.isEmpty) continue;
+      for (final other in _peersById.entries.toList()) {
+        if (other.key != device.id &&
+            other.value.certificateSha256?.trim().toLowerCase() == pin) {
+          final removed = _peersById.remove(other.key);
+          if (removed != null) {
+            peersChanged = true;
+            if (removed.paired) trustChanged = true;
+          }
+        }
+      }
       final receiveEnabled = meta['receiveEnabled'] != false;
       final rotationCapable = meta['rotationCapable'] == true;
       final existing = _peersById[device.id];

@@ -227,6 +227,57 @@ void main() {
     expect(data.commits, 0);
   });
 
+  test('allSyncDevices preserves revoked entries while syncDevices excludes them and revoke marks revoked', () async {
+    owner.dispose();
+    final service = _DevicesFakeSyncService([
+      SyncDevice(
+        id: 'dev-local',
+        name: 'Local',
+        platform: 'windows',
+        clientVersion: '0.1.5',
+        lastSeenAt: DateTime.utc(2026, 12, 9, 10),
+        revoked: false,
+      ),
+      SyncDevice(
+        id: 'dev-active-mac',
+        name: 'MacBook',
+        platform: 'macos',
+        clientVersion: '0.1.5',
+        lastSeenAt: DateTime.utc(2026, 12, 9, 9),
+        revoked: false,
+      ),
+      SyncDevice(
+        id: 'dev-revoked-legacy',
+        name: 'Old Mac',
+        platform: 'macos',
+        clientVersion: '0.1.4',
+        lastSeenAt: DateTime.utc(2026, 12, 8, 9),
+        revoked: true,
+      ),
+    ]);
+    owner = AccountWorkspaceController(
+      paths: PortablePaths.discover(root: root.path),
+      service: service,
+      data: data,
+      onPreferencesChanged: persisted.add,
+      onError: (_, __) {},
+    );
+    await owner.signIn();
+    expect(owner.syncDevices.map((d) => d.id), ['dev-local', 'dev-active-mac']);
+    expect(
+      owner.allSyncDevices.map((d) => d.id),
+      unorderedEquals(['dev-local', 'dev-active-mac', 'dev-revoked-legacy']),
+    );
+
+    final revoked = await owner.revokeSyncDevice('dev-active-mac');
+    expect(revoked, isTrue);
+    expect(owner.syncDevices.map((d) => d.id), ['dev-local']);
+    expect(
+      owner.allSyncDevices.firstWhere((d) => d.id == 'dev-active-mac').revoked,
+      isTrue,
+    );
+  });
+
   testWidgets(
     'service configuration draft survives cancel and page remount without submitting',
     (tester) async {
@@ -399,4 +450,19 @@ class _GatedPullAccountService extends FakeSyncService
 
   @override
   Future<void> deleteCloudAccount() => _accountData.deleteCloudAccount();
+}
+
+class _DevicesFakeSyncService extends FakeSyncService {
+  _DevicesFakeSyncService(this._devices);
+
+  final List<SyncDevice> _devices;
+
+  @override
+  String get deviceId => 'dev-local';
+
+  @override
+  Future<List<SyncDevice>> listDevices() async => List.of(_devices);
+
+  @override
+  Future<void> revokeDevice(String id) async {}
 }

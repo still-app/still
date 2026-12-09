@@ -188,6 +188,9 @@ class SyncPortableStore {
   final DateTime Function() _clock;
   final String Function() _hardwareDeviceIdProvider;
   SyncEndpointConfiguration? _configuration;
+  String? _supersededDeviceId;
+
+  String? get supersededDeviceId => _supersededDeviceId;
 
   bool get available =>
       File(paths.syncConfigurationFile).existsSync() ||
@@ -356,20 +359,35 @@ class SyncPortableStore {
     if (!file.existsSync() && backup.existsSync()) {
       backup.renameSync(file.path);
     }
+    String? previousId;
     if (file.existsSync()) {
       try {
         final decoded = jsonDecode(file.readAsStringSync());
-        if (decoded is Map && decoded['deviceId'] == canonical) {
-          return canonical;
+        if (decoded is Map) {
+          final existingId = decoded['deviceId'];
+          final existingSuperseded = decoded['supersededDeviceId'];
+          if (existingId == canonical) {
+            _supersededDeviceId =
+                existingSuperseded is String &&
+                    existingSuperseded.trim().isNotEmpty &&
+                    existingSuperseded.trim() != canonical
+                ? existingSuperseded.trim()
+                : null;
+            return canonical;
+          }
+          if (existingId is String && existingId.trim().isNotEmpty) {
+            previousId = existingId.trim();
+          }
         }
       } on Object {
         // Rewrite corrupt or legacy random device identity with canonical ID.
       }
     }
+    _supersededDeviceId = previousId;
     final temporary = File('${file.path}.tmp');
     writePrivateTextSync(
       temporary.path,
-      '${jsonEncode({'schemaVersion': 1, 'deviceId': canonical})}\n',
+      '${jsonEncode({'schemaVersion': 1, 'deviceId': canonical, if (previousId != null) 'supersededDeviceId': previousId})}\n',
     );
     var movedOriginal = false;
     try {
@@ -388,6 +406,33 @@ class SyncPortableStore {
       rethrow;
     }
     return canonical;
+  }
+
+  Future<void> clearSupersededDeviceId() async {
+    _supersededDeviceId = null;
+    final canonical = loadOrCreateDeviceIdSync();
+    await _atomicWrite(File(paths.syncDeviceFile), {
+      'schemaVersion': 1,
+      'deviceId': canonical,
+    });
+  }
+
+  String? readLocalLanCertificateSha256Sync() {
+    final file = File(
+      '${paths.permissions}${Platform.pathSeparator}wallpaper-sync-peers.json',
+    );
+    if (!file.existsSync()) return null;
+    try {
+      final decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is! Map) return null;
+      final raw = decoded['localCertificateSha256'];
+      if (raw is! String) return null;
+      final trimmed = raw.trim().toLowerCase();
+      if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(trimmed)) return null;
+      return trimmed;
+    } on Object {
+      return null;
+    }
   }
 
   Future<void> _atomicWrite(File file, Map<String, Object?> document) async {

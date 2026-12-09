@@ -276,14 +276,14 @@ final class WallpaperSyncStateBridge {
       signedIn: account.signedIn,
       accountSyncEnabled: account.syncEnabled,
     );
-    await wallpaperSync.ingestCloudDevices(account.syncDevices);
+    await wallpaperSync.ingestCloudDevices(account.allSyncDevices);
     await _syncCloudP2pPresence();
   }
 
   void reconcileAccount() {
     final signedIn = account.signedIn;
     final syncEnabled = account.syncEnabled;
-    unawaited(wallpaperSync.ingestCloudDevices(account.syncDevices));
+    unawaited(wallpaperSync.ingestCloudDevices(account.allSyncDevices));
     if (signedIn == _lastSignedIn && syncEnabled == _lastSyncEnabled) {
       if (signedIn) unawaited(_syncCloudP2pPresence());
       return;
@@ -295,7 +295,7 @@ final class WallpaperSyncStateBridge {
         signedIn: signedIn,
         accountSyncEnabled: syncEnabled,
       );
-      await wallpaperSync.ingestCloudDevices(account.syncDevices);
+      await wallpaperSync.ingestCloudDevices(account.allSyncDevices);
       await _syncCloudP2pPresence();
     }());
   }

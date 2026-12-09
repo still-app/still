@@ -1708,6 +1708,109 @@ void main() {
     expect(notifications, 4);
     expect(directory.lookupPeer('lan-peer-1')?.online, isTrue);
   });
+
+  test('peer directory purges self-certificate peers on load and cloud upsert and deduplicates certs across device ID changes', () async {
+    final dir = await Directory.systemTemp.createTemp('still-self-cert-purge-');
+    final peerDir = await Directory.systemTemp.createTemp('still-peer-cert-');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+      if (await peerDir.exists()) await peerDir.delete(recursive: true);
+    });
+    final paths = PortablePaths.discover(root: dir.path);
+    final peerPaths = PortablePaths.discover(root: peerDir.path);
+    await paths.ensureLayout();
+    await peerPaths.ensureLayout();
+
+    final selfIdentity = await testLanIdentity(paths, 'a');
+    final peerIdentity = await testLanIdentity(peerPaths, 'b');
+    final store = WallpaperSyncPeerStore(paths: paths);
+    await store.savePeers([
+      LanPeer(
+        deviceId: 'legacy-self-v4',
+        name: 'My Own Mac (old v4)',
+        platform: 'macos',
+        host: '10.0.0.10',
+        hosts: const ['10.0.0.10'],
+        httpPort: 55988,
+        paired: true,
+        receiveEnabled: true,
+        online: false,
+        lastSeenUtc: DateTime.utc(2026, 12, 9),
+        certificatePem: selfIdentity.certificatePem,
+        certificateSha256: selfIdentity.fingerprint,
+        needsRepair: false,
+      ),
+      LanPeer(
+        deviceId: 'old-peer-v4',
+        name: 'Windows Peer (old v4)',
+        platform: 'windows',
+        host: '10.0.0.20',
+        hosts: const ['10.0.0.20'],
+        httpPort: 54172,
+        paired: true,
+        receiveEnabled: true,
+        online: false,
+        lastSeenUtc: DateTime.utc(2026, 12, 8),
+        certificatePem: peerIdentity.certificatePem,
+        certificateSha256: peerIdentity.fingerprint,
+        needsRepair: false,
+      ),
+    ]);
+
+    final directory = WallpaperSyncPeerDirectory(
+      store: store,
+      onChanged: () {},
+    );
+    await directory.load();
+    await directory.bindLocalIdentity(selfIdentity.fingerprint);
+
+    // Self cert peer is purged on load/bind; unrelated peer stays.
+    expect(directory.lookupPeer('legacy-self-v4'), isNull);
+    expect(directory.lookupPeer('old-peer-v4'), isNotNull);
+
+    // Upsert cloud devices containing a stale self-cert duplicate and a new canonical peer sharing peerIdentity's cert.
+    await directory.upsertCloudP2pPeers(
+      localDeviceId: 'canonical-self-v5',
+      nowUtc: DateTime.utc(2026, 12, 9, 12),
+      devices: [
+        SyncDevice(
+          id: 'another-self-v4',
+          name: 'My Own Mac (dup)',
+          platform: 'macos',
+          clientVersion: '0.1.5',
+          lastSeenAt: DateTime.utc(2026, 12, 9, 11),
+          revoked: false,
+          p2pMetadata: {
+            'protocolVersion': 2,
+            'lanPort': 55988,
+            'hosts': const ['10.0.0.10'],
+            'certificatePem': selfIdentity.certificatePem,
+            'certificateSha256': selfIdentity.fingerprint,
+          },
+        ),
+        SyncDevice(
+          id: 'canonical-peer-v5',
+          name: 'Windows Peer',
+          platform: 'windows',
+          clientVersion: '0.1.5',
+          lastSeenAt: DateTime.utc(2026, 12, 9, 11),
+          revoked: false,
+          p2pMetadata: {
+            'protocolVersion': 2,
+            'lanPort': 54172,
+            'hosts': const ['10.0.0.20'],
+            'certificatePem': peerIdentity.certificatePem,
+            'certificateSha256': peerIdentity.fingerprint,
+          },
+        ),
+      ],
+    );
+
+    expect(directory.lookupPeer('another-self-v4'), isNull);
+    expect(directory.lookupPeer('old-peer-v4'), isNull);
+    expect(directory.lookupPeer('canonical-peer-v5'), isNotNull);
+    expect(directory.lanPeers, hasLength(1));
+  });
 }
 
 class _RecordingCloudAuth implements WallpaperSyncCloudAuth {
